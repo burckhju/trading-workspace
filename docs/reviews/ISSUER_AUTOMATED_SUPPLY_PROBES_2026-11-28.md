@@ -97,6 +97,17 @@ Das Aktien-Call-Regelpaket von P01 wird nicht auf diesen Index-Call ausgedehnt.
 
 ### Weitere konkrete Original- und Feldbefunde
 
+**Nachfolgend geprüfte Produktgrenze:** Die HSBC- und MS-Muster beziehen sich
+auf S&P 500 beziehungsweise DAX. Der bestehende
+[`UnderlyingType`](../../backend/app/features/market/domain/enums.py) unterstützt
+im normalen Product-/Market-Vertrag ausschließlich `STOCK` und `ETF`.
+Die separaten Indexreferenzen für Chart/Top-down ersetzen diese Bindung nicht.
+Die echten Index-KIDs belegen deshalb Quelle und Feldformen, aber keinen
+vollständig vorbereiteten produktiven Anschluss dieser Muster. Für den
+bestehenden Umfang sind passende Aktien-/ETF-Originalproben erforderlich;
+ein Index-Produktumfang müsste ausdrücklich separat geklärt werden. Keine
+Umdeutung eines Index in `STOCK` und keine Ausweitung des P01-Regelpakets.
+
 - **Morgan Stanley:** Das [Original-KID](https://zertifikate.morganstanley.com/download/kiddocument/de000mm7dsd4/basisinformationsblatt%20zu%20de000mm7dsd4.pdf)
   wurde regulär mit HTTP200 geladen. Es belegt EUR und Stücknotiz, Ausübung
   18.12.2026 und erwartete Rückzahlung 28.12.2026. Ein letzter Handelstag

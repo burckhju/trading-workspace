@@ -4,7 +4,7 @@
 
 | Feld | Wert |
 |---|---|
-| Revision | 28.11.2026: Beauftragte Abrufprüfung für neun Emittentengruppen konkret fortgeschrieben: tatsächlicher HSBC-CSV-Export, drei geladene öffentliche Produktoriginale, weitere Exportcontrols und abgegrenzte Zugangs-/Product-/V2-Lücken. Neue Quellen bleiben Analysis, keine neue PC- oder Gesamtversorgung behauptet. Der belegte P01-Einheiten-/Mapping-/Auswahlstand bleibt erhalten; genau nächste Ausführung ist die passive Verbraucherabnahme nach regulärem Refresh in einem neuen tatsächlichen P01-Quotenfenster, vorgesehen am 30.11.2026 um 16:00 Uhr MEZ. |
+| Revision | 28.11.2026: Nach der konkreten Neun-Emittentenprüfung ist die nächste P01-Verbraucherabnahme auf den vorhandenen einzelnen GET begrenzt und vorbereitet. Einmalige Chat-Erinnerung für 30.11.2026, 16:00 Uhr MEZ, tatsächlich eingerichtet; kein automatischer PC-Abruf. Readerzeit, Bewertungszeit und Quellenzeit sowie die Grenze des DTO zu gespeicherten Einheitenrevisionen sind geklärt. P01-Einheiten-/Mapping-/Auswahlstand bleibt erhalten; frischer auswertbarer Verbraucherbefund und regelmäßige erfolgreiche Versorgung bleiben offen. Neue Emittentenanschlüsse bleiben Analysis; Indexproben erweitern den bestehenden STOCK-/ETF-Basiswertvertrag nicht. |
 | Erstprüfung | 19.11.2026, 19:31:38 Uhr MEZ (Europe/Berlin), auf `254f0bbd52ab42e0120d381e915dc96c1118796c` / `v1.5.51` |
 | Fortschreibung | 20.11.2026, Beginn 13:46:04 Uhr MEZ; Main-/Release-Delta, tatsächliche CI, PR- und Betriebsnachweise erneut geprüft |
 | Geprüfter Produktstand | Ursprünglicher Daten-/Readervertrag auf `c7db441de36297a98d47cdf28c64b4e5d9994692` / v1.5.52; der ergänzende P01-Anschluss und P02-Resolverfix sind auf Release-Head `2701efa08c84c603c356e0312c0aefd409f4a4b0` und dem damaligen Main `eb7f89a30a1772f2c140c5a11cdfb0284d80fc3c` jeweils eigenständig qualifiziert. Die Oberfläche behält ihre eigenen #372-Nachweise. Der Main-Deltaabgleich vom 28.11. bestätigt unveränderte hier relevante Datenpfade, überträgt aber keine alten Testergebnisse. |
@@ -12,6 +12,56 @@
 | Tatsächlicher PC | Anwendungs-/Beobachtungslauf vom 27.11.2026, 21:42:08,461468–22:02:41,974161 Uhr MEZ: v1.5.55 auf `eb7f89a30a1772f2c140c5a11cdfb0284d80fc3c`, Schema `20261124_0061` vor/nach gelesen, vier gesunde Dienste, Installation und gelesene Betriebseinstellungen unverändert. Neue P01-Bewertung um 21:53:38,461959 Uhr MEZ gespeichert. Readiness 200/ready im Installationsbeleg vom 25.11.; letzte vollständige Inventur weiterhin vom 22.11. |
 | Funktion | Einzige maßgebliche Quelle des aktuellen Aufgabenstatus; bestehende PB-/FT-/M-Kennungen und Owner bleiben erhalten |
 | Prüfgrenze | Product-/Mappinganwendung und ausgewählte Route sind belegt; 40 passive Beobachtungen enthalten genau eine neue gespeicherte V2-Bewertung, weiterhin UNAVAILABLE. Cacheverwendung und Batch-Empfangszeiten der leeren PC-Ergebnisse sind inzwischen bestätigt; 11 erfasste Slots sind keine Abrufzählung und keine veralteten Erfolgsquotes. Die genauen PC-Dateinamen bleiben unbelegt. Die separaten Cloud-Proben enthalten P01 in einem früheren, nicht in den beiden späteren Dateifenstern; sie belegen keinen aktuellen Verbraucherpreis oder P01-OPEN-/CLOSED-Zustand. Kein eigener interaktiver PC-/DB-Zugang; frischer positiver Bid, passende Quellenereignissitzungen, auswertbare Bewertung, regelmäßige erfolgreiche Versorgung und Wiederanlauf bleiben offen. |
+
+<a id="p01-verbraucherabruf-vorbereitet-20261128"></a>
+## Fortschreibung — nächster P01-Verbraucherabruf konkret vorbereitet, 28.11.2026
+
+**Ausführungsvorbereitung abgeschlossen:** Main `b8616b…` und Arbeitsbranch
+`cb60965…` sind erneut unverändert gelesen; kein neuer PC-/Verbraucherbeleg
+liegt vor. Der vorhandene
+[GET-Reader](../../backend/app/features/position_monitoring/api/indicative_entry.py)
+ist auf dem belegten v1.5.55-Stand verfügbar. Er benötigt ausschließlich die
+bereits privat gebundenen Trade-/Positionskennungen. Seine
+[Implementierung](../../backend/app/features/position_monitoring/service/indicative_entry_read.py)
+liest in `REPEATABLE READ READ ONLY`, mit 10-s-Statementgrenze und abschließendem
+Rollback; kein Providerabruf, Refresh-Wakeup, Import oder Bewertungscommand.
+Ein zusätzlicher Produktionsendpunkt oder Diagnosecollector ist nicht nötig.
+Der frühere private Anwendungshelfer besitzt keinen lesenden CLI-Modus und
+wird nicht erneut gestartet.
+
+Ein privater Einmalabruf ist mit `curl`, deaktivierter Proxyweitergabe für
+localhost, 30-s-Gesamtgrenze, ohne Redirects/Retry und privater `mktemp`-Datei
+vorbereitet. Die IDs bleiben außerhalb des Repositorys. Für den bestehenden
+Beobachtungszeitpunkt **30.11.2026, 16:00 Uhr MEZ / Europe/Berlin**, ist eine
+**einmalige Chat-Erinnerung tatsächlich eingerichtet**. Sie fordert diesen
+lokalen Abruf an; sie greift nicht auf den PC zu und ändert dessen Scheduler
+nicht. Der PC soll davor mindestens 30 Minuten regulär laufen. Ein eigener
+PC-Zugang ist weiterhin nicht vorhanden; die Abnahme ist erst mit dem
+tatsächlichen privaten Ergebnis möglich.
+
+**Präzisierte Abnahme:** `read_at` ist nur die Lesezeit. Verlangt wird ein neuer
+gespeicherter Entscheid mit Assessment-ID, `evaluated_at` und `recorded_at`
+im neuen Beobachtungsfenster, der tatsächlichen Assessment-Regelversion V2,
+passender P01-/gettex-/MUND-Bindung und auswertbarem Ergebnis. Das Quellenalter
+wird als **`evaluated_at - source_quote_at`**, einschließlich beider Grenzen
+0 und 1.800 s, geprüft. Empfangszeit bleibt separat; mindestens 20 abgeschlossene
+Sitzungen müssen zur Quellenzeit passen. Die gespeicherte Route im DTO ist
+keine erneute heutige Mappingvalidierung.
+
+Der GET enthält Einheitenqualität, aber nicht die vollständigen getrennten
+KID-/Einheitenrevisionsdaten. Falls der neue Entscheid positiv auswertbar ist
+und der genaue verwendete Revisionsbeleg noch benötigt wird, liefert der
+vorhandene passive Ownerread
+[`latest_indicative_assessment`](../../backend/app/features/position_monitoring/service/indicative_entry.py)
+die gespeicherten `product_scale.current_unit_evidence`-Daten dieser Bewertung.
+Ein aktueller Product-Read ersetzt diesen Verwendungsnachweis nicht. Dies ist
+ein bedarfsabhängiger enger Read derselben Abnahme, kein neuer Gesamtexport.
+
+**Keine neue Abdeckung behauptet:** Der letzte tatsächlich gelesene P01-Entscheid
+bleibt UNAVAILABLE. Regelmäßige erfolgreiche Versorgung, Wiederanlauf, B04/B57/B58,
+Originalstatus/-zeit, Historienkontinuität, Produktfristen und B06 bleiben getrennt.
+Genau nächste Nutzer-/PC-Handlung ist der [einzelne passive Abruf](#naechster-schnitt)
+im vorgesehenen Quotenfenster.
 
 <a id="emittenten-abrufproben-20261128"></a>
 ## Fortschreibung — konkrete Abrufwege für neun Emittenten, 28.11.2026
@@ -54,7 +104,8 @@ Quotehistory-Read und die ältere positive Tagesquote begründen weder erneuten
 Import noch unveränderten Export oder Cache-Reset. Im vorgesehenen neuen
 Quotenfenster am **30.11.2026 ab 16:00 Uhr MEZ** den vorhandenen regulären
 Refresh/Zyklus arbeiten lassen und einmal den gespeicherten V2-Reader lesen.
-Der Zeitpunkt ist keine laufende Automation und garantiert keine Quote.
+Inzwischen ist die [einmalige Chat-Erinnerung](#p01-verbraucherabruf-vorbereitet-20261128)
+eingerichtet; sie ist kein automatischer PC-Abruf und garantiert keine Quote.
 Diese Emittentenrecherche ersetzt keine frische Verbraucherquote und schließt
 keine B04/B57/B58-, Produktfrist- oder B06-Abnahme.
 
@@ -3580,10 +3631,12 @@ B04/B57/B58, Produktfristen und B06 bleiben getrennte Anforderungen.
    Die frühere positive Tagesprobe ist fehlerfrei lesbar, aber außerhalb der
    bestehenden Frischegrenze; kein Import-, Parser- oder Cachefix ist belegt.
    **Genau nächste Ausführung:** regulären Refresh und V2 im nächsten tatsächlichen
-   P01-Quotenfenster passiv abnehmen. Geplanter Beobachtungstermin ist
-   30.11.2026, 16:00 Uhr MEZ, ohne Zusage einer dann verfügbaren Quote.
+   P01-Quotenfenster passiv abnehmen. Beobachtungstermin ist
+   30.11.2026, 16:00 Uhr MEZ; die [einmalige Chat-Erinnerung](#p01-verbraucherabruf-vorbereitet-20261128)
+   ist eingerichtet, ohne automatischen PC-Zugriff oder Quotezusage.
    Einmal den vorhandenen passiven `indicative-entry`-GET lesen: neue gespeicherte
-   Bewertung, positiver Bid, Quellenalter von 0 bis einschließlich 1.800 s,
+   Bewertung im neuen Beobachtungsfenster, positiver Bid, Quellenalter zur
+   tatsächlichen Evaluation von 0 bis einschließlich 1.800 s,
    separate Empfangszeit, mindestens 20 zum Quellenereignis passende Sitzungen
    und Einheitenqualität belegen. Die bisherigen Produkt-/Mappinganwendungen
    und den Quotehistory-Read nicht wiederholen; Limits, acht Fallbackfenster,
