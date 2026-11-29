@@ -60,6 +60,22 @@ function openSources(tradeId = 'trade-1') {
   );
   return within(screen.getByRole('region', { name: `Herkunft Trade ${tradeId}` }));
 }
+function expectUnavailableStatistics(reason: string) {
+  const region = screen.getByRole('region', { name: 'Basisstatistiken des Abschlussberichts' });
+  const statistics = within(region);
+  expect(statistics.getAllByText(reason, { exact: true })).toHaveLength(1);
+  expect(statistics.getByText(reason, { exact: true })).toBeVisible();
+  for (const metric of [
+    'win-rate',
+    'average-gross-pnl',
+    'median-gross-pnl',
+    'gross-profit-factor',
+  ]) {
+    const value = statistics.getByTestId(`closed-trades-${metric}`);
+    expect(value).toHaveTextContent(/^Nicht verfügbar$/);
+    expect(value).toHaveAccessibleDescription(new RegExp(reason));
+  }
+}
 const nullSummary = {
   status: 'NOT_COMPUTABLE' as const,
   total: null,
@@ -219,10 +235,7 @@ it('keeps identical product names as distinct trade IDs and never turns known pi
   expect(screen.getAllByRole('article')).toHaveLength(1);
   expect(screen.getByTestId('closed-trades-subtotal')).toHaveTextContent('50,00 EUR');
   expect(screen.getByTestId('closed-trades-positive')).toHaveTextContent('1');
-  for (const metric of ['win-rate', 'average-gross-pnl', 'median-gross-pnl', 'gross-profit-factor'])
-    expect(screen.getByTestId(`closed-trades-${metric}`)).toHaveTextContent(
-      'Berichtsgrundlage unvollständig',
-    );
+  expectUnavailableStatistics('Berichtsgrundlage unvollständig');
   expect(api.closedTrades).toHaveBeenCalledOnce();
 });
 
@@ -297,17 +310,11 @@ it.each([
         'Nicht definiert: keine Verlusttrades',
       );
     } else {
-      for (const metric of [
-        'win-rate',
-        'average-gross-pnl',
-        'median-gross-pnl',
-        'gross-profit-factor',
-      ])
-        expect(screen.getByTestId(`closed-trades-${metric}`)).toHaveTextContent(
-          status === 'EMPTY'
-            ? 'Keine abgeschlossenen Trades in der Auswahl'
-            : 'Berichtsgrundlage unvollständig',
-        );
+      expectUnavailableStatistics(
+        status === 'EMPTY'
+          ? 'Keine abgeschlossenen Trades in der Auswahl'
+          : 'Berichtsgrundlage unvollständig',
+      );
     }
     if (status === 'NOT_COMPUTABLE')
       expect(
@@ -744,17 +751,13 @@ it('invalidates visible results and ignores stale success and failure after any 
   api.closedTrades.mockResolvedValueOnce(newer);
   read();
   expect(await screen.findByTestId('closed-trades-total')).toHaveTextContent('0,00 EUR');
-  expect(screen.getByTestId('closed-trades-win-rate')).toHaveTextContent(
-    'Keine abgeschlossenen Trades in der Auswahl',
-  );
+  expectUnavailableStatistics('Keine abgeschlossenen Trades in der Auswahl');
   await act(async () => {
     old.resolve(closedTradeReport());
     await old.promise;
   });
   expect(screen.getByText('Keine abgeschlossenen Trades in dieser Auswahl')).toBeVisible();
-  expect(screen.getByTestId('closed-trades-win-rate')).toHaveTextContent(
-    'Keine abgeschlossenen Trades in der Auswahl',
-  );
+  expectUnavailableStatistics('Keine abgeschlossenen Trades in der Auswahl');
   const failed = deferred<ClosedTradeReport>();
   api.closedTrades.mockReturnValueOnce(failed.promise);
   read();
