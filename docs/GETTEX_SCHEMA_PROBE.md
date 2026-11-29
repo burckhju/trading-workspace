@@ -1,10 +1,11 @@
 # gettex delayed pre-trade schema probe
 
-## Current implementation boundary — 27 November 2026
+## Current implementation boundary — 29 November 2026
 
 The checklist below records the original discovery requirements. It is not an
 instruction to build a second adapter. Main
-`eb7f89a30a1772f2c140c5a11cdfb0284d80fc3c` already contains the
+`f0cf1b3e2ad0f024eb14f67e53c959ac6218cfff` (published software tag `v1.5.56`)
+already contains the
 [gettex parser](../backend/app/providers/gettex_delayed/parser.py),
 [adapter](../backend/app/providers/gettex_delayed/adapter.py),
 [provider configuration](../backend/app/core/config/gettex.py) and the existing
@@ -22,6 +23,11 @@ fresh quote for a specific current holding. Preserve existing source consent,
 listing/mapping and current-unit owners; P01 qualification is a separate task.
 Original market status remains unqualified for strict B58. This documentation
 does not enable a source, import data or create a mapping.
+
+The operator-provided installation receipt for v1.5.56 establishes installed
+software and healthy services, not a new source qualification, historical
+coverage, successful P01 mapping or B58 eligibility. The dated findings above
+retain their original evidence scope; no new provider probe was performed here.
 
 ## Historical discovery checklist
 
