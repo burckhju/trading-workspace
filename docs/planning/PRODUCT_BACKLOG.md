@@ -4,14 +4,24 @@
 
 | Feld | Wert |
 |---|---|
-| Revision | 25.11.2026: Aktuellen Main, PR-Head und Lieferweg erneut gelesen; v1.5.55 für den vorhandenen P01-gettex-Anschluss konkret vorbereitet. Fünf Versionswerte konsistent, bestehender Launcher unverändert. Das qualifizierte Vierer-Regelpaket bleibt erhalten; BSW-Dateikopie erneut bytegleich bezogen. Veröffentlichung, PC-Update, echte DB-Vorschau und Verbraucherabnahme bleiben eigene Nachweise im selben P01-Auftrag. |
+| Revision | 29.11.2026: Main, direkter Softwaretag und alle neun weiterhin offenen Alt-PRs erneut geprüft; #374/#375/#376/#377 sind integriert und mit v1.5.56 ausgeliefert. #335 und #341 sind durch ihre begrenzten Nachfolger vollständig ersetzt. Verbleibende Anforderungen sind unter [Alt-PR-Abgleich](#pr-abgleich) den bestehenden Ownern zugeordnet. P01-Priorität, Quellenbelege und nächster P01-Arbeitsauftrag bleiben unverändert. |
 | Erstprüfung | 19.11.2026, 19:31:38 Uhr MEZ (Europe/Berlin), auf `254f0bbd52ab42e0120d381e915dc96c1118796c` / `v1.5.51` |
-| Fortschreibung | 20.11.2026, Beginn 13:46:04 Uhr MEZ; Main-/Release-Delta, tatsächliche CI, PR- und Betriebsnachweise erneut geprüft |
-| Geprüfter Produktstand | Fachlicher Daten-/Readervertrag auf `c7db441de36297a98d47cdf28c64b4e5d9994692` / v1.5.52; Backendreader und bestehende Betriebshelfer bis zum unten genannten Main unverändert. Die neue Oberfläche bleibt an ihre eigenen #372-Nachweise gebunden. |
-| Aktueller Main | `9a5e59dac3bb219cbc40641e62e75871eb2ed131`, Mergecommit #373 vom 22.11.2026, 21:35:28 Uhr MEZ, `VERSION=1.5.54`. Das Delta seit #372/febeb922… ändert ausschließlich Versions-/Liefermetadaten und Dokumentation; Backendpfade unverändert. Main ist kein Nachweis einer PC-Installation. |
-| Tatsächlicher PC | v1.5.54 auf `9a5e59dac3bb219cbc40641e62e75871eb2ed131`, zuletzt im Quellenkandidatenpaket vom 24.11.2026, 20:33 Uhr MEZ, vor/nach verifiziert; letzte vollständige Inventur weiterhin vom 22.11. |
+| Fortschreibung | 29.11.2026: integrierte Nachfolger, aktuelle Main-CI und übermittelter PC-Installationsbeleg nachgeführt. Der ursprüngliche Alt-PR-Abgleich vom 27.11. und frühere Fortschreibungen vom 20.–25.11. bleiben datierte historische Nachweise. |
+| Geprüfter Produktstand | Tatsächlicher Main-Code auf `f0cf1b3e2ad0f024eb14f67e53c959ac6218cfff`, einschließlich der vier technischen Nachfolger und des Versionsschnitts #379. Historische Daten-/Reader- und UI-Nachweise bleiben jeweils an ihre eigenen Commits und Prüfumfänge gebunden. |
+| Aktueller Main | `f0cf1b3e2ad0f024eb14f67e53c959ac6218cfff`, `VERSION=1.5.56`; am 29.11.2026 erneut gelesen. Main allein ist kein Installations- oder Fachabnahmebeleg. |
+| Neuester Softwareversionstag | `v1.5.56` direkt als Commitref auf `f0cf1b3e2ad0f024eb14f67e53c959ac6218cfff` aufgelöst. Veröffentlichter Git-Tag und GitHub-Release-Objekt sind getrennte Nachweisarten. |
+| GitHub-Release-Auswahl `latest` | `v1.0.0-product-selection`; dies ist das von GitHub als `latest` gelieferte Release-Objekt, nicht der neueste veröffentlichte Softwareversionstag. |
+| Letzter hier referenzierter Repository-PC-Beleg | Historischer v1.5.54-Readback auf `9a5e59dac3bb219cbc40641e62e75871eb2ed131` im Quellenkandidatenpaket vom 24.11.2026, 20:33 Uhr MEZ, vor/nach verifiziert; letzte vollständige Inventur weiterhin vom 22.11. |
+| Betreiberreferenz vom 27.11.2026 | Laut übermittelter Referenz ist v1.5.55 installiert; P01-Produktbindung und gettex-Listing sind dokumentiert. Dies ist kein neuer unabhängiger PC-Readback dieses Alt-PR-Audits. P01-Mapping und anschließende V2-Bewertung sind damit nicht als abgeschlossen belegt. |
+| Übermittelter Betreiberbeleg vom 29.11.2026 | Der in [#379](https://github.com/burckhju/trading-workspace/pull/379) abgegrenzte Statusauszug nennt `1.5.56`, `f0cf1b3e2ad0f024eb14f67e53c959ac6218cfff`, vier Dienste `healthy` und Bereitschaft `ready`. Er belegt die Softwareinstallation, enthält aber weder absoluten Ausführungszeitpunkt noch explizite Schemarevision. Private Bestände, Backup-/Recoveryqualifikation, P01-Verbraucher und Fachabnahme werden dadurch nicht bestätigt. Der Audit hat den PC nicht selbst ausgelesen. |
 | Funktion | Einzige maßgebliche Quelle des aktuellen Aufgabenstatus; bestehende PB-/FT-/M-Kennungen und Owner bleiben erhalten |
-| Prüfgrenze | Vollständiger Checkout, Quellprüfung, Gesamtreadback vom 22.11., P02- und Quellenkandidatenreads vom 24.11., isolierte gettex-Dateiprobe und freigegebene P01-KID-Prüfung; am 25.11. echte Vierer-Regeloriginalqualifikation. Kein interaktiver PC-/DB-Zugang, neuer DB-Previewfingerprint, Product-Import oder neuer P01-Entscheid aus dieser Originalprüfung |
+| Prüfgrenze | Vollständiger Checkout, tatsächliche PR-Diffs, Main-Code, Verträge und commitgebundene Test-/CI-Nachweise. Die historischen PC-/Quellenreads vom 22.–25.11. bleiben erhalten. Der Alt-PR-Audit führt keinen neuen PC-/DB-Readback, Product-Import, P01-Mappingschritt, produktiven Providerwechsel oder Eingriff in reale Bestände aus. |
+
+Die folgenden datierten Fortschreibungen beschreiben jeweils ihren damaligen
+Stand. Insbesondere werden frühere Liefer- und Installationsvorbereitungen
+nicht erneut zum Auftrag. Der [einzige nächste P01-Arbeitsauftrag](#naechster-schnitt)
+behält seine Priorität; die davon getrennte Alt-PR-Konsolidierung erteilt keine
+neue Betriebs-, Quellen- oder Handelsfreigabe.
 
 <a id="p01-lieferung-20261125"></a>
 ## Fortschreibung — P01-Lieferung konkret vorbereitet, 25.11.2026
@@ -679,9 +689,181 @@ unveränderter Gesamt-, P02- oder Kandidatenexport und keine erneute KID-Freigab
 | 24.11.2026, P01-Original gespeichert 21:07:13 Uhr MEZ | [Freigegebene KID-Prüfung](../reviews/DEPOT_SOURCE_COVERAGE_READBACK_2026-11-24.md#p01-originaleinheit): HTTP 200, drei Seiten, bytegleich zur PC-Revision, Einheit fehlt im Original; offizielle gettex-Konvention als ergänzender Belegweg gelesen | Eindeutige Ursachenklärung; kein Parserfix, kein neuer PC-Entscheid. Zusätzlicher aktueller Listing-Einheitenbeleg ist noch nicht integriert. |
 
 <a id="pr-abgleich"></a>
-### Aktuelle PRs gegenüber Main
+### Alt-PR-Abgleich — Fortschreibung vom 29.11.2026
 
-Der direkte Abruf der offenen Pull Requests am **20.11.2026** zeigt zehn offene PRs: #369 und die neun unveränderten älteren Heads unten. **#368 ist gemergt und in v1.5.52 veröffentlicht**; er gehört zum integrierten Nachweis oben und nicht mehr in die offene Liste. Die offenen Änderungen sind nicht als integrierter Umfang des geprüften Main zu zählen. Historische PR-CI bleibt an den jeweiligen Head und tatsächlichen Testmerge gebunden.
+Die neun beim erneuten Abruf offenen Alt-PRs wurden gegen Main
+`f0cf1b3e2ad0f024eb14f67e53c959ac6218cfff` geprüft, einschließlich Drafts,
+historischer Basis, tatsächlichem Diff, späteren Integrationen, Code und
+Testverträgen. Die vollständige technische Matrix mit Commit-, Pfad-, Test-
+und CI-Belegen steht im [Prüfbericht mit datierter Fortschreibung](../reviews/LEGACY_PR_CONSOLIDATION_2026-11-27.md#fortschreibung-20261129).
+Der Bericht ist ein datierter Nachweis; **dieser Backlog bleibt der einzige
+Aufgabenstatusowner**. Bestehende PB-/FT-/M-Kennungen, Fachverträge und
+Abnahmegrenzen gelten weiter.
+
+Offen sind genau diese neun Alt-PRs und der Dokumentationsdraft
+[#378](https://github.com/burckhju/trading-workspace/pull/378). #374, #375, #376,
+#377 und #379 sind inzwischen gemergt. Die Originalheads der neun Alt-PRs
+sind gegenüber dem 27.11. unverändert; ihr heutiger Ersatz wird am aktuellen
+Main geprüft. Der ursprüngliche Bericht bleibt als historischer Snapshot erhalten.
+
+Die Hauptkategorie bezieht sich auf den tatsächlichen Umfang des jeweiligen
+Alt-PRs: **A** vollständig durch Main ersetzt, **B** teilweise ersetzt,
+**C** eigenständig relevant, **D** technisch überholt, **E** fachlich oder
+extern blockiert. Ein fehlender Originalmerge belegt keine fehlende Funktion;
+eine ähnliche neue Funktion belegt keinen vollständigen Ersatz.
+
+| Alt-PR | Hauptkategorie | Bereits vorhandener Umfang | Gesicherter Rest und bestehender Statusowner | Integrationsentscheidung |
+|---|---|---|---|---|
+| [#205](https://github.com/burckhju/trading-workspace/pull/205) | **B — teilweise ersetzt** | Persistierte Kursbeobachtungen, lesende Historie für offene und geschlossene Positionen, getrennte Originalzeiten/Handelsplätze/Währungen, Quellenbelege, Diagramm- und Browserregressionen über #302/#306/#322. | [Positionshistorie](#pb-017-history) und [Kursbelege](#market-data-evidence): erlaubter rückwirkender Produkthistorienbezug, reale historische Abdeckung und Preismaßstabs-/Einheitenwechsel bleiben zu qualifizieren. Der alte „Seit Kauf“-Selektor und Basiswertumschalter bleiben als ursprüngliche Vorschläge erhalten; heutige Zeitfenster und separater Basiswertchart belegen keine wörtliche Umsetzung dieser Vorschläge. | Kein zweiter Historienreader und keine Übernahme der zwei alten Entwicklungsworkflows. Nach dieser Anforderungssicherung ist der Original-PR Schließungskandidat; Datenversorgung und fachliche Historienabnahme bleiben offen. |
+| [#315](https://github.com/burckhju/trading-workspace/pull/315) | **A — vollständig ersetzt** | Der tatsächliche Dokumentationsumfang ist über #314 im einzigen [UX3-Hinweisvertrag](../ui/ux-3/notice-contract.md), Inventuren, Abnahmezuordnungen und Folgeplan kanonisiert: alle 79 Herkunftszeilen und A01–A24 bleiben erhalten. M06/#374 und TP06/#376 sind zusätzlich als begrenzte Produktschnitte integriert. | [Operational Workspace](#operational-workspace): M02, weitere UX3-Folgeschnitte und menschliche Abnahmen bleiben offen. Kategorie A beendet nur den alten Dokumentationsdiff, nicht Gesamt-UX3. | Technisch ohne Verlust des Vertragsinhalts schließbar. Die bisherige Verwendung als historische Draft-Quelle bleibt nachvollziehbar; kein zweiter Hinweisvertrag und kein erneuter Merge. |
+| [#342](https://github.com/burckhju/trading-workspace/pull/342) | **D — technisch überholt** | Aktuelle Masterkoordination, UX3-K und Fachstruktur A aus #372 ersetzen den alten Fünf-Dokumente-Koordinationssnapshot. Sein damaliger nächster Schnitt M06 ist über #374 integriert; TP06 über #376 ebenfalls. | [Operational Workspace](#operational-workspace), [PB-019-Regelabweichungen](#pb-019-deviations) und [Entscheidungsqualität](#pb-019-decision-quality): genaue historische Analyse-/Kandidatenrücklinks, qualifizierter Selection→Run-Readvertrag, M02, C3/M11-Operationsgrenzen, D2/F8-Statistikhinweise, Coverage-Host und menschliche Abnahmen bleiben erhalten; Einzelgrenzen unten. | Alten Koordinationssnapshot nicht einspielen. Nach Sicherung der Restanforderungen Schließungskandidat, ohne eine zweite Prioritäten- oder Abnahmestatusquelle einzuführen. |
+| [#335](https://github.com/burckhju/trading-workspace/pull/335) | **A — vollständig ersetzt** | Der vollständige ursprüngliche Vier-Dateien-Umfang ist über [#377](https://github.com/burckhju/trading-workspace/pull/377) (`28108423…`) einschließlich zusätzlicher Schutz- und Commitgrenzentests in Main und unverändert in v1.5.56. Aktuelle Main-CI belegt 38 Recovery-Unit- und 25 native PostgreSQLfälle. | [Ausführungs-/Eröffnungsbelege](#pb-016-opening) und [Bruttoergebnis](#pb-017-gross-pnl): private Betriebsintegration, tatsächliche Inventar-/Backup-/Runtimeprüfung, Update-/Pending-Sperren, vollständiges Wartungs-/Abbruchfenster, P01-Koordination, planbezogene Betreiberfreigabe und realer Vorher-/Nachhernachweis bleiben offen. Der private PC-Wrapper lag bereits außerhalb des ursprünglichen Repositoryumfangs; Einzelgrenzen unten. | Technischer Originaldiff ohne Funktionsverlust schließbar; nicht erneut mergen. Schließung benötigt gesonderte Freigabe. Installation und grüne synthetische Tests sind weder Freigabe noch Durchführung einer Bestandskorrektur. |
+| [#341](https://github.com/burckhju/trading-workspace/pull/341) | **A — vollständig ersetzt** | Die E2E-Runnerkorrektur ist über #343 integriert; sämtliche ursprünglichen Offline-Quellenprüf-/Exportfunktionen sind über [#375](https://github.com/burckhju/trading-workspace/pull/375) (`b8616b87…`) einschließlich zusätzlichem Privatschutz in Main. Alle 21 ursprünglichen Unit- und vier CLI-Testfunktionen bleiben erhalten. | [Learning-/Forschungsauswertung](#pb-019-performance-evaluations): XLSX-/PDF-Collector, historische Produkt-BID/ASK-Abdeckung, Listing-/Einheiten-/Termsqualifikation, versionierter Ausführungs-/Regelvertrag und vollständige Forschung bleiben getrennt offen. Der begrenzte Original-PR enthielt weder Collector noch Backtest; `historical_result_status=NOT_COMPUTED` bleibt maßgeblich. | Begrenzter technischer Originalumfang ohne Funktionsverlust schließbar; keinen zweiten Runner-, Quellenprüf- oder Exportpfad integrieren. Schließung benötigt gesonderte Freigabe. Die Softwareinstallation ist keine Durchführung oder Abnahme der Forschung. |
+| [#187](https://github.com/burckhju/trading-workspace/pull/187) | **D — technisch überholt** | Bestätigter Learning-Quellenreader, historische Positions-/Zielbelege, aktuelle Plan-/Preisachsen und vorhandenes Vanilla-IV-/BSM-Modell ersetzen wesentliche alte Infrastruktur. | [Planannahmen](#pb-014-assumptions), [Ziele](#pb-014-targets) und [IV-Labor](#iv-risk-lab): quellengebundene lesende Einstiegsvorschau, historisches Quellen-CRV, Banddiagnose, gesonderte B07-Prüfung und eigenständige Szenarien sind nicht durch Positionsmonitoring erledigt. Die ursprünglichen Vorschauanforderungen bleiben erhalten; Abgrenzung unten. | Originaldiff mit direkten fremden ORM-Zugriffen, eigenem Kalender und parallelem Modell nicht mergen. Erst einen kleinen Quellen-/CRV-Readvertrag beim vorhandenen Learning-Owner festlegen; Planerzeugung und aktuelle Einstiegssignale bleiben eigene Umfänge. |
+| [#197](https://github.com/burckhju/trading-workspace/pull/197) | **E — fachlich/extern blockiert** | Import-/Quellenversionen und Governance sowie die private Offlinevorbereitung aus #375 bestehen; keiner der sieben alten Collectorpfade ist dadurch als Main-Forschungslösung ersetzt. Historische Abruf-/Testbelege bleiben historische Nachweise. | [Forschungsauswertung](#pb-019-performance-evaluations) und [Kursbelege](#market-data-evidence): privater lokaler Collector/Repair, unveränderte Rohbelege, dauerhaftes Manifest und Offline-Qualitätsprüfung bleiben erhalten. Private Originalpakete, aktuelle Quellenrechte, vollständige Sitzungs-/Kapitalmaßnahmen-/Datenabdeckung und reproduzierbarer Studienvertrag fehlen. | Als Forschung erhalten. Keinen öffentlichen Auto-Akquisitionsworkflow oder Rohdatenexport unverändert übernehmen; kein neuer Abruf ohne Rechtequalifikation. Integrierte Offline-Vorbereitung aus #375 ersetzt diese Collector- und Forschungsanforderungen nicht. |
+| [#207](https://github.com/burckhju/trading-workspace/pull/207) | **B — teilweise ersetzt** | Wesentliche F207-Teilpfade für historische Ausführungen/Ziele, Produktmaßstab, Original-BID, Sitzungen/Status, B04/B57, Indikation, Produktfristen und getrennte Aktivierung/Zustellung sind über spätere Integrationen vorhanden. Der Originaldiff enthält nur einen Entwicklungs-Exportworkflow. | [Regelüberwachung](#monitoring-rules) und [verbindliche Restabnahme](#monitoring-restabnahme): vollständiger B06-/Schutz-/Stop-Pfad, B05/B20, qualifizierte B58-Quelle und vollständiges F207-5 bleiben offen. Synthetische Tests ersetzen weder Quellenqualifikation noch produktive Aktivierung, reale Bestandsprüfung oder Fachabnahme. | Alten Hilfsworkflow nicht übernehmen. Nach gesicherter F207-Zuordnung ist der Original-PR Schließungskandidat; keine vollständige Baseline behaupten und keine neue Parallelengine aufbauen. |
+| [#220](https://github.com/burckhju/trading-workspace/pull/220) | **B — teilweise ersetzt** | Morgan-Stanley-, JPMorgan- und gettex-MUND/MUNC-Adapter, gebundener Resolver und Retention sowie spätere datierte Quellenqualifikation sind bereits vorhanden. Der Alt-PR enthält Recherche, keinen Adaptercode. | [Providerkonfiguration](#provider-configuration), [Datenqualität](#market-data-quality) und [Kursbelege](#market-data-evidence): zusätzliche historische Anbieterbeobachtungen als Forschung erhalten; aktuelle Schnittstellen-/ISIN-Abdeckung, BID/ASK, Originalzeiten/-status sowie Zugangs-, Speicher- und Weitergaberechte bleiben einzeln zu qualifizieren. | Keinen vorhandenen Provider erneut implementieren oder unqualifizierte Quellen aktivieren. Nach Sicherung der Forschungsreste Schließungskandidat des alten Dokumentationsdiffs; historische Quellenproben bleiben datiert. |
+
+Die neun ausschließlichen Hauptkategorien sind **A: 3, B: 3, C: 0, D: 2,
+E: 1**. Geändert wurden #335 von C nach A und #341 von B nach A; dies folgt
+aus den nachgewiesenen Ersatzintegrationen, nicht allein aus der neuen Version.
+
+**Präzisierte Restgrenzen bei den vorhandenen Ownern:** Die #187-Vorschau
+muss veröffentlichte Marken, Währung und Dateiprovenienz unverändert bewahren.
+Das historische Quellen-CRV und die Diagnose `2*T1-T2` gegen GD200 sind kein
+aktuelles Einstiegssignal und keine bestätigte Verlagsformel. Die ursprüngliche
+rekonstruktive Vorschau mit 50/50-CRV am Ask und mindestens 2 % Abstand auf der
+Basiswertachse braucht eigene aktuelle Daten-, Zielhistorien- und
+Reviewnachweise; fehlende Zielhistorie bleibt unbekannt. Neue Planentwürfe
+benötigen eine ausdrückliche Nutzeraktion und bestehende Versions-/Approvalgrenzen.
+Theoretisches BSM bleibt vom ausführbaren Preis getrennt; ein FX-Szenario wird
+nicht durch das gleichwährungsgebundene bestehende Modell als unterstützt
+ausgegeben. B07 bleibt separat, B08 außerhalb der bestätigten Positionsbaseline.
+Auch die #197-Studienannahmen zu Z1-Realisierung, Peak-Protection und
+ATR-/SMA-/Swing-Varianten sind keine Freigabe der B01–B58-Baseline.
+
+Die F207-Reste gelten unverändert nach dem
+[bestehenden Integrationsvertrag](../features/HEBELTRADER_MONITORING_INTEGRATION_CONTRACT.md)
+und der [Restabnahmematrix](#monitoring-restabnahme). Insbesondere bleibt
+`QUALIFIED_B58_PATHS = ()`: Empfangsfrische oder der vorhandene verzögerte
+gettex-/V2-Pfad qualifizieren keine strenge B58-Quelle. Ein belegter Z1-Treffer,
+dauerhafter Schutzboden, 20 abgeschlossene Basiswertsitzungen ab Z1-Tag 0,
+Bekanntgabe, anschließende Überwachung und nachvollziehbare Korrektur gehören
+weiter zum fehlenden B06-/Schutzumfang; `DYNAMIC_STOP_V1` ersetzt ihn nicht.
+Datum ohne Uhrzeit, Produktende und Zahlungstag bleiben getrennt; persönliches
+Exitlisting und individueller Handelsschluss werden nicht angenommen.
+
+Für #342 bleiben exakte historische Analyse-/Kandidatenrückwege an ID, Typ
+und Version gebunden. Der Selection→Run-Bezug benötigt einen additiven
+öffentlichen Source-Readvertrag; intern vorhandene `selection.run_id` ist
+noch kein verfügbarer UI-DTO-Vertrag. Kein Latest-Alias und keine neue
+Persistenzrelation werden daraus abgeleitet. M02 benötigt einen geklärten
+Host-/Positionsread für Fehler-, Leer-, 404- und inzwischen geschlossene
+Zustände; ein fehlgeschlagener Healthread darf nicht als leere Erfolgslage
+erscheinen. Der vorhandene `/market-data/positions/quote-coverage`-Owner
+braucht vor einem UI-Schnitt einen öffentlichen Readtyp, Hostslot,
+Populationen- und Invalidierungsvertrag. Keine neue Prozentkennzahl oder
+Providerabfrage allein durch Navigation. PB-019-Regelabweichungen und
+Entscheidungsqualität sowie echte Screenreader-, Touch- und Bestandsabnahme
+bleiben fachliche Nachweise außerhalb synthetischer UI-Tests.
+
+Die im Original-#342 konkret benannten C3/M11- und D2/F8-Hosts bleiben
+ebenfalls beim vorhandenen UX3-Owner: In
+[`PositionRiskPanel`](../../frontend/src/features/alert/components/PositionRiskPanel.tsx)
+müssen Read und Preview, Configure-/Evaluate-Write sowie bestätigter Write
+mit fehlgeschlagenem Readback nach dem Operationsvertrag getrennt werden.
+Ein generischer Command-Retry ist daraus nicht erlaubt. In
+[`ClosedTradeStatistics`](../../frontend/src/features/performance/components/ClosedTradeStatistics.tsx)
+soll derselbe belegte Unverfügbarkeitsgrund innerhalb derselben Reportbasis
+einmal erklärt werden; sämtliche betroffenen Werte bleiben unbekannt. Der
+Sondergrund des Profit-Faktors ohne Verlusttrades bleibt getrennt. Diese
+konkreten Anforderungen ergänzen die bestehenden
+[UX3-Folgeaufträge](../ui/ux-3/integration-and-rollout.md), ohne sie zu ersetzen.
+
+Für #335 gilt nach der vollständigen technischen Ersatzintegration weiterhin
+der [bestehende Betriebsvertrag](../technical/PURCHASE_CURRENCY_RECOVERY.md).
+Vor einem realen Vorgang müssen privates Inventar und tatsächlicher Hash,
+validiertes Backup, Runtime-/Container-/Deploymentbindung, `update.lock`,
+`pending`-Ausschluss und Betreiberfreigabe zum exakten Planfingerprint und
+Inventarhash nachgewiesen werden. Der im Plan erklärte Inventarhash allein
+prüft kein privates Archiv. Gesamt-Batchdauer, vollständiges Sperrfenster und
+kontrollierter Abbruch sind separat zu qualifizieren; einzelne SQL-Zeitlimits
+sind keine Batchfrist. Die bestehenden gemeinsamen Tabellenlocks erfordern
+P01-Abstimmung. Reguläre Performance, Livebewertung und indikative V2-Eingänge
+benötigen private Vorher-/Nachhernachweise, einschließlich des tatsächlichen
+Bestätigungszeitpunkts. Bei bestätigtem oder unklarem Commit wird der Zustand
+erhalten und lesend geprüft; ein automatischer Rollback wird nicht angenommen.
+Weder ein `READY`-Preview noch die neue Softwareinstallation erfüllen diese
+Betriebsbedingungen oder belegen eine ausgeführte Bestandskorrektur.
+
+Für #220 sind Dateicache und Abrufsperren prozesslokal. Der alte Vorschlag
+eines dauerhaften zentralen Dateicheckpoints ist damit nicht umgesetzt und
+bleibt beim vorhandenen Providerowner erhalten. Eine Umsetzung benötigt
+einen konkreten Bedarfs-, Speicher- und Rechtevertrag; sie wird nicht als
+Voraussetzung eines neuen parallelen Provideradapters behandelt.
+
+**Inzwischen integrierte und ausgelieferte Folgearbeiten:** Die vier
+technischen Schnitte besitzen eigene PR-Prüfungen und nachgewiesene Merges
+im aktuellen Main. Die genauen Heads und datierten Laufnachweise stehen im
+[Prüfnachtrag](../reviews/LEGACY_PR_CONSOLIDATION_2026-11-27.md#fortschreibung-20261129)
+und den jeweiligen PR-Beschreibungen.
+
+| Schnitt | Nachgewiesener Main-Merge | Erhaltener Funktions- und Abnahmeumfang |
+|---|---|---|
+| [#374 M06](https://github.com/burckhju/trading-workspace/pull/374) | `0cfb53b841ec8ddac3a152eaabf116f7e35221ab` | Gespeicherter Invalidierungsgrund wird korrekt erklärt; fehlende/unbekannte Gründe bleiben neutral. Originalbelege und Zustellung bleiben getrennt. Keine fachliche Gesamtabnahme der Meldungen. |
+| [#376 TP06](https://github.com/burckhju/trading-workspace/pull/376) | `91842e34daeaa080731bcf14dd4043ca457deddb` | Fehlende optionale Kaufstatusdaten bleiben unbekannt; vorhandene Ausführungsdaten bleiben erhalten. Keine unbelegte Backendupdate-Pflicht. |
+| [#375 Offlinevorbereitung](https://github.com/burckhju/trading-workspace/pull/375) | `b8616b875706aabe10c476dda8d4ea5350a4ccf1` | Privater Offline-Quellenprüf-/Exportpfad mit eigener vollständiger CI. Die anfänglichen lokalen Filesystemblockierungen sind historisch. Kein Collector, Netzabruf, Quellenrechtnachweis oder historisches Forschungsergebnis. |
+| [#377 Kaufwährungshelfer](https://github.com/burckhju/trading-workspace/pull/377) | `28108423be039cb8cf20787bab44c897d4bee1e2` | Strikter bestandsgebundener Helper über den bestehenden Confirmation-Owner; isolierte Unit-/PostgreSQLqualifikation einschließlich Commitgrenzen. Privater PC-Wrapper und echter Apply bleiben separat offen. |
+
+[#379](https://github.com/burckhju/trading-workspace/pull/379) hat diese
+Software als v1.5.56 bereitgestellt. Der Main-Merge `f0cf1b3e…` wurde durch
+eigene natürliche Pushläufe geprüft: [Backend](https://github.com/burckhju/trading-workspace/actions/runs/46252968555)
+mit 6.600 bestandenen Fällen und 90,20 % Coverage, darunter 38 Recovery-Unit-
+und 25 native PostgreSQLfälle auf PostgreSQL 17.12;
+[Frontend](https://github.com/burckhju/trading-workspace/actions/runs/46252968551)
+mit 2.852 bestandenen Tests in 212 Dateien;
+[E2E](https://github.com/burckhju/trading-workspace/actions/runs/46252968609)
+mit 208 bestandenen Smoke-Fällen, fünf bestehenden Skips und erfolgreichen
+Owner-/Browserjobs. Der [natürliche Versionspublisher](https://github.com/burckhju/trading-workspace/actions/runs/46256105894)
+veröffentlichte nach neun erfolgreichen Guardtests `v1.5.56` auf genau diesem
+Main. Diese Ergebnisse qualifizieren f0cf1b3e…, nicht den neuen #378-Head.
+
+Der am 29.11. übermittelte Betreiberstatus belegt die Softwareinstallation
+dieses Commits, vier gesunde Dienste und `ready`. Der [Liefervertrag](../releases/V1.5.56-CONSOLIDATED-MAIN-PC-DELIVERY.md)
+verlangt außerdem die explizite Schemarevision `20261124_0061`; dieser einzelne
+Nachweis fehlt im übermittelten Auszug. Aus der Installation werden weder
+eine reale Forschungsausführung noch Recovery, P01-Verbraucherqualifikation
+oder fachliche Bestandsabnahme abgeleitet.
+
+Für jeden Folgeschnitt werden **konzipiert → implementiert → lokal getestet →
+PR-geprüft → Main-integriert → veröffentlicht → PC-installiert → fachlich
+abgenommen** getrennt nachgewiesen. Weder alte grüne CI noch ein Draft oder
+synthetischer Test erhöhen den nachgelagerten Status. Für die vier technischen
+Schnitte ist die Softwarelieferung bis PC-installiert belegt; die fachliche
+Abnahme bleibt separat. Der fortgeschriebene Dokumentationsdraft #378 braucht
+eigene aktuelle Head-/Testmerge-Prüfungen und ist noch nicht Main-integriert.
+
+**Schließungskandidaten:** #315, #335 und #341 sind in ihrem tatsächlichen
+Umfang vollständig ersetzt. #205, #207, #220 und #342 sind nach dauerhafter
+Integration dieser Anforderungssicherung schließbar. #187 bleibt bis zur
+Bestätigung des begrenzten Ersatzvertrags als überholte Implementierungsform
+referenziert; #197 bleibt Forschung mit externen Hindernissen. Jede Schließung
+benötigt eine eigene Freigabe und wird hier nicht ausgeführt.
+
+**Genau ein nächster Integrationsschritt der Alt-PR-Konsolidierung:** Den
+fortgeschriebenen [Dokumentations-PR #378](https://github.com/burckhju/trading-workspace/pull/378)
+nach erfolgreicher eigener Head-/Testmerge-CI zur gesonderten Mergeentscheidung
+vorlegen. Die aktuelle Fortschreibung führt keinen Merge, keine Schließung,
+keinen Kommentar, Workflowneustart oder Release aus.
+
+Der laufende [P01-Auftrag](#naechster-schnitt), seine
+Mappings, Originalbelege, Import-/Einheitenowner und V2-Verbraucher bleiben
+unverändert; Überschneidungen bei historischen Preiseinheiten und
+Kursqualifikation benötigen denselben bestehenden Ownervertrag.
+
+### Historischer PR-Abgleich vom 20.11.2026
+
+Der damalige direkte Abruf der offenen Pull Requests am **20.11.2026** zeigte zehn offene PRs: #369 und die neun damals unveränderten älteren Heads unten. Diese Liste bleibt ausschließlich als historischer Snapshot erhalten; maßgeblich ist der [aktuelle Alt-PR-Abgleich](#pr-abgleich) oben. **#368 war gemergt und in v1.5.52 veröffentlicht**; er gehörte zum integrierten Nachweis und nicht mehr in diese offene Liste. Die damals offenen Änderungen waren nicht als integrierter Umfang des damaligen Main zu zählen. Historische PR-CI bleibt an den jeweiligen Head und tatsächlichen Testmerge gebunden.
 
 | PR / Head | Tatsächlicher Scope gegenüber Main | Konsequenz für diesen Backlog |
 |---|---|---|
