@@ -792,14 +792,38 @@ test("UX4-C explains the backend four-trade reference and preserves unavailable 
   await expect(
     page.getByTestId("closed-trades-statistics-population"),
   ).toContainText("nicht bestimmt");
+  await expect(
+    statistics.getByText("Berichtsgrundlage unvollständig", { exact: true }),
+  ).toHaveCount(1);
   for (const [id] of metrics) {
-    await expect(page.getByTestId(`closed-trades-${id}`)).toHaveText(
+    const value = statistics.getByTestId(`closed-trades-${id}`);
+    await expect(value).toHaveText("Nicht verfügbar");
+    await expect(value).toHaveAccessibleDescription(
       "Berichtsgrundlage unvollständig",
     );
   }
+  await precise.click();
+  await expect(table.getByRole("cell")).toHaveCount(8);
+  for (const cell of await table.getByRole("cell").all()) {
+    await expect(cell).toHaveText("Nicht verfügbar");
+    await expect(cell).toHaveAccessibleDescription(
+      "Berichtsgrundlage unvollständig",
+    );
+  }
+  await expect(statistics.locator('[role="alert"], [aria-live]')).toHaveCount(
+    0,
+  );
   await expect(statistics).not.toContainText("62,50 EUR");
   await page.setViewportSize({ width: 320, height: 900 });
   await expectNoDocumentOverflow(page);
+  await statistics
+    .getByText("Berichtsgrundlage unvollständig", { exact: true })
+    .scrollIntoViewIfNeeded();
+  await attachViewport(
+    page,
+    testInfo,
+    "ux3-d2-closed-statistics-320-synthetic",
+  );
   const losses = closedTradeReport({
     filters,
     items: [
@@ -827,6 +851,9 @@ test("UX4-C explains the backend four-trade reference and preserves unavailable 
   await expect(
     page.getByTestId("closed-trades-gross-profit-factor"),
   ).toHaveText("0,00");
+  await expect(
+    statistics.getByText("Berichtsgrundlage unvollständig", { exact: true }),
+  ).toHaveCount(0);
   const noLoss = closedTradeReport({ filters });
   noLoss.basis.id = "f".repeat(64);
   noLoss.statistics.report_basis_id = noLoss.basis.id;

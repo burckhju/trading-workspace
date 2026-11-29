@@ -1,7 +1,38 @@
+import { useId } from 'react';
+
+import { verifyClosedReport, verifyClosedStatistics } from '../services/closedReportContext';
 import { moneyText } from '../services/presentation';
-import type { ClosedTradeReport } from '../types/api';
+import type { ClosedTradeReport, ClosedTradeStatistic } from '../types/api';
+
+function commonUnavailableReason(
+  report: ClosedTradeReport,
+  metrics: readonly { metric: ClosedTradeStatistic }[],
+): string | null {
+  // Reuse the host's owner contract; grouping never makes an invalid report valid.
+  try {
+    verifyClosedReport(report, report.filters);
+    verifyClosedStatistics(report);
+  } catch {
+    return null;
+  }
+  const { report_status: status, population } = report.statistics;
+  if (status !== 'EMPTY' && status !== 'PARTIAL' && status !== 'NOT_COMPUTABLE') return null;
+  const empty = status === 'EMPTY';
+  if (population !== (empty ? 0 : null)) return null;
+  const reason = empty
+    ? 'Keine abgeschlossenen Trades in der Auswahl'
+    : 'Berichtsgrundlage unvollständig';
+  // The owner assigns these reasons to all four metrics of one report together.
+  // Unknown, mixed or partially available facts retain their individual text.
+  return metrics.every(
+    ({ metric }) => metric.raw === null && metric.display === null && metric.reason === reason,
+  )
+    ? reason
+    : null;
+}
 
 export function ClosedTradeStatistics({ report }: { report: ClosedTradeReport }) {
+  const sharedReasonId = useId();
   const { statistics, currency, filters } = report;
   const metrics = [
     {
@@ -36,11 +67,15 @@ export function ClosedTradeStatistics({ report }: { report: ClosedTradeReport })
         'Summe positiver ungerundeter Tradeergebnisse ÷ Betrag der Summe negativer Ergebnisse. Ohne Verlusttrades nicht definiert.',
     },
   ] as const;
+  const sharedReason = commonUnavailableReason(report, metrics);
+  const unavailableDescription = sharedReason ? sharedReasonId : undefined;
   const population = statistics.population ?? 'nicht bestimmt';
   const period = `${filters.from_date} bis einschließlich ${filters.to_date} · ${filters.report_timezone}`;
   const displayValue = ({ metric, unit }: Pick<(typeof metrics)[number], 'metric' | 'unit'>) =>
     metric.display === null
-      ? (metric.reason ?? 'Nicht verfügbar')
+      ? sharedReason
+        ? 'Nicht verfügbar'
+        : (metric.reason ?? 'Nicht verfügbar')
       : unit === 'money'
         ? moneyText(metric.display, currency.code)
         : `${metric.display.replace('.', ',')}${unit === 'percent' ? ' %' : ''}`;
@@ -66,6 +101,14 @@ export function ClosedTradeStatistics({ report }: { report: ClosedTradeReport })
         Maßgeblich ist der Vollabschluss im Zeitraum; frühere Teilverkäufe gehören zum vollständigen
         Tradeergebnis. Bei unvollständiger Berichtsgrundlage bleiben alle vier Kennzahlen ohne Wert.
       </p>
+      {sharedReason && (
+        <div className="mt-4 rounded-lg border border-slate-600 bg-slate-950/50 p-3 text-sm text-slate-200 [overflow-wrap:anywhere]">
+          <p id={sharedReasonId} className="font-medium">
+            {sharedReason}
+          </p>
+          <p className="mt-1">Dies gilt für alle vier Kennzahlen dieser Berichtsgrundlage.</p>
+        </div>
+      )}
       <dl className="mt-5 grid gap-4 sm:grid-cols-2 xl:grid-cols-4">
         {metrics.map(({ id, label, metric, unit, definition }) => (
           <div key={id} className="min-w-0 rounded-lg bg-slate-950/50 p-3">
@@ -73,6 +116,7 @@ export function ClosedTradeStatistics({ report }: { report: ClosedTradeReport })
             <dd
               className={`mt-2 break-words ${metric.display === null ? 'text-sm' : 'text-xl font-semibold'}`}
               data-testid={`closed-trades-${id}`}
+              aria-describedby={unavailableDescription}
             >
               {displayValue({ metric, unit })}
             </dd>
@@ -134,10 +178,16 @@ export function ClosedTradeStatistics({ report }: { report: ClosedTradeReport })
                     <p className="mt-1 text-slate-400">{entry.definition}</p>
                     <p className="mt-1 text-slate-400">Einheit: {unitText(entry.unit)}</p>
                   </th>
-                  <td className="break-all p-2">{displayValue(entry)}</td>
-                  <td className="break-all p-2">
+                  <td className="break-all p-2" aria-describedby={unavailableDescription}>
+                    {displayValue(entry)}
+                  </td>
+                  <td className="break-all p-2" aria-describedby={unavailableDescription}>
                     {entry.metric.raw === null ? (
-                      (entry.metric.reason ?? 'Nicht verfügbar')
+                      sharedReason ? (
+                        'Nicht verfügbar'
+                      ) : (
+                        (entry.metric.reason ?? 'Nicht verfügbar')
+                      )
                     ) : (
                       <>
                         <code>{entry.metric.raw}</code>

@@ -480,6 +480,12 @@ test("valuation notices preserve keyboard details, existing reads and explicit h
     await expect(
       region.getByText("Risikoauswertung konnte nicht geladen werden."),
     ).toBeVisible();
+    await expect(
+      region.getByRole("region", {
+        name: "Risiko- und Trendsignale",
+        exact: true,
+      }),
+    ).not.toContainText("Daten werden geladen.");
     await region
       .getByText("Hebeltrader: Quellen, Voraussetzungen und Prüfungen", {
         exact: true,

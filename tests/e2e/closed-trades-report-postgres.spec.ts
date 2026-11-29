@@ -275,6 +275,23 @@ test("real PostgreSQL: full-close cohort, lifetime result, gaps and current corr
       statistics.getByTestId("closed-trades-gross-profit-factor"),
     ).toHaveText(profitFactor);
   };
+  const expectUnavailableStatistics = async (reason: string) => {
+    const statistics = page.getByRole("region", {
+      name: "Basisstatistiken des Abschlussberichts",
+      exact: true,
+    });
+    await expect(statistics.getByText(reason, { exact: true })).toHaveCount(1);
+    for (const id of [
+      "win-rate",
+      "average-gross-pnl",
+      "median-gross-pnl",
+      "gross-profit-factor",
+    ]) {
+      const value = statistics.getByTestId(`closed-trades-${id}`);
+      await expect(value).toHaveText("Nicht verfügbar");
+      await expect(value).toHaveAccessibleDescription(reason);
+    }
+  };
   await page.setViewportSize({ width: 1440, height: 1050 });
   await page.goto("/performance/closed-trades");
   await expect(
@@ -309,10 +326,7 @@ test("real PostgreSQL: full-close cohort, lifetime result, gaps and current corr
     subtotal: null,
   });
   expect(emptyInitial.statistics).toMatchObject(emptyStatistics);
-  await expectStatisticsDisplay(
-    "Keine abgeschlossenen Trades in der Auswahl",
-    "Keine abgeschlossenen Trades in der Auswahl",
-    "Keine abgeschlossenen Trades in der Auswahl",
+  await expectUnavailableStatistics(
     "Keine abgeschlossenen Trades in der Auswahl",
   );
 
@@ -628,12 +642,7 @@ test("real PostgreSQL: full-close cohort, lifetime result, gaps and current corr
     neutral: 1,
   });
   expect(partial.statistics).toMatchObject(incompleteStatistics);
-  await expectStatisticsDisplay(
-    "Berichtsgrundlage unvollständig",
-    "Berichtsgrundlage unvollständig",
-    "Berichtsgrundlage unvollständig",
-    "Berichtsgrundlage unvollständig",
-  );
+  await expectUnavailableStatistics("Berichtsgrundlage unvollständig");
   const byTrade = new Map(
     partial.items.map(
       (entry: {
@@ -842,12 +851,7 @@ test("real PostgreSQL: full-close cohort, lifetime result, gaps and current corr
     page.getByRole("article", { name: `Trade ${t4.id}`, exact: true }),
   ).toBeVisible();
   await expect(page.getByRole("article", { name: /^Trade / })).toHaveCount(1);
-  await expectStatisticsDisplay(
-    "Berichtsgrundlage unvollständig",
-    "Berichtsgrundlage unvollständig",
-    "Berichtsgrundlage unvollständig",
-    "Berichtsgrundlage unvollständig",
-  );
+  await expectUnavailableStatistics("Berichtsgrundlage unvollständig");
   expect(financialReads).toHaveLength(readsBeforePaging);
   expect(databaseState().fingerprint).toBe(beforePaging.fingerprint);
 
@@ -1058,12 +1062,7 @@ test("real PostgreSQL: full-close cohort, lifetime result, gaps and current corr
     monetary_unresolved: 1,
   });
   expect(unknown.statistics).toMatchObject(incompleteStatistics);
-  await expectStatisticsDisplay(
-    "Berichtsgrundlage unvollständig",
-    "Berichtsgrundlage unvollständig",
-    "Berichtsgrundlage unvollständig",
-    "Berichtsgrundlage unvollständig",
-  );
+  await expectUnavailableStatistics("Berichtsgrundlage unvollständig");
   await expect(page.getByTestId("closed-trades-total")).toHaveText(
     "Nicht berechenbar",
   );
@@ -1075,10 +1074,7 @@ test("real PostgreSQL: full-close cohort, lifetime result, gaps and current corr
     subtotal: null,
   });
   expect(empty.statistics).toMatchObject(emptyStatistics);
-  await expectStatisticsDisplay(
-    "Keine abgeschlossenen Trades in der Auswahl",
-    "Keine abgeschlossenen Trades in der Auswahl",
-    "Keine abgeschlossenen Trades in der Auswahl",
+  await expectUnavailableStatistics(
     "Keine abgeschlossenen Trades in der Auswahl",
   );
   for (const report of [

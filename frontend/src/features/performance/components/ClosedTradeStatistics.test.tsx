@@ -63,6 +63,43 @@ function metricCard(id: string) {
   return screen.getByTestId(`closed-trades-${id}`).parentElement!;
 }
 
+function unavailableReport(
+  status: 'EMPTY' | 'PARTIAL' | 'NOT_COMPUTABLE' = 'PARTIAL',
+): ClosedTradeReport {
+  const report = closedTradeReport();
+  return {
+    ...report,
+    summary: {
+      ...report.summary,
+      status,
+      total: status === 'EMPTY' ? '0' : null,
+      total_display: status === 'EMPTY' ? '0.00' : null,
+      subtotal: status === 'PARTIAL' ? '50' : null,
+      subtotal_display: status === 'PARTIAL' ? '50.00' : null,
+    },
+    statistics: unavailableClosedTradeStatistics(status),
+  };
+}
+
+function expectSharedReason(region: HTMLElement, reason: string) {
+  const content = within(region);
+  expect(content.getAllByText(reason, { exact: true })).toHaveLength(1);
+  expect(content.getByText(reason, { exact: true })).toBeVisible();
+  const descriptions = metricIds.map((id) => {
+    const value = content.getByTestId(`closed-trades-${id}`);
+    expect(value).toHaveTextContent(/^Nicht verfügbar$/);
+    expect(value).toHaveAccessibleDescription(new RegExp(reason));
+    const descriptionId = value.getAttribute('aria-describedby');
+    expect(descriptionId).toBeTruthy();
+    const description = document.getElementById(descriptionId!);
+    expect(region).toContainElement(description);
+    expect(description).toHaveTextContent(reason);
+    return descriptionId;
+  });
+  expect(new Set(descriptions).size).toBe(1);
+  return descriptions[0]!;
+}
+
 it('explains each backend metric with its definition, entire population, closing period and unit', () => {
   render(<ClosedTradeStatistics report={referenceReport()} />);
 
@@ -93,7 +130,7 @@ it('explains each backend metric with its definition, entire population, closing
 });
 
 it.each(['PARTIAL', 'NOT_COMPUTABLE', 'EMPTY'] as const)(
-  'preserves %s reasons and distinguishes unavailable population from an empty population',
+  'explains the shared %s reason once while preserving unavailable values and population',
   (status) => {
     const report = referenceReport();
     const reason =
@@ -115,8 +152,9 @@ it.each(['PARTIAL', 'NOT_COMPUTABLE', 'EMPTY'] as const)(
     expect(screen.getByTestId('closed-trades-statistics-population')).toHaveTextContent(
       `Population N = ${population}`,
     );
+    const region = screen.getByRole('region', { name: 'Basisstatistiken des Abschlussberichts' });
+    const descriptionId = expectSharedReason(region, reason);
     for (const id of metricIds) {
-      expect(screen.getByTestId(`closed-trades-${id}`)).toHaveTextContent(reason);
       expect(metricCard(id)).toHaveTextContent(`N = ${population}`);
       expect(screen.getByTestId(`closed-trades-${id}`)).not.toHaveTextContent(/0,00|100,00/);
     }
@@ -125,11 +163,179 @@ it.each(['PARTIAL', 'NOT_COMPUTABLE', 'EMPTY'] as const)(
     const table = screen.getByRole('table', { name: /Kennzahlen des Abschlussberichts/ });
     for (const row of within(table).getAllByRole('row').slice(1)) {
       const cells = within(row).getAllByRole('cell');
-      expect(cells[0]).toHaveTextContent(reason);
-      expect(cells[1]).toHaveTextContent(reason);
+      for (const cell of cells) {
+        expect(cell).toHaveTextContent(/^Nicht verfügbar$/);
+        expect(cell).toHaveAttribute('aria-describedby', descriptionId);
+        expect(cell).toHaveAccessibleDescription(new RegExp(reason));
+      }
     }
+    expect(within(region).getAllByText(reason, { exact: true })).toHaveLength(1);
   },
 );
+
+it('preserves individual original reasons when they are unknown, different or absent', () => {
+  const report = unavailableReport();
+  const unknown = { raw: null, display: null, reason: 'Weitere Quellenprüfung erforderlich' };
+  const { rerender } = render(
+    <ClosedTradeStatistics
+      report={{
+        ...report,
+        statistics: {
+          ...report.statistics,
+          win_rate: unknown,
+          average_gross_pnl: unknown,
+          median_gross_pnl: unknown,
+          gross_profit_factor: unknown,
+        },
+      }}
+    />,
+  );
+  for (const id of metricIds) {
+    const value = screen.getByTestId(`closed-trades-${id}`);
+    expect(value).toHaveTextContent(unknown.reason);
+    expect(value).not.toHaveAttribute('aria-describedby');
+  }
+
+  rerender(
+    <ClosedTradeStatistics
+      report={{
+        ...report,
+        statistics: {
+          ...report.statistics,
+          average_gross_pnl: { raw: null, display: null, reason: null },
+          gross_profit_factor: {
+            raw: null,
+            display: null,
+            reason: 'Nicht definiert: keine Verlusttrades',
+          },
+        },
+      }}
+    />,
+  );
+  const reasons = [
+    'Berichtsgrundlage unvollständig',
+    'Nicht verfügbar',
+    'Berichtsgrundlage unvollständig',
+    'Nicht definiert: keine Verlusttrades',
+  ];
+  fireEvent.click(screen.getByText('Präzise Kennzahlen und Herkunft'));
+  const table = screen.getByRole('table', { name: /Kennzahlen des Abschlussberichts/ });
+  const rows = within(table).getAllByRole('row').slice(1);
+  for (const [index, id] of metricIds.entries()) {
+    const value = screen.getByTestId(`closed-trades-${id}`);
+    expect(value).toHaveTextContent(reasons[index]);
+    expect(value).not.toHaveAttribute('aria-describedby');
+    for (const cell of within(rows[index]).getAllByRole('cell')) {
+      expect(cell).toHaveTextContent(reasons[index]);
+      expect(cell).not.toHaveAttribute('aria-describedby');
+    }
+  }
+  expect(screen.queryByText(unknown.reason)).not.toBeInTheDocument();
+});
+
+it('keeps supplied original evidence visible when an unavailable display has a raw value', () => {
+  const report = unavailableReport();
+  report.statistics.average_gross_pnl = {
+    raw: '0',
+    display: null,
+    reason: 'Berichtsgrundlage unvollständig',
+  };
+  render(<ClosedTradeStatistics report={report} />);
+
+  for (const id of metricIds) {
+    const value = screen.getByTestId(`closed-trades-${id}`);
+    expect(value).toHaveTextContent(/^Berichtsgrundlage unvollständig$/);
+    expect(value).not.toHaveAttribute('aria-describedby');
+  }
+  fireEvent.click(screen.getByText('Präzise Kennzahlen und Herkunft'));
+  const table = screen.getByRole('table', { name: /Kennzahlen des Abschlussberichts/ });
+  const row = within(table).getByRole('row', { name: /Ø Bruttoergebnis je Trade/ });
+  const cells = within(row).getAllByRole('cell');
+  expect(cells[0]).toHaveTextContent(/^Berichtsgrundlage unvollständig$/);
+  expect(cells[1]).toHaveTextContent(/^0 EUR$/);
+});
+
+it('does not carry a shared explanation into statistics from another report basis', () => {
+  const report = unavailableReport();
+  const { rerender } = render(<ClosedTradeStatistics report={report} />);
+  const region = screen.getByRole('region', { name: 'Basisstatistiken des Abschlussberichts' });
+  const previousDescriptionId = expectSharedReason(region, 'Berichtsgrundlage unvollständig');
+
+  rerender(
+    <ClosedTradeStatistics
+      report={{ ...report, basis: { ...report.basis, id: 'b'.repeat(64) } }}
+    />,
+  );
+  expect(document.getElementById(previousDescriptionId)).not.toBeInTheDocument();
+  for (const id of metricIds) {
+    const value = screen.getByTestId(`closed-trades-${id}`);
+    expect(value).toHaveTextContent(/^Berichtsgrundlage unvollständig$/);
+    expect(value).not.toHaveAttribute('aria-describedby');
+  }
+});
+
+it('replaces the local cause with the report while keeping available values and no-loss separate', () => {
+  const report = unavailableReport();
+  const { rerender } = render(<ClosedTradeStatistics report={report} />);
+  const region = screen.getByRole('region', { name: 'Basisstatistiken des Abschlussberichts' });
+  const previousDescriptionId = expectSharedReason(region, 'Berichtsgrundlage unvollständig');
+  const replacement = closedTradeReport({
+    basis: { ...report.basis, id: 'b'.repeat(64) },
+    statistics: closedTradeStatistics({ report_basis_id: 'b'.repeat(64) }),
+  });
+
+  rerender(<ClosedTradeStatistics report={replacement} />);
+  expect(document.getElementById(previousDescriptionId)).not.toBeInTheDocument();
+  expect(screen.queryByText('Berichtsgrundlage unvollständig')).not.toBeInTheDocument();
+  expect(screen.getByTestId('closed-trades-win-rate')).toHaveTextContent(/^100,00 %$/);
+  expect(screen.getByTestId('closed-trades-average-gross-pnl')).toHaveTextContent(/^50,00 EUR$/);
+  expect(screen.getByTestId('closed-trades-gross-profit-factor')).toHaveTextContent(
+    /^Nicht definiert: keine Verlusttrades$/,
+  );
+  for (const id of metricIds)
+    expect(screen.getByTestId(`closed-trades-${id}`)).not.toHaveAttribute('aria-describedby');
+
+  const empty = unavailableReport('EMPTY');
+  empty.basis = { ...empty.basis, id: 'c'.repeat(64) };
+  empty.statistics.report_basis_id = empty.basis.id;
+  rerender(<ClosedTradeStatistics report={empty} />);
+  expectSharedReason(region, 'Keine abgeschlossenen Trades in der Auswahl');
+  expect(screen.queryByText('Nicht definiert: keine Verlusttrades')).not.toBeInTheDocument();
+  expect(screen.getByTestId('closed-trades-statistics-population')).toHaveTextContent(
+    'Population N = 0',
+  );
+  fireEvent.click(screen.getByText('Präzise Kennzahlen und Herkunft'));
+  expect(screen.getByText('c'.repeat(64))).toBeVisible();
+  expect(screen.queryByText('b'.repeat(64))).not.toBeInTheDocument();
+});
+
+it('keeps two static report explanations locally associated without a live announcement', () => {
+  const { container } = render(
+    <>
+      <ClosedTradeStatistics report={unavailableReport()} />
+      <ClosedTradeStatistics report={unavailableReport('EMPTY')} />
+    </>,
+  );
+  const regions = screen.getAllByRole('region', {
+    name: 'Basisstatistiken des Abschlussberichts',
+  });
+  const reasons = [
+    'Berichtsgrundlage unvollständig',
+    'Keine abgeschlossenen Trades in der Auswahl',
+  ];
+  const descriptionIds = regions.map((region, index) => {
+    const descriptionId = expectSharedReason(region, reasons[index]);
+    fireEvent.click(within(region).getByText('Präzise Kennzahlen und Herkunft'));
+    const table = within(region).getByRole('table', { name: /Kennzahlen des Abschlussberichts/ });
+    for (const cell of within(table).getAllByRole('cell')) {
+      expect(cell).toHaveAttribute('aria-describedby', descriptionId);
+      expect(cell).toHaveAccessibleDescription(reasons[index]);
+    }
+    return descriptionId;
+  });
+  expect(descriptionIds[0]).not.toBe(descriptionIds[1]);
+  expect(container.querySelector('[aria-live], [role="status"], [role="alert"]')).toBeNull();
+});
 
 it('shows a valid zero profit factor and preserves the distinct no-loss reason after replacement', () => {
   const report = closedTradeReport({
