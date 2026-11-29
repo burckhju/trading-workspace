@@ -254,6 +254,33 @@ describe('shared host protection for risk and IV drafts', () => {
   });
 });
 describe('qualified risk panel', () => {
+  it('ends the initial loading state after a read failure without requesting or writing again', async () => {
+    let rejectRead!: (reason: unknown) => void;
+    vi.mocked(riskApi.read).mockReturnValueOnce(
+      new Promise<RiskView>((_, reject) => {
+        rejectRead = reject;
+      }),
+    );
+    render(<PositionRiskPanel tradeId="trade-1" readOnly />);
+    expect(screen.getByText('Daten werden geladen.')).toBeVisible();
+    expect(screen.queryByRole('alert')).not.toBeInTheDocument();
+
+    await act(async () => {
+      rejectRead(new Error('read unavailable'));
+      await Promise.resolve();
+    });
+    expect(await screen.findByRole('alert')).toHaveTextContent(
+      /^Risikoauswertung konnte nicht geladen werden\.$/,
+    );
+    expect(screen.queryByText('Daten werden geladen.')).not.toBeInTheDocument();
+    expect(screen.queryByRole('region', { name: 'Risikoübersicht' })).not.toBeInTheDocument();
+    expect(screen.queryByRole('button')).not.toBeInTheDocument();
+    expect(riskApi.read).toHaveBeenCalledOnce();
+    expect(riskApi.history).not.toHaveBeenCalled();
+    expect(riskApi.preview).not.toHaveBeenCalled();
+    expect(riskApi.configure).not.toHaveBeenCalled();
+    expect(riskApi.evaluate).not.toHaveBeenCalled();
+  });
   it('separates risk metrics, original time and receipt; read-only performs no writes', async () => {
     render(<PositionRiskPanel tradeId="trade-1" readOnly />);
     await screen.findByText(/Wechsel unter SMA20 bestätigt/);
@@ -308,6 +335,37 @@ describe('qualified risk panel', () => {
     await waitFor(() => expect(riskApi.evaluate).toHaveBeenCalledWith('trade-1'));
     expect(riskApi.configure).not.toHaveBeenCalled();
   });
+  it('keeps inputs, confirmation and the original view after a non-persistent preview fails', async () => {
+    vi.mocked(riskApi.preview).mockRejectedValueOnce(new Error('preview unavailable'));
+    render(<PositionRiskPanel tradeId="trade-1" />);
+    const sessions = await screen.findByLabelText('Bestätigungstage');
+    fireEvent.change(sessions, { target: { value: '3' } });
+    const confirmation = screen.getByRole('checkbox');
+    fireEvent.click(confirmation);
+    fireEvent.click(screen.getByRole('button', { name: 'Parameter unverbindlich prüfen' }));
+
+    expect(await screen.findByRole('alert')).toHaveTextContent(
+      'Unverbindliche Parametervorschau konnte nicht geladen werden. Die Vorschau speichert keine Änderungen.',
+    );
+    expect(sessions).toHaveValue(3);
+    expect(confirmation).toBeChecked();
+    const summary = within(screen.getByRole('region', { name: 'Risikoübersicht' }));
+    expect(summary.getByText('42 %')).toBeVisible();
+    expect(summary.getByText('Deaktiviert')).toBeVisible();
+    expect(screen.getByText(/Revision 0 · Warnregeln deaktiviert/)).toBeVisible();
+    expect(
+      screen.queryByText(/Parametervorschau · gespeicherte Aktivierung unverändert/),
+    ).not.toBeInTheDocument();
+    expect(riskApi.preview).toHaveBeenCalledOnce();
+    expect(riskApi.preview).toHaveBeenCalledWith('trade-1', {
+      ...view().configuration.parameters,
+      confirmation_sessions: 3,
+    });
+    expect(riskApi.read).toHaveBeenCalledOnce();
+    expect(riskApi.history).not.toHaveBeenCalled();
+    expect(riskApi.configure).not.toHaveBeenCalled();
+    expect(riskApi.evaluate).not.toHaveBeenCalled();
+  });
   it('shows normalized qualified comparison, gap and immutable history', async () => {
     const data = view();
     data.metrics.status = 'NOT_EVALUABLE';
@@ -337,6 +395,33 @@ describe('qualified risk panel', () => {
     expect(screen.getByText(/keine nachgewiesene Fehlbewertung/)).toBeInTheDocument();
     fireEvent.click(screen.getByText('Letzte 20 Auswertungen anzeigen'));
     await waitFor(() => expect(riskApi.history).toHaveBeenCalledWith('trade-1'));
+  });
+  it('preserves the risk view and previously read history when a later history read fails', async () => {
+    vi.mocked(riskApi.history)
+      .mockResolvedValueOnce([
+        { ...view(), snapshot_id: 'past', evaluated_at: '2026-09-23T00:00:00Z' },
+      ])
+      .mockRejectedValueOnce(new Error('history unavailable'));
+    render(<PositionRiskPanel tradeId="trade-1" />);
+    const summary = within(await screen.findByRole('region', { name: 'Risikoübersicht' }));
+    const historyButton = screen.getByRole('button', { name: 'Letzte 20 Auswertungen anzeigen' });
+    fireEvent.click(historyButton);
+    const previous = await screen.findByText(/^2026-09-23T00:00:00Z · Revision 0/);
+    fireEvent.click(historyButton);
+
+    expect(await screen.findByRole('alert')).toHaveTextContent(
+      'Risikohistorie konnte nicht geladen werden. Die bisherige Risikoansicht bleibt erhalten.',
+    );
+    expect(previous).toBeVisible();
+    expect(summary.getByText('42 %')).toBeVisible();
+    expect(summary.getByText('Deaktiviert')).toBeVisible();
+    expect(screen.getByLabelText('Bestätigungstage')).toHaveValue(2);
+    expect(riskApi.history).toHaveBeenCalledTimes(2);
+    expect(riskApi.history).toHaveBeenLastCalledWith('trade-1');
+    expect(riskApi.read).toHaveBeenCalledOnce();
+    expect(riskApi.preview).not.toHaveBeenCalled();
+    expect(riskApi.configure).not.toHaveBeenCalled();
+    expect(riskApi.evaluate).not.toHaveBeenCalled();
   });
   it('shows a pending change and preview independently from active warnings', async () => {
     const pending = view();
@@ -380,7 +465,10 @@ describe('qualified risk panel', () => {
     await screen.findByText(/Warnregeln aktiv/);
     fireEvent.click(screen.getByRole('checkbox'));
     fireEvent.click(screen.getByText('Warnregeln deaktivieren'));
-    await screen.findByRole('alert');
+    expect(await screen.findByRole('alert')).toHaveTextContent(
+      'Aktion fehlgeschlagen. Bei geändertem Regelstand bitte neu laden; es erfolgt keine automatische Wiederholung.',
+    );
+    expect(riskApi.configure).toHaveBeenCalledOnce();
     expect(riskApi.configure).toHaveBeenCalledWith(
       'trade-1',
       active,
@@ -393,7 +481,10 @@ describe('qualified risk panel', () => {
     await screen.findByText(/Wechsel unter SMA20 bestätigt/);
     vi.mocked(riskApi.read).mockRejectedValue(new Error('404'));
     component.rerender(<PositionRiskPanel tradeId="trade-2" />);
-    await screen.findByRole('alert');
+    expect(await screen.findByRole('alert')).toHaveTextContent(
+      /^Risikoauswertung konnte nicht geladen werden\.$/,
+    );
+    expect(screen.queryByText('Daten werden geladen.')).not.toBeInTheDocument();
     expect(screen.queryByText(/Wechsel unter SMA20 bestätigt/)).not.toBeInTheDocument();
   });
 });
