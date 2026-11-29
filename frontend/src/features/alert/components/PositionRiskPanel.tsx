@@ -136,7 +136,11 @@ function RiskPanel({ tradeId, readOnly, onPendingChange, isContextPending }: Pro
       }
     } catch {
       setError(
-        'Aktion fehlgeschlagen. Bei geändertem Regelstand bitte neu laden; es erfolgt keine automatische Wiederholung.',
+        action === 'history'
+          ? 'Risikohistorie konnte nicht geladen werden. Die bisherige Risikoansicht bleibt erhalten.'
+          : action === 'preview'
+            ? 'Unverbindliche Parametervorschau konnte nicht geladen werden. Die Vorschau speichert keine Änderungen.'
+            : 'Aktion fehlgeschlagen. Bei geändertem Regelstand bitte neu laden; es erfolgt keine automatische Wiederholung.',
       );
     } finally {
       busyRef.current = false;
@@ -154,7 +158,7 @@ function RiskPanel({ tradeId, readOnly, onPendingChange, isContextPending }: Pro
       <h3 className="font-semibold">Risiko- und Trendsignale</h3>
       {error && <p role="alert">{error}</p>}
       {!view || !parameters ? (
-        <p>Daten werden geladen.</p>
+        !error && <p>Daten werden geladen.</p>
       ) : (
         <>
           <p>
