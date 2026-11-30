@@ -4,7 +4,7 @@
 
 | Feld | Wert |
 |---|---|
-| Revision | 30.11.2026, 14:19 Uhr MEZ: Tatsächlicher enger Erfolgs-/Fehlerread bestätigt PC-v1.5.57/Schema0061 und drei gespeicherte P01-V2-BELOW_ENTRY-Bewertungen mit vollständigen verwendeten Eingängen. Historischer Einzelverbrauchernachweis geschlossen; spätere Versorgung durch fehlende Quotes sowie getrennte Ask-/Gzip-Fehler unterbrochen. Zwei reproduzierte Fehlerpfadgrenzen korrigiert, Versionsschnitt 1.5.58 zur eigenen CI/Lieferung vorbereitet. P01-Fortschritte und Main-Alt-PR-Anforderungen sind verlustfrei zusammengeführt. |
+| Revision | 30.11.2026: Abendlicher passiver P01-V2-Befund eingeordnet; Altersablehnung und Folgefelder erklärt, bestehende Vormittagserfolge erhalten, keine Regeländerung beschlossen. Vorangehender Revisionsstand: 30.11.2026, 14:19 Uhr MEZ: Tatsächlicher enger Erfolgs-/Fehlerread bestätigt PC-v1.5.57/Schema0061 und drei gespeicherte P01-V2-BELOW_ENTRY-Bewertungen mit vollständigen verwendeten Eingängen. Historischer Einzelverbrauchernachweis geschlossen; spätere Versorgung durch fehlende Quotes sowie getrennte Ask-/Gzip-Fehler unterbrochen. Zwei reproduzierte Fehlerpfadgrenzen korrigiert, Versionsschnitt 1.5.58 zur eigenen CI/Lieferung vorbereitet. P01-Fortschritte und Main-Alt-PR-Anforderungen sind verlustfrei zusammengeführt. |
 | Erstprüfung | 19.11.2026, 19:31:38 Uhr MEZ (Europe/Berlin), auf `254f0bbd52ab42e0120d381e915dc96c1118796c` / `v1.5.51` |
 | Fortschreibung | 30.11.2026: P01-Verbraucherbeleg und direkte Main-Abgrenzung nachgeführt; die integrierten Nachfolger, Main-CI und der Betreiberbeleg aus dem Alt-PR-Abgleich vom 29.11. bleiben erhalten. Die ursprünglichen Prüfungen vom 19.–28.11. behalten ihren datierten Umfang. |
 | Geprüfter Produktstand | Ursprünglicher Daten-/Readervertrag auf `c7db441de36297a98d47cdf28c64b4e5d9994692` / v1.5.52; der ergänzende P01-Anschluss und P02-Resolverfix sind auf Release-Head `2701efa08c84c603c356e0312c0aefd409f4a4b0` und dem damaligen Main `eb7f89a30a1772f2c140c5a11cdfb0284d80fc3c` jeweils eigenständig qualifiziert. Die Oberfläche behält ihre eigenen #372-Nachweise. Direkter Deltaabgleich am 30.11. zwischen eb7f89a… und Main 1f90b35…: Market Data, Position Monitoring, Product, Market, Provider und Datenbankpfade unverändert. Keine Übertragung alter CI-Ergebnisse auf neuere Heads. Die vier technischen Nachfolger #374/#375/#376/#377 und der Versionsschnitt #379 wurden separat im Alt-PR-Abgleich auf f0cf1b3e… geprüft; diese CI bleibt an ihren tatsächlichen Head gebunden. |
@@ -23,6 +23,76 @@ Stand. Insbesondere werden frühere Liefer- und Installationsvorbereitungen
 nicht erneut zum Auftrag. Der [einzige nächste P01-Arbeitsauftrag](#naechster-schnitt)
 behält seine Priorität; die davon getrennte Alt-PR-Konsolidierung erteilt keine
 neue Betriebs-, Quellen- oder Handelsfreigabe.
+
+<a id="p01-abendbeobachtung-20261130"></a>
+## Fortschreibung — späte P01-V2-Schutzentscheidung eingeordnet, 30.11.2026
+
+**Neue private Beobachtung:** Der übergebene einzelne Verbraucher-GET enthält
+eine Bewertung vom **30.11.2026, 22:44:38,671909 Uhr MEZ**, gespeichert um
+**22:44:39,004210 Uhr MEZ**, mit `indicative-entry-review-v2` und der
+`GETTEX_DELAYED`-/`MUND`-Route. Ergebnis ist `UNAVAILABLE` mit
+`REVIEW_DELAYED_BID_TOO_OLD` und `REVIEW_QUOTE_REFRESH_FAILED`.
+Quellenzeit **21:59:46,358471 Uhr MEZ**, separater Empfang
+**22:05:32,301290 Uhr MEZ**: Das Quellenalter zur Evaluation beträgt
+**2.692,313438 s** und überschreitet die unveränderte Grenze von 1.800 s.
+Der Abstand Quelle–Empfang beträgt 345,942819 s; weitere 2.346,370619 s
+liegen zwischen Empfang und Evaluation. Private Kennungen, Preise,
+Mengen und Originaldatei werden nicht ins Repository übernommen.
+Die vorausgesetzte ununterbrochene PC-Laufzeit und der tatsächlich
+installierte Abendstand sind dadurch nicht eigenständig bestätigt.
+
+**Eine Ursache mit Folgefeldern, kein Nachweis dreier unabhängiger Defekte:**
+Der [Quote-Qualifier](../../backend/app/features/position_monitoring/domain/indicative_entry.py)
+initialisiert `evaluation_mode=null` und den Sitzungsstichtag mit der
+Evaluationszeit. Erst eine qualifizierte verzögerte Quote setzt
+`DELAYED_SOURCE_BID` und den Quellenstichtag.
+Der [Input-Reader](../../backend/app/features/position_monitoring/service/indicative_entry_inputs.py)
+zählt die allgemeine Review-Fälligkeit zur Evaluation; die zusätzliche
+preisbezogene Zählung zur Quellenzeit erfolgt nur bei qualifiziertem Modus.
+Die im Abendbeleg ausgewiesenen 53 Sitzungen mit
+`session_count_at=evaluated_at` sind deshalb für diesen Ablehnungspfad
+erklärbar. Sie belegen für sich keine Sitzungszahl zur älteren Quellenzeit.
+Für einen auswertbaren Preisentscheid bleiben mindestens 20 abgeschlossene
+Sitzungen exakt am Quellenereignis erforderlich. `CURRENT_UNIT_HISTORY_ASSUMED`
+bleibt eine ausdrücklich angenommene historische Kontinuität.
+
+**Eigenständiger Beschaffungsfehler bleibt ungeklärt:**
+[`_preserve_refresh_failure`](../../backend/app/features/position_monitoring/service/indicative_entry.py)
+erhält einen aktuellen oder vorherigen fehlgeschlagenen Abruf bei derselben
+gespeicherten Empfangsgrundlage. Eine höhere Altersgrenze allein beseitigt
+diese zusätzliche Sperre nicht. Der Verbraucher-GET belegt keinen konkreten
+HTTP-, Parser-, Timeout- oder Cacheauslöser und verursacht selbst keinen
+Refresh. Die vier hierfür gelesenen Domain-/Policy-/Service-Dateien sind
+zwischen dem dokumentierten Morgen-PC-Commit `1f90b351…` und dem gelesenen
+Repository-Stand `64b56b64…` byteidentisch; dies ist kein neuer PC-Read.
+
+**Handelsende als plausible Erklärung, nicht als festgestellter Status:**
+Die [offizielle gettex-FAQ](https://www.gettex.de/ueber-gettex/faqs) nennt
+08:00–22:00 Uhr für Zertifikate, gegenüber 07:30–23:00 Uhr für Aktien,
+ETPs, Fonds und Anleihen. Die späte Quellen-/Evaluationsfolge passt zu
+einer letzten Quote vor dem Zertifikate-Handelsende. Der konkrete
+Quellenstatus bleibt im Beleg jedoch `NOT_ESTABLISHED`; daraus wird
+weder ein verifiziertes CLOSED noch eine konkrete Refreshfehlerursache.
+Die [Delayed-Data-Beschreibung](https://www.gettex.de/handel/delayed-data/)
+erklärt UTC-Zeitstempel und verzögerte Bereitstellung. Diese Verzögerung
+wird nicht nochmals vom tatsächlichen Quellenalter abgezogen.
+
+**Tatsächlicher Fortschritt und erhaltene Historie:** Dieser Abendbeleg
+stützt die nachvollziehbare Sperre überalterter Daten, liefert aber keinen
+neuen auswertbaren Preisentscheid. Die bereits direkt belegten
+[drei V2-Erfolge und ihr abgeschlossener enger Revisionsread](#p01-erfolgs-fehlerread-20261130)
+bleiben erhalten; sie werden durch die spätere Datenlücke nicht zurückgesetzt.
+Regelmäßige frische Versorgung und erfolgreiche Preiserholung nach Neustart
+bleiben getrennt offen. Ein erneuter unveränderter Owner-/Gesamtexport
+ist aus diesem Befund nicht abgeleitet.
+
+**Regelstand:** Die Einordnung der Folgefelder präzisiert den bestehenden
+Ablehnungspfad; eine Änderung der 1.800-s-Grenze oder ein eigener
+Nachbörsenmodus ist damit nicht vereinbart. Historische Assessments behalten
+ihre gespeicherte Regelversion und Entscheidung; `read_at` qualifiziert
+sie nicht nachträglich. Der vorhandene nächste Arbeitsauftrag bleibt erhalten.
+B04/B57/B58, OPEN-Fortgeltung, historische Maßstabskontinuität,
+Produktfristen und B06 behalten ihren getrennten Umfang.
 
 <a id="p01-erfolgs-fehlerread-20261130"></a>
 ## Fortschreibung — drei P01-V2-Erfolge direkt belegt, Fehlerpfadkorrektur vorbereitet, 30.11.2026
