@@ -144,13 +144,18 @@ def test_streaming_scan_rejects_conflicting_duplicate_timestamp() -> None:
         )
 
 
-def test_streaming_scan_rejects_truncated_gzip() -> None:
+@pytest.mark.parametrize("damage", ["truncated", "invalid_deflate"])
+def test_streaming_scan_rejects_truncated_or_invalid_deflate_gzip(damage: str) -> None:
     content = b"DE000UN37224,20:58:00.000001,EUR,1.23,120,1.24,110\n"
     compressed = gzip.compress(content)
+    # BTYPE=3 is reserved and raises zlib.error, rather than EOFError/BadGzipFile.
+    damaged = (
+        compressed[:-8] if damage == "truncated" else compressed[:10] + b"\x07" + compressed[11:]
+    )
 
     with pytest.raises(GettexPayloadError, match="GETTEX_GZIP_INVALID"):
         scan_gzip_quotes(
-            BytesIO(compressed[:-8]),
+            BytesIO(damaged),
             file_name="pretrade.20260916.21.00.mund.csv.gz",
             tracked_isins={"DE000UN37224"},
         )

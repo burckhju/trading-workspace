@@ -396,6 +396,10 @@ class GettexDelayedWarrantQuoteAdapter:
                         )
                     temporary.seek(0)
                     try:
+                        # GzipFile accepts an empty stream without a gzip member.
+                        # An empty HTTP body must not become a verified empty batch.
+                        if total == 0:
+                            raise GettexPayloadError("GETTEX_GZIP_INVALID")
                         batch = await asyncio.to_thread(
                             scan_gzip_quote_batch,
                             cast(BinaryIO, temporary),

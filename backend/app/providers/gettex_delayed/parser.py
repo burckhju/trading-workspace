@@ -5,6 +5,7 @@ from __future__ import annotations
 import csv
 import gzip
 import re
+import zlib
 from dataclasses import dataclass
 from datetime import UTC, datetime, timedelta
 from decimal import Decimal, InvalidOperation
@@ -170,7 +171,7 @@ def scan_gzip_quote_batch(
                 except GettexPayloadError as exc:
                     errors[candidate] = str(exc)
                     latest.pop(candidate, None)
-    except (EOFError, OSError, UnicodeDecodeError) as exc:
+    except (EOFError, OSError, UnicodeDecodeError, zlib.error) as exc:
         raise GettexPayloadError("GETTEX_GZIP_INVALID") from exc
     return GettexQuoteBatch(latest, errors)
 
