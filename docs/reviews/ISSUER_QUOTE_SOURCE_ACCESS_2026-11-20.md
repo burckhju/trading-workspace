@@ -1,5 +1,18 @@
 # Emittentenquellen, Abrufrechte, Kosten und B58 — 20.11.2026
 
+**Praktische Fortsetzung vom 28.11.:** Die
+[neuen tatsächlichen Produkt-/Export-/Originalproben](ISSUER_AUTOMATED_SUPPLY_PROBES_2026-11-28.md)
+ergänzen diese datierte Erstprüfung. HSBC liefert einen tatsächlich geladenen
+öffentlichen Einzelprodukt-CSV-Export und passende Originaldokumente;
+Morgan Stanley ein echtes KID mit Stücknotiz. UBS-Exportcontrols und ein
+deutscher Vontobel-Produkt-CSV-Link sind inzwischen konkret belegt, ihre
+Payloads jedoch noch nicht. Quellzugang, Product-Verarbeitung und V2-Zulassung
+bleiben getrennt. P01-Einheit, Mapping und Quellenauswahl sind seit 27.11.
+angewendet; die frische auswertbare Verbraucherbewertung bleibt offen.
+Die folgenden älteren Aussagen zu offenen Arbeiten gelten zu ihrem Datum;
+aktuell maßgeblich ist ausschließlich der
+[Backlog](../planning/PRODUCT_BACKLOG.md#naechster-schnitt).
+
 **Spätere praktische Ergänzung vom 24.11.:** Der
 [Quellenkandidatenread und die gettex-Dateiprobe](DEPOT_SOURCE_COVERAGE_READBACK_2026-11-24.md)
 belegen einen passenden EUR/MUND-Bid für P01 in einer vollständig geprüften
@@ -270,7 +283,9 @@ Keine Anfrage wurde versandt. Ein einzelnes Ja zu „Realtime“ wäre keine
 vollständige Antwort.
 
 Der **einzige nächste ausführbare Auftrag** bleibt im
-[Product Backlog](../planning/PRODUCT_BACKLOG.md#naechster-schnitt):
-vollständige lesende Diagnose des aktuellen PC-Verbraucherbestands.
-Diese Quellenübersicht liefert die Kandidaten für deren anschließenden
-gezielten Abgleich und führt keine zweite Aufgabenstatusliste.
+[Product Backlog](../planning/PRODUCT_BACKLOG.md#naechster-schnitt).
+Die hier am 20.11. noch vorbereitete vollständige Verbraucherdiagnose ist
+inzwischen abgeschlossen; sie wird nicht erneut angefordert.
+Die [praktische Ergänzung vom 28.11.](ISSUER_AUTOMATED_SUPPLY_PROBES_2026-11-28.md)
+liefert konkretisierte Quellen- und Verarbeitungsbefunde für die bestehenden
+Owner und führt keine zweite Aufgabenstatusliste.

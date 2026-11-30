@@ -324,8 +324,14 @@ async def test_scanned_missing_or_invalid_isin_does_not_trigger_repeat_downloads
 
 
 @pytest.mark.asyncio
+@pytest.mark.parametrize(
+    "failure_payload",
+    [_PAYLOAD[:-8], _PAYLOAD[:10] + b"\x07" + _PAYLOAD[11:], b""],
+    ids=["truncated_gzip", "invalid_deflate", "empty_body"],
+)
 async def test_failed_expanded_scan_is_throttled_preserves_cache_and_recovers_at_deadline(
     monkeypatch,
+    failure_payload,
 ) -> None:
     clock = [1000.0]
     monkeypatch.setattr(gettex_module, "monotonic", lambda: clock[0])
@@ -333,7 +339,7 @@ async def test_failed_expanded_scan_is_throttled_preserves_cache_and_recovers_at
 
     def handler(request):
         calls.append(request)
-        return httpx.Response(200, content=_PAYLOAD[:-8] if len(calls) == 2 else _PAYLOAD)
+        return httpx.Response(200, content=failure_payload if len(calls) == 2 else _PAYLOAD)
 
     async with httpx.AsyncClient(transport=httpx.MockTransport(handler)) as client:
         adapter = _adapter(client=client)
@@ -585,6 +591,34 @@ async def test_content_length_mismatch_never_accepts_a_partial_or_changed_file(d
             MarketDataInvalidResponseError, match="GETTEX_DELAYED_CONTENT_LENGTH_MISMATCH"
         ):
             await _adapter(client=client)._download(_FILE, {_ISIN})
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize("with_content_length", [False, True])
+@pytest.mark.parametrize("valid_empty_gzip", [False, True])
+async def test_empty_http_body_is_distinct_from_a_valid_empty_gzip(
+    with_content_length, valid_empty_gzip
+):
+    payload = gzip.compress(b"") if valid_empty_gzip else b""
+
+    class PayloadStream(httpx.AsyncByteStream):
+        async def __aiter__(self):
+            yield payload
+
+    headers = {"Content-Length": str(len(payload))} if with_content_length else {}
+    async with httpx.AsyncClient(
+        transport=httpx.MockTransport(
+            lambda request: httpx.Response(200, headers=headers, stream=PayloadStream())
+        )
+    ) as client:
+        adapter = _adapter(client=client)
+        if valid_empty_gzip:
+            loaded = await adapter._download(_FILE, {_ISIN})
+            assert loaded is not None
+            assert loaded[0].quotes == {} and loaded[0].errors == {}
+        else:
+            with pytest.raises(MarketDataInvalidResponseError, match="GETTEX_GZIP_INVALID"):
+                await adapter._download(_FILE, {_ISIN})
 
 
 @pytest.mark.asyncio

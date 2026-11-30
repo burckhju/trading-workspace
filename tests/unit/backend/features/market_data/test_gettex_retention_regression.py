@@ -392,7 +392,7 @@ async def test_selected_gettex_transport_failure_preserves_evidence_without_fall
 
 
 @pytest.mark.asyncio
-@pytest.mark.parametrize("failure", ["rate_limit", "invalid_gzip"])
+@pytest.mark.parametrize("failure", ["rate_limit", "invalid_gzip", "invalid_deflate", "empty_body"])
 @pytest.mark.parametrize("has_history", [False, True])
 async def test_selected_gettex_deferred_refresh_preserves_history_then_recovers(
     gettex_context, monkeypatch, failure, has_history
@@ -418,6 +418,10 @@ async def test_selected_gettex_deferred_refresh_preserves_history_then_recovers(
         if len(calls) == 1:
             if failure == "rate_limit":
                 return httpx.Response(429, headers={"Retry-After": "120"})
+            if failure == "invalid_deflate":
+                return httpx.Response(200, content=payload[:10] + b"\x07" + payload[11:])
+            if failure == "empty_body":
+                return httpx.Response(200, content=b"")
             return httpx.Response(200, content=payload[:-8])
         return httpx.Response(200, content=payload)
 
@@ -435,6 +439,10 @@ async def test_selected_gettex_deferred_refresh_preserves_history_then_recovers(
             )
         )
         failed = await resolver.resolve_selected(PROVIDER.value, c.request)
+        first_attempt = failed.attempts[0]
+        assert (first_attempt.refresh_error or first_attempt.reason) == (
+            "GETTEX_DELAYED_RATE_LIMITED" if failure == "rate_limit" else "GETTEX_GZIP_INVALID"
+        )
         clock[0] += 30
         deferred = await resolver.resolve_selected(PROVIDER.value, c.request)
         assert len(calls) == 1
