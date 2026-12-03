@@ -4,19 +4,19 @@
 
 | Feld | Wert |
 |---|---|
-| Revision | 02.12.2026: Späterer privater GET um 22:04:21 Uhr MEZ bestätigt eine neue gespeicherte P01-V2-BELOW_ENTRY-Bewertung um 21:52:08 Uhr nach demselben Backendstart. Positiver EUR-Bid, 1.008,518108 s Quellenalter bei Bewertung, 54 Sitzungen exakt am Quellenereignis; Backend vor/nach healthy. Wiederanlauf und erfolgreiche Preiserholung bis zum gespeicherten Verbraucher sind abgenommen. Vier zusätzliche Speicherungen und keine neue persistierte Datenlücke im beobachteten rund einstündigen Fenster; keine pauschale Vollqualifikation der drei übrigen Zeilen. Genau nächster Schritt: einmaliger Mehrstunden-Betriebsread am 03.12. gegen 12 Uhr MEZ bei regulärem Betrieb seit spätestens 9 Uhr. Frühere CI-, Original-, Installations- und Verbraucherbelege bleiben erhalten. |
+| Revision | 03.12.2026: Mehrstunden-READ_ONLY um 21:23:10 Uhr MEZ ausgewertet. Neue gespeicherte P01-V2-BELOW_ENTRY-Bewertung um 21:10:35 Uhr mit positivem EUR-Bid, 638,167974 s Quellenalter bei Bewertung und 55 Sitzungen exakt am Quellenereignis. Gegenüber dem Erfolgsread vom 02.12. sind 37 zusätzliche Speicherungen und neun neue, inzwischen geschlossene DATA_UNAVAILABLE-Episoden belegt; darunter acht weitere Episoden nach der separat betrachteten Nacht-/Morgenphase. Regelmäßige Versorgung damit noch nicht abgenommen. Genau nächster Schritt: gebündelter passiver P01-Ursachenread für die jüngste Lücke 03.12., 20:40:31–20:55:31 Uhr MEZ. Frühere Wiederanlauf-, CI-, Original-, Installations- und Verbraucherbelege bleiben erhalten. |
 | Erstprüfung | 19.11.2026, 19:31:38 Uhr MEZ (Europe/Berlin), auf `254f0bbd52ab42e0120d381e915dc96c1118796c` / `v1.5.51` |
-| Fortschreibung | 02.12.2026: erfolgreichen späteren Verbraucherread mit neuer Bewertungs-/Empfangs-/Quellenzeit und passender Sitzungsbindung ergänzt; der frühe Anlaufread bleibt datiert erhalten; die am 30.11. nachgeführten P01-Verbraucherbelege und die direkte Main-Abgrenzung bleiben erhalten; die integrierten Nachfolger, Main-CI und der Betreiberbeleg aus dem Alt-PR-Abgleich vom 29.11. bleiben erhalten. Die ursprünglichen Prüfungen vom 19.–28.11. behalten ihren datierten Umfang. |
+| Fortschreibung | 03.12.2026: neue Quellen-, Empfangs-, Bewertungs- und Speicherzeit sowie 55 passende Sitzungen qualifiziert; vollständige Episodendifferenz mit Nacht-/Tagestrennung und Zustandssummen im gewählten 09–12-Uhr-Fenster ergänzt. Der Wiederanlauferfolg vom 02.12. bleibt geschlossen; der damals vorgesehene Mehrstundenread ist ausgeführt und durch die konkrete Ursachenlese ersetzt. Frühere Anlauf-, Erfolgs-/Fehler-, Liefer- und Alt-PR-Belege behalten ihren datierten Umfang. Keine Anwendungscodeänderung, erneute CI oder neue Softwareveröffentlichung. |
 | Geprüfter Produktstand | Ursprünglicher Daten-/Readervertrag auf `c7db441de36297a98d47cdf28c64b4e5d9994692` / v1.5.52; der ergänzende P01-Anschluss und P02-Resolverfix sind auf Release-Head `2701efa08c84c603c356e0312c0aefd409f4a4b0` und dem damaligen Main `eb7f89a30a1772f2c140c5a11cdfb0284d80fc3c` jeweils eigenständig qualifiziert. Die Oberfläche behält ihre eigenen #372-Nachweise. Direkter Deltaabgleich am 30.11. zwischen eb7f89a… und Main 1f90b35…: Market Data, Position Monitoring, Product, Market, Provider und Datenbankpfade unverändert. Keine Übertragung alter CI-Ergebnisse auf neuere Heads. Die vier technischen Nachfolger #374/#375/#376/#377 und der Versionsschnitt #379 wurden separat im Alt-PR-Abgleich auf f0cf1b3e… geprüft; diese CI bleibt an ihren tatsächlichen Head gebunden. |
-| Aktueller Main | Am 02.12. erneut unverändert gelesen; Merge #383 vom 30.11.: `64b56b64d16bf68064b49db6b343ca06b8bdc879`, `VERSION=1.5.58`, Tree `de1d5dd6252c609dead07c22b3f8f4e697ebf65f` identisch zum erfolgreich geprüften PR-Head. Alle drei natürlichen Main-Pushprüfungen sind auf genau diesem Commit erfolgreich; Tag v1.5.58 ist identisch zurückgelesen. Die frühere Base war `1f90b3515b8ffe028e2c71a074095a11e877655c` / v1.5.57, Merge #382. Der damalige Main-Read vom 30.11. dokumentierte begrenzte Kaufwährungs-Recovery, Dokumentkonsolidierung, UX3-Änderungen und Liefermetadaten; sein direkter Abgleich unveränderter Daten-/Readerpfade und die Main-Alt-PR-Anforderungen bleiben datiert erhalten. PR #370 bleibt gemergt; sein späterer Dokumentbranch war vor der Lieferkonsolidierung bis f82fea20c49424299ced97f8361960e341b49e21 fortgeschrieben. Der tatsächliche PC-Stand wird nicht aus Main oder dessen Versionsdatei abgeleitet. |
-| Tatsächlicher PC | Späterer enger Beleg vom 02.12.: unveränderter Backendstart 21:02:35,465893075 Uhr MEZ und erwartetes Image 64b56b64…, Health vor/nach healthy; passiver GET um 22:04:21,435274 Uhr mit neuer gespeicherter auswertbarer Bewertung und neuem Quoteempfang nach Start. Kein neuer vollständiger Vier-Dienste-/Readiness-/Schemabeleg im übergebenen Auszug. Früher Anlaufbeleg vom 02.12.: Backendstart 21:02:35,465893075 Uhr MEZ, vor/nach identisches Image trading-workspace-backend:migration-64b56b64d16bf68064b49db6b343ca06b8bdc879, Health jeweils starting; GET um 21:02:47,152927 Uhr MEZ erfolgreich. Das ist weder ein neuer Vier-Dienste-/Readiness-/Schemaread noch ein abgeschlossener Monitoringzyklus. Historischer Nutzerstatus am 30.11.: v1.5.58 auf 64b56b64d16bf68064b49db6b343ca06b8bdc879, alle vier Dienste healthy, Bereitschaft ready; Anwendungsimages tragen denselben Commit. Der Auszug enthält keinen absoluten PC-Ausführungszeitpunkt, keinen erneuten Schemaread und keine P01-Bewertung. Historischer enger DB-/Verbraucherbeleg: Vollständige Installations-/Schema-/Containerbindung im passiven P01-Read vom 30.11., 14:19:12,696927–14:19:15,123872 Uhr MEZ: v1.5.57 auf 1f90b3515b8ffe028e2c71a074095a11e877655c, Schema 20261124_0061, vier gesunde Dienste, vor/nach identisch. Neue gespeicherte Bewertung nach Backendstart 13:39:14 MEZ belegt technischen Wiederanlauf; jüngste Bewertung 13:58:59 MEZ bleibt UNAVAILABLE. Drei frühere V2-BELOW_ENTRY-Eingänge direkt bestätigt. Keine neue Gesamtinventur; letzte vollständige Inventur weiterhin 22.11. |
+| Aktueller Main | Am 03.12. erneut unverändert gelesen; Merge #383 vom 30.11.: `64b56b64d16bf68064b49db6b343ca06b8bdc879`, `VERSION=1.5.58`, Tree `de1d5dd6252c609dead07c22b3f8f4e697ebf65f` identisch zum erfolgreich geprüften PR-Head. Alle drei natürlichen Main-Pushprüfungen sind auf genau diesem Commit erfolgreich; Tag v1.5.58 ist identisch zurückgelesen. Die frühere Base war `1f90b3515b8ffe028e2c71a074095a11e877655c` / v1.5.57, Merge #382. Der damalige Main-Read vom 30.11. dokumentierte begrenzte Kaufwährungs-Recovery, Dokumentkonsolidierung, UX3-Änderungen und Liefermetadaten; sein direkter Abgleich unveränderter Daten-/Readerpfade und die Main-Alt-PR-Anforderungen bleiben datiert erhalten. PR #370 bleibt gemergt; sein späterer Dokumentbranch war vor der Lieferkonsolidierung bis f82fea20c49424299ced97f8361960e341b49e21 fortgeschrieben. Der tatsächliche PC-Stand wird nicht aus Main oder dessen Versionsdatei abgeleitet. |
+| Tatsächlicher PC | Neuer enger Nutzerbeleg vom 03.12.: vor/nach unveränderter Backendstart 02.12., 21:02:35,465893075 Uhr MEZ, erwartetes Image 64b56b64… und jeweils healthy; passiver GET um 03.12., 21:23:10,102277 Uhr MEZ. Neue auswertbare Speicherung und wieder geschlossene Tageslücken sind direkt enthalten. Gleichbleibender Docker-Start und healthy belegen keine ununterbrochene Hostaktivität; kein neuer Vier-Dienste-/Readiness-/Schemaread. Historischer späterer enger Beleg vom 02.12.: unveränderter Backendstart 21:02:35,465893075 Uhr MEZ und erwartetes Image 64b56b64…, Health vor/nach healthy; passiver GET um 22:04:21,435274 Uhr mit neuer gespeicherter auswertbarer Bewertung und neuem Quoteempfang nach Start. Kein neuer vollständiger Vier-Dienste-/Readiness-/Schemabeleg im übergebenen Auszug. Früher Anlaufbeleg vom 02.12.: Backendstart 21:02:35,465893075 Uhr MEZ, vor/nach identisches Image trading-workspace-backend:migration-64b56b64d16bf68064b49db6b343ca06b8bdc879, Health jeweils starting; GET um 21:02:47,152927 Uhr MEZ erfolgreich. Das ist weder ein neuer Vier-Dienste-/Readiness-/Schemaread noch ein abgeschlossener Monitoringzyklus. Historischer Nutzerstatus am 30.11.: v1.5.58 auf 64b56b64d16bf68064b49db6b343ca06b8bdc879, alle vier Dienste healthy, Bereitschaft ready; Anwendungsimages tragen denselben Commit. Der Auszug enthält keinen absoluten PC-Ausführungszeitpunkt, keinen erneuten Schemaread und keine P01-Bewertung. Historischer enger DB-/Verbraucherbeleg: Vollständige Installations-/Schema-/Containerbindung im passiven P01-Read vom 30.11., 14:19:12,696927–14:19:15,123872 Uhr MEZ: v1.5.57 auf 1f90b3515b8ffe028e2c71a074095a11e877655c, Schema 20261124_0061, vier gesunde Dienste, vor/nach identisch. Neue gespeicherte Bewertung nach Backendstart 13:39:14 MEZ belegt technischen Wiederanlauf; jüngste Bewertung 13:58:59 MEZ bleibt UNAVAILABLE. Drei frühere V2-BELOW_ENTRY-Eingänge direkt bestätigt. Keine neue Gesamtinventur; letzte vollständige Inventur weiterhin 22.11. |
 | Softwareversionstag im Alt-PR-Abgleich vom 29.11.2026 | `v1.5.56` wurde damals direkt als Commitref auf `f0cf1b3e2ad0f024eb14f67e53c959ac6218cfff` aufgelöst. Veröffentlichter Git-Tag und GitHub-Release-Objekt sind getrennte Nachweisarten; dies ist kein erneuter aktueller Tagabruf. |
 | GitHub-Release-Auswahl `latest` im Read vom 29.11.2026 | `v1.0.0-product-selection` war das von GitHub als `latest` gelieferte Release-Objekt, nicht der neueste veröffentlichte Softwareversionstag. |
 | Historischer Repository-PC-Beleg des Alt-PR-Audits | v1.5.54-Readback auf `9a5e59dac3bb219cbc40641e62e75871eb2ed131` im Quellenkandidatenpaket vom 24.11.2026, 20:33 Uhr MEZ, vor/nach verifiziert; letzte vollständige Inventur weiterhin vom 22.11. Die späteren engen P01-Belege sind eigenständig unten dokumentiert. |
 | Begrenzte Betreiberreferenz des Alt-PR-Audits vom 27.11.2026 | Die übermittelte Referenz nannte v1.5.55, P01-Produktbindung und gettex-Listing; dieser Alt-PR-Audit führte keinen eigenen PC-Read aus und konnte daraus allein weder Mappinganwendung noch V2-Abnahme ableiten. Die gesonderten [P01-Anwendungsbelege](#p01-anwendung-20261127) und der [Verbraucherbeleg vom 30.11.](#p01-verbraucher-20261130) bleiben davon getrennt und werden nicht zurückgesetzt. |
 | Übermittelter Betreiberbeleg vom 29.11.2026 | Der in [#379](https://github.com/burckhju/trading-workspace/pull/379) abgegrenzte Statusauszug nennt `1.5.56`, `f0cf1b3e2ad0f024eb14f67e53c959ac6218cfff`, vier Dienste `healthy` und Bereitschaft `ready`. Er belegt die Softwareinstallation, enthält aber weder absoluten Ausführungszeitpunkt noch explizite Schemarevision. Private Bestände, Backup-/Recoveryqualifikation, P01-Verbraucher und Fachabnahme werden dadurch nicht bestätigt. Der Audit hat den PC nicht selbst ausgelesen. |
 | Funktion | Einzige maßgebliche Quelle des aktuellen Aufgabenstatus; bestehende PB-/FT-/M-Kennungen und Owner bleiben erhalten |
-| Prüfgrenze | Product-/Mappinganwendung, genau eine ausgewählte aktive Route und drei gespeicherte auswertbare P01-V2-Bewertungen sind jetzt einschließlich ihrer historischen Eingänge und getrennten KID-/Einheitenrevisionen belegt. Spätere NO_QUOTE-, Ask- und Gzip-Befunde bleiben getrennt. Der frühe GET vom 02.12., 21:02 Uhr, las noch den historischen gesperrten Stand. Der spätere GET um 22:04 Uhr belegt eine neue auswertbare P01-V2-Bewertung nach Neustart mit frischem positivem Bid und 54 Sitzungen am Quellenereignis. Wiederanlauf und Preiserholung sind damit geschlossen; die Mehrstundenversorgung bleibt eine eigene Betriebsabnahme. Die beiden reproduzierten Codekorrekturen beweisen keine konkrete Unterursache der PC-Gzip-Ereignisse. Die mehrstündige regelmäßige frische Versorgung bleibt offen; erfolgreiche Preiserholung nach dem heutigen Neustart ist im späteren Read belegt. Kein eigener interaktiver PC-/DB-Zugang, keine volle B04/B57/B58-Abnahme oder heutige Gesamtquote. Alt-PR-Anforderungen und deren eigene Nachweise bleiben erhalten. |
+| Prüfgrenze | Product-/Mappinganwendung, genau eine ausgewählte aktive Route und drei auswertbare P01-V2-Bewertungen vom 30.11. sind mit ihren damaligen Eingängen und getrennten KID-/Einheitenrevisionen belegt. Wiederanlauf und frische Preiserholung vom 02.12. bleiben geschlossen. Der Mehrstundenread vom 03.12. belegt eine weitere neue auswertbare Bewertung mit 55 Sitzungen, 37 zusätzliche gespeicherte Reviews und neun neue Datenlückenepisoden; nicht alle zusätzlichen Reviewinputs sind einzeln qualifiziert. Der spätere Einzelzustand ist auswertbar, die regelmäßige Versorgung ist wegen der belegten Tageslücken noch nicht abgenommen. Quellenfrische gilt nur am jeweiligen Bewertungs-/Readzeitpunkt. Keine ununterbrochene Hostaktivität aus Docker-Start/healthy abgeleitet. Historische NO_QUOTE-, Ask- und Gzip-Befunde bleiben getrennt; die beiden Codekorrekturen beweisen keine Unterursache dieser neuen Lücken. Kein eigener interaktiver PC-/DB-Zugang, keine volle B04/B57/B58-Abnahme oder aktuelle Gesamtquote. Alt-PR-Anforderungen und deren eigene Nachweise bleiben erhalten. |
 
 Die folgenden datierten Fortschreibungen beschreiben jeweils ihren damaligen
 Stand. Insbesondere werden frühere Liefer- und Installationsvorbereitungen
@@ -24,8 +24,142 @@ nicht erneut zum Auftrag. Der [einzige nächste P01-Arbeitsauftrag](#naechster-s
 behält seine Priorität; die davon getrennte Alt-PR-Konsolidierung erteilt keine
 neue Betriebs-, Quellen- oder Handelsfreigabe.
 
+<a id="p01-mehrstunden-20261203"></a>
+## Fortschreibung — P01-V2 erneut auswertbar, mehrstündige Tageslücken konkret belegt, 03.12.2026
+
+**Tatsächlich ausgeführter Mehrstundenread:** Der neue private `READ_ONLY`-GET
+lief am **03.12.2026, 21:23:10,102277 Uhr MEZ**. Die Nutzerabfragen nennen
+vor/nach denselben Backendstart **02.12.2026, 21:02:35,465893075 Uhr MEZ**,
+dasselbe erwartete Image
+`trading-workspace-backend:migration-64b56b64d16bf68064b49db6b343ca06b8bdc879`
+und jeweils **healthy**. Main und Tag v1.5.58 sind am 03.12. erneut unverändert
+auf diesem Releasecommit gelesen. Es gibt keinen neuen vollständigen
+Vier-Dienste-, Readiness- oder Schemabeleg. **Unveränderter Docker-Start und
+healthy beweisen keine ununterbrochene Hostaktivität**; insbesondere wird
+Host-Suspend dadurch nicht ausgeschlossen. Zwischen dem Erfolgsread vom
+02.12. und dem neuen GET liegen **23 Stunden 18 Minuten 48,667003 Sekunden**.
+Das ist der Abstand zweier Reads, keine gemessene Betriebsdauer.
+
+**Neue gespeicherte Verbraucherwirkung:** Die jüngste Assessment-ID ist neu.
+Die archivgebundene Trade-/Positionszuordnung, Owner-Basis und verwendete
+Listing-/Quellenidentität sind gegenüber dem Erfolgsread vom 02.12. identisch.
+Private Kennungen und wirtschaftliche Einzelwerte bleiben im privaten Beleg.
+
+| Tatsächlicher Eingang / Ereignis am 03.12., MEZ | Nachweis |
+|---|---|
+| Quellenereignis | 20:59:57,776483 |
+| Separater Empfang | 21:06:31,959053 |
+| Bewertung | 21:10:35,944457 |
+| Speicherung | 21:10:36,255076 |
+| Ergebnis / Regel | BELOW_ENTRY / indicative-entry-review-v2 |
+| Modus / gespeicherte Frische | DELAYED_SOURCE_BID / WITHIN_1800_SECONDS |
+| Bid / Quellenalter bei Bewertung | positiver EUR-Bid / 638,167974 Sekunden |
+| Quellenalter beim tatsächlichen GET | 1.392,325794 Sekunden |
+| Sitzungen | 55 abgeschlossene Sitzungen; session_count_at exakt gleich source_quote_at |
+
+Die Route bleibt `GETTEX_DELAYED / MUND / OFFICIAL_DELAYED_PRETRADE`.
+`document_readiness=AVAILABLE` enthält keine Probleme und nennt den neuen
+Versuch um **21:10:35,156048 Uhr MEZ**. Der DTO enthält keine vollständige
+neue Product-/Terms-/KID-/Einheitenrevisionsextraktion und keine erneute
+Enumeration aller aktiven Listings. Die abgeschlossene historische
+Original-, Product-, Mapping- und Revisionsqualifikation wird erhalten.
+
+**Vollständige Episodendifferenz:** Der Bewertungszähler steigt gegenüber
+dem Erfolgsread vom 02.12. von **140 auf 177**, der Episodenzähler von
+**14 auf 23**. Die neue Liste enthält **23 eindeutige Episoden**, entspricht
+also dem vollständigen gezählten Bestand; alle bisherigen 14 sind unverändert
+enthalten. Die **37 zusätzlichen Speicherungen** sind Reviewdatensätze der
+bestehenden V1-/V2-Familie, keine 37 einzeln vollqualifizierten erfolgreichen
+V2-Eingänge. Alle neun hinzugekommenen DATA_UNAVAILABLE-Episoden sind beim
+Read mit `INDICATIVE_PRICE_AVAILABLE` geschlossen. Dieser Schließgrund belegt
+Wiederverfügbarkeit, aber nicht für sich den Ausgang BELOW_ENTRY jeder
+schließenden Bewertung. Aktiv bleiben nur ENTRY_LOSS und REVIEW_DUE; deren
+Fortbestand beweist keine durchgehende aktuelle Quote.
+
+| Neue DATA_UNAVAILABLE-Episode | Eröffnet, MEZ | Geschlossen, MEZ | Gespeicherte Episodendauer |
+|---|---|---|---|
+| 13 | 02.12. 22:22:26,085432 | 03.12. 08:23:10,088197 | 10:00:44,002765 |
+| 14 | 03.12. 08:38:11,123571 | 03.12. 09:08:12,836547 | 00:30:01,712976 |
+| 15 | 03.12. 09:38:14,807743 | 03.12. 10:08:16,907324 | 00:30:02,099581 |
+| 16 | 03.12. 10:38:18,850254 | 03.12. 14:23:32,822411 | 03:45:13,972157 |
+| 17 | 03.12. 14:53:34,584426 | 03.12. 15:38:37,237140 | 00:45:02,652714 |
+| 18 | 03.12. 15:53:38,548414 | 03.12. 17:55:20,304566 | 02:01:41,756152 |
+| 19 | 03.12. 19:10:24,927168 | 03.12. 19:25:25,795468 | 00:15:00,868300 |
+| 20 | 03.12. 19:40:27,124424 | 03.12. 20:10:29,190912 | 00:30:02,066488 |
+| 21 | 03.12. 20:40:31,068357 | 03.12. 20:55:31,981298 | 00:15:00,912941 |
+
+**Nacht und Tagesfenster getrennt:** Die überwiegende Nacht-/Morgenphase von
+Episode 13 wird separat betrachtet. Sie erklärt die acht weiteren Episoden
+nicht; sieben beginnen nach 09:00 Uhr, Episode 14 reicht über 09:00 Uhr
+hinaus. Allgemeine Börsenzeiten ersetzen weiterhin keinen instrumentbezogen
+gültigen OPEN-Beleg. Im zuvor gewählten Beobachtungsfenster **03.12.,
+09:00–12:00 Uhr MEZ** liegen die Episodenanteile 09:00–09:08:12,836547,
+09:38:14,807743–10:08:16,907324 und 10:38:18,850254–12:00 Uhr. Ihre Summe
+beträgt **1 Stunde 59 Minuten 56,085874 Sekunden**. Das ist die Dauer
+persistierter Episodenzustände im Fenster, keine kontinuierliche Messung aller
+Quotes, Abrufe oder der Host-Uptime. Die längsten neuen Tagesepisoden dauern
+**3 Stunden 45 Minuten 13,972157 Sekunden** und **2 Stunden 1 Minute
+41,756152 Sekunden**. Eine fehlende neue Speicherung allein wäre wegen der
+vorhandenen Deduplikation kein Beweis eines ausgebliebenen Runnerzyklus;
+hier sind jedoch konkrete neue Datenlückenzustände gespeichert.
+
+**Abnahme und unveränderte Grenzen:** Die erste auswertbare P01-V2-Bewertung
+und der [Wiederanlauf-/Preiserholungsnachweis vom 02.12.](#p01-wiederanlauf-erfolg-20261202)
+bleiben geschlossen. Die regelmäßige Versorgung ist mit diesen belegten
+Tageslücken noch nicht abgenommen. Die neue Quote erfüllt die
+0-bis-einschließlich-1.800-s-Grenze bei Bewertung und Read; für genau diese
+Quellenzeit wird sie um **21:29:57,776483 Uhr MEZ** erreicht. Daraus wird kein
+später weiterhin aktueller Verbraucherpreis abgeleitet.
+`CURRENT_UNIT_HISTORY_ASSUMED`, `SHARED_QUOTE_TIME`,
+`original_bid_at=null`, `status_validity=NOT_ESTABLISHED` und die begrenzten
+Kalenderqualitäten bleiben erhalten. `qualified_b04=false` und
+`full_baseline_activated=false`. Original-BID-Zeit, instrumentbezogener
+OPEN-Status samt Fortgeltung, historische Maßstabskontinuität,
+Produktfristen, B06 und die volle B04-/B57-/B58-Abnahme bleiben getrennt.
+Die neuen Episoden enthalten noch keinen konkreten Fehlergrund; frühere
+NO_QUOTE-, Ask- oder Gzip-Ursachen werden ihnen nicht zugeschrieben.
+
+**Genau nächste Ausführung beim bestehenden Owner:** Ein gebündelter
+passiver P01-Ursachenread untersucht die jüngste konkrete Lücke
+**03.12., 20:40:31–20:55:31 Uhr MEZ**. Er verwendet die bestehende private
+Positionsbindung, den gespeicherten V2-Verbraucherstand, die vorhandene
+produktbezogene `quote-history?days=1` und den lokal auf P01 gefilterten
+Runtimezustand. Quellenfilter sind `GETTEX_DELAYED` und der exakt gebundene
+private `identity_key`; die Listingbindung wird zusätzlich geprüft.
+Market Data bleibt Quellen-/Refreshowner, Position Monitoring bleibt
+Verbraucherowner, Product bleibt Bindungsowner. Kein neuer Warte-GET,
+pauschaler Gesamtexport, Product-/Originalapply, Providerabruf oder Neustart
+gehört zu dieser passiven Diagnose.
+
+**Grenzen dieses Ursachenreads:** Die Quotehistory liefert höchstens
+**50 produktweite Samples** im **rollierenden 24-Stunden-Fenster**; gespeichert
+wird der erste Capture je Route und **5-Minuten-Bucket in UTC**. Die
+anschließende exakte Quellenfilterung vergrößert diese begrenzte Abdeckung
+nicht. Der Reader ist kein vollständiges GAP-/Abrufjournal und liefert nicht
+automatisch sämtliche früheren gesperrten Bewertungsinputs. Der Runtimezustand
+ist prozesslokal, kein dauerhaftes historisches Ereignisprotokoll; seine
+3.600-s-Qualitätsgrenze ist nicht die V2-Grenze von 1.800 Sekunden.
+Quellen-/Empfangs-/Capturezeiten, vorhandene Fehler-/Cacheinformationen und
+die **tatsächlich erreichte Fensterabdeckung** werden ausgewiesen. Fehlen
+passende Samples oder historische Gründe, bleibt genau diese Ursache
+unbestimmt; präzise Kausalität ist durch den vorbereiteten Read nicht
+garantiert. Kein unbelegter Adapterfix und kein neuer Release oder CI-Lauf.
+
+**Privater Prüfbeleg:** Originaldatei mit 12.762 Bytes;
+SHA256 `e63271bec471a8b176e0f2f72587567052270769770ac76333411fcc7814d78e`.
+Auswertung des tatsächlich übergebenen Readbacks und Nutzerstatus; keine
+eigene PC-Ausführung. Private Kennungen, Bidbetrag, Depotwerte und Originale
+bleiben außerhalb des öffentlichen Repositorys.
+
 <a id="p01-wiederanlauf-erfolg-20261202"></a>
 ## Fortschreibung — gespeicherte P01-V2-Preiserholung nach Neustart belegt, 02.12.2026
+
+**Nachfolgender Stand:** Der hier vorgesehene Mehrstundenread ist
+[am 03.12. ausgeführt und ausgewertet](#p01-mehrstunden-20261203). Die
+Wiederanlauf-/Preiserholungsabnahme bleibt geschlossen; die später belegten
+Tageslücken führen zum eng gebundenen Ursachenread im
+[einzigen aktuellen Auftrag](#naechster-schnitt). Der folgende damalige
+Beobachtungs- und Planungsstand bleibt als historischer Beleg erhalten.
 
 **Tatsächlich gelesener Erfolg:** Der zweite private `READ_ONLY`-GET lief am
 **02.12.2026, 22:04:21,435274 Uhr MEZ**. Die beiden Nutzerabfragen nennen
@@ -3803,7 +3937,7 @@ Nachweis vollständiger realer Währungsabdeckung oder einer neuen Auslieferung.
 | Nachweisfeld | Einordnung |
 |---|---|
 | Zuordnung | M1: Datenprovider; M2: Datenbasis; spätere TC-001-Fähigkeit. Bereich/Querschnitt: 2. Bestehender Bezug: TC-001; fachliche Consumer bleiben Eigentümer ihrer Ergebnisse. Lieferziel: A. |
-| Arbeitsstatus | Observed — drei gespeicherte P01-V2-Erfolge mit vollständigen verwendeten Eingängen und tatsächlicher PC-v1.5.57-/Schema0061-Bindung am 30.11.; Der spätere GET vom 02.12., 22:04 Uhr, belegt eine neue gespeicherte V2-BELOW_ENTRY-Bewertung nach Neustart, frischen positiven EUR-Bid und 54 Sitzungen exakt am Quellenereignis. Wiederanlauf und Preiserholung sind geschlossen. Released — zwei reproduzierte gettex-Fehlerpfadkorrekturen über #383 nach eigener grüner PR-/Main-CI als v1.5.58 veröffentlicht; Tag direkt auf den geprüften Main-Commit zurückgelesen. Observed — anschließende PC-Installation auf demselben Commit mit vier gesunden Diensten und ready bestätigt. Vier neue Speicherungen und keine neue persistierte Datenlücke im beobachteten rund einstündigen Fenster; die mehrstündige regelmäßige Versorgung bleibt gesondert offen. Regelmäßige frische Versorgung und übrige fachliche Abnahme offen. Frühere P02-/Gesamt- und Alt-PR-Belege behalten ihre datierten Grenzen. |
+| Arbeitsstatus | Observed — drei gespeicherte P01-V2-Erfolge mit vollständigen verwendeten Eingängen und tatsächlicher PC-v1.5.57-/Schema0061-Bindung am 30.11.; Wiederanlauf und neue gespeicherte Preiserholung vom 02.12. bleiben geschlossen. Released — zwei reproduzierte gettex-Fehlerpfadkorrekturen über #383 nach eigener grüner PR-/Main-CI als v1.5.58 veröffentlicht; PC-Installation mit vier gesunden Diensten und ready datiert bestätigt. Observed — [Mehrstundenread vom 03.12.](#p01-mehrstunden-20261203): neue gespeicherte BELOW_ENTRY-Bewertung mit frischem positivem EUR-Bid und 55 Sitzungen exakt am Quellenereignis, 37 zusätzliche Reviews und neun neue, inzwischen geschlossene Datenlückenepisoden. Acht weitere Episoden nach der separat betrachteten Nacht-/Morgenphase; regelmäßige Versorgung noch nicht abgenommen. Analysis — eng gebundener passiver Ursachenread für die jüngste Tageslücke erforderlich; kein pauschaler weiterer Warte-GET. Frühere P02-/Gesamt- und Alt-PR-Belege behalten ihre datierten Grenzen. |
 | Abgeschlossener Teilumfang | Technische Qualitäts-/Zeittrennung, V2-Verarbeitung und Datenproblemepisoden sind ausgeliefert. Zusätzlich ist der falsche Produktende-/Zahlungstagvergleich beim Product-Owner in v1.5.52 korrigiert, qualifiziert und veröffentlicht; diese technische Ursache ist keine offene Implementierungsaufgabe mehr. Die zusätzliche [Collector-Ergänzung](../reviews/DEPOT_SOURCE_COVERAGE_COLLECTOR_2026-11-24.md) erschließt aktuelle gespeicherte Coverage und bislang nicht exportierte Auswahl-/Produkt-/Bewertungsfakten; dies ist noch keine neue Positionsabnahme. |
 | Soll / Nicht-Soll | **Soll:** Fehlende, veraltete, indikative und nicht anwendbare Daten sowie Kurs-, Abruf- und Erfassungszeiten unterscheiden. **Nicht-Soll:** Erfolgreicher Abruf ersetzt keine aktuelle verwertbare Quote; unbekannt ist nicht Null oder geringes Risiko. |
 | Befundklasse / Lückenart | Vorhandene Funktion mit offener realer Datenversorgung und Betriebswirkungsprüfung. **Art der Restarbeit:** Quellen-/Einheiten-/Identitätsqualifikation, persönliche Entscheidungen und Nachweis am privaten Bestand; Datumsfix technisch abgeschlossen. |
@@ -3812,7 +3946,7 @@ Nachweis vollständiger realer Währungsabdeckung oder einer neuen Auslieferung.
 | Fachliche Abnahme | Quellenmoduspacing Variante 2 war ausdrücklich entschieden; V2 ist eine ausdrücklich beauftragte indikative Alternative. Das ist keine B58- oder vollständige Depotqualifikation. |
 | Software-Auslieferung | Im geprüften Main und veröffentlichten Tag v1.5.52 enthalten; konkrete Softwareauslieferung, keine dadurch erteilte Gesamtfachabnahme. |
 | Betriebsnachweis | PR [#367](https://github.com/burckhju/trading-workspace/pull/367), Nutzerbeleg 19.11.2026: v1.5.51/254f0bbd… installiert, vier Dienste healthy, Readiness 200/ready, Schema 20261118_0060. Audit 18:13:12 MEZ: V2-Zyklus 18:06:42–18:07:17 MEZ, 35,307 s, running=true, last_error=null; Review und Deadline je 6 bewertet/6 Datenprobleme/0 technische Positionsfehler. Kein eigener PC-Zugriff dieser Prüfung. Historische Ursache-/Liefernachweise aus [#368](https://github.com/burckhju/trading-workspace/pull/368) bleiben erhalten. Neuer [PC-Readback vom 22.11.2026](../reviews/DEPOT_DATA_READBACK_2026-11-22.md): v1.5.52/c7db441…, Schema0060, vier offene Positionen, regulärer V2-Zyklus mit 4/4 Einstands- und 4/4 Fristdatenproblemen bei jeweils null technischen Positionsfehlern. Getrennte Produktende-/Zahlungsrollen beobachtet; exakter Parserhead/Originalupgrade und konkreter Kalenderimport dadurch nicht vollständig nachgewiesen. Frühere Sechser-/Viererbefunde werden nicht über Kennungen hinweg gleichgesetzt. Späterer [P02-Read vom 24.11.2026](../reviews/P02_SOURCE_GAP_READBACK_2026-11-24.md): tatsächliches v1.5.54/9a5e59d…, Schema0060 und vier gesunde Dienste; historischer Timeout konkret, jüngeres `BELOW_ENTRY` mit Bid um 18:21:41 Uhr MEZ. Kein neuer Gesamtzyklus-/Inventar-/Fristnachweis. |
-| Restarbeit / nächste Abhängigkeit | Der [enge Erfolgs-/Fehlerread vom 30.11., 14:19 Uhr MEZ](#p01-erfolgs-fehlerread-20261130) ist abgeschlossen: drei auswertbare gespeicherte P01-V2-Bewertungen mit getrennten Revisionen und exakter Quellen-/Sitzungszeitbindung. Die PC-Installation von v1.5.58 und die [neue gespeicherte Preiserholung nach Neustart](#p01-wiederanlauf-erfolg-20261202) sind bestätigt. Vier neue Speicherungen und ein geschlossener Datenlückenzustand im beobachteten Fenster sind belegt; die drei übrigen neuen Assessmentinputs sind nicht einzeln gelesen. **Einzige nächste Ausführung:** [einmaligen Mehrstunden-Betriebsread am 03.12. gegen 12 Uhr MEZ nach regulärem Betrieb seit spätestens 9 Uhr ausführen](#naechster-schnitt), anschließend reguläre Verbraucherwirkung separat nachweisen. Kein unveränderter weiterer Owner-/Quotehistory-/Gesamtexport.  Bestehende Owner, Quellenrechte, Limits, gemeinsame Scans und fachliche Schutzregeln erhalten. |
+| Restarbeit / nächste Abhängigkeit | Die [historischen P01-V2-Verbraucherbelege vom 30.11.](#p01-erfolgs-fehlerread-20261130), die PC-Installation von v1.5.58 und der [Wiederanlauf-/Preiserholungsnachweis vom 02.12.](#p01-wiederanlauf-erfolg-20261202) bleiben abgeschlossen. Der [Mehrstundenread vom 03.12.](#p01-mehrstunden-20261203) ist ausgeführt: neue auswertbare Speicherung mit 55 Sitzungen, 37 zusätzliche Reviews und neun neue geschlossene Datenlückenepisoden. Die Tageslücken verhindern die Abnahme regelmäßiger Versorgung; ihre Ursachen sind noch nicht konkret belegt. **Einzige nächste Ausführung:** [gebündelter passiver P01-Ursachenread für die jüngste Lücke 03.12., 20:40:31–20:55:31 Uhr MEZ](#naechster-schnitt), mit bestehender Positionsbindung, exakt gefilterter Produktquotehistory und lokal gefiltertem Runtimezustand. Tatsächliche Fensterabdeckung und Readergrenzen ausweisen; kein neuer Warte-GET, pauschaler Gesamtexport oder unbelegter Code-/Releaseauftrag.  Bestehende Owner, Quellenrechte, Limits, gemeinsame Scans und fachliche Schutzregeln erhalten. |
 | Umfangsentscheidung | Bestehender Umfang bleibt erhalten. Offene Nachweise oder Erweiterungen sind keine belegte Verschiebung oder Entfernung ursprünglicher Zusagen. |
 </details>
 
@@ -3825,7 +3959,7 @@ Nachweis vollständiger realer Währungsabdeckung oder einer neuen Auslieferung.
 | Nachweisfeld | Einordnung |
 |---|---|
 | Zuordnung | M10: Datenaktualisierung. Bereich/Querschnitt: 2, 6; Querschnitt: technische Qualität/Betrieb. Bestehender Bezug: TC-001; bestehender Scheduler, keine neue FT-Nummer. Lieferziel: A. |
-| Arbeitsstatus | Observed — drei gespeicherte P01-V2-Erfolge mit vollständigen verwendeten Eingängen und tatsächlicher PC-v1.5.57-/Schema0061-Bindung am 30.11.; Der spätere GET vom 02.12., 22:04 Uhr, belegt eine neue gespeicherte V2-BELOW_ENTRY-Bewertung nach Neustart, frischen positiven EUR-Bid und 54 Sitzungen exakt am Quellenereignis. Wiederanlauf und Preiserholung sind geschlossen. Released — zwei reproduzierte gettex-Fehlerpfadkorrekturen über #383 nach eigener grüner PR-/Main-CI als v1.5.58 veröffentlicht; Tag direkt auf den geprüften Main-Commit zurückgelesen. Observed — anschließende PC-Installation auf demselben Commit mit vier gesunden Diensten und ready bestätigt. Vier neue Speicherungen und keine neue persistierte Datenlücke im beobachteten rund einstündigen Fenster; die mehrstündige regelmäßige Versorgung bleibt gesondert offen. Regelmäßige frische Versorgung und übrige fachliche Abnahme offen. Frühere P02-/Gesamt- und Alt-PR-Belege behalten ihre datierten Grenzen. |
+| Arbeitsstatus | Observed — drei gespeicherte P01-V2-Erfolge mit vollständigen verwendeten Eingängen und tatsächlicher PC-v1.5.57-/Schema0061-Bindung am 30.11.; Wiederanlauf und neue gespeicherte Preiserholung vom 02.12. bleiben geschlossen. Released — zwei reproduzierte gettex-Fehlerpfadkorrekturen über #383 nach eigener grüner PR-/Main-CI als v1.5.58 veröffentlicht; PC-Installation mit vier gesunden Diensten und ready datiert bestätigt. Observed — [Mehrstundenread vom 03.12.](#p01-mehrstunden-20261203): neue gespeicherte BELOW_ENTRY-Bewertung mit frischem positivem EUR-Bid und 55 Sitzungen exakt am Quellenereignis, 37 zusätzliche Reviews und neun neue, inzwischen geschlossene Datenlückenepisoden. Acht weitere Episoden nach der separat betrachteten Nacht-/Morgenphase; regelmäßige Versorgung noch nicht abgenommen. Analysis — eng gebundener passiver Ursachenread für die jüngste Tageslücke erforderlich; kein pauschaler weiterer Warte-GET. Frühere P02-/Gesamt- und Alt-PR-Belege behalten ihre datierten Grenzen. |
 | Abgeschlossener Teilumfang | Pacing-/Lane-/Discovery-Korrekturen integriert und in v1.5.51 ausgeliefert; technische Umsetzung/Integration abgeschlossen. |
 | Soll / Nicht-Soll | **Soll:** Abrufzustände und Datenbereitschaft nachvollziehbar zeigen; vorhandene Providergrenzen erhalten. **Nicht-Soll:** Kein Diagnoselauf mit unbeabsichtigtem Schreiben/Versand; neue Planung ist keine Providerzustimmung. |
 | Befundklasse / Lückenart | Vorhandene Fähigkeit mit ausdrücklich begrenztem Abschluss und noch fehlender fachlicher/Betriebs-/Umfangsprüfung. **Art der Restarbeit:** Betriebsprüfung und Datenversorgung. |
@@ -3834,7 +3968,7 @@ Nachweis vollständiger realer Währungsabdeckung oder einer neuen Auslieferung.
 | Fachliche Abnahme | Begrenzte Pacing-Entscheidung vom 21.10. erhalten; Vollabdeckung aller Quellen kein Testschluss. |
 | Software-Auslieferung | Im geprüften Main und veröffentlichten Tag v1.5.52 enthalten; konkrete Softwareauslieferung, keine dadurch erteilte Gesamtfachabnahme. |
 | Betriebsnachweis | PR [#367](https://github.com/burckhju/trading-workspace/pull/367) belegt Monitoring-Hintergrundlauf; Audit besitzt separate Quote-Refresh-Statistik. Diese qualifiziert keine V2-Eingänge; vollständige Scheduler-/Datenabdeckung weiter nicht nachgewiesen. Historische Ursache-/Liefernachweise aus [#368](https://github.com/burckhju/trading-workspace/pull/368) bleiben erhalten. Neuer [PC-Readback vom 22.11.2026](../reviews/DEPOT_DATA_READBACK_2026-11-22.md): v1.5.52/c7db441…, Schema0060, vier offene Positionen, regulärer V2-Zyklus mit 4/4 Einstands- und 4/4 Fristdatenproblemen bei jeweils null technischen Positionsfehlern. Getrennte Produktende-/Zahlungsrollen beobachtet; exakter Parserhead/Originalupgrade und konkreter Kalenderimport dadurch nicht vollständig nachgewiesen. Frühere Sechser-/Viererbefunde werden nicht über Kennungen hinweg gleichgesetzt. Späterer [P02-Read vom 24.11.2026](../reviews/P02_SOURCE_GAP_READBACK_2026-11-24.md): tatsächliches v1.5.54/9a5e59d…, Schema0060 und vier gesunde Dienste; historischer Timeout konkret, jüngeres `BELOW_ENTRY` mit Bid um 18:21:41 Uhr MEZ. Kein neuer Gesamtzyklus-/Inventar-/Fristnachweis. |
-| Restarbeit / nächste Abhängigkeit | Der [enge Erfolgs-/Fehlerread vom 30.11., 14:19 Uhr MEZ](#p01-erfolgs-fehlerread-20261130) ist abgeschlossen: drei auswertbare gespeicherte P01-V2-Bewertungen mit getrennten Revisionen und exakter Quellen-/Sitzungszeitbindung. Die PC-Installation von v1.5.58 und die [neue gespeicherte Preiserholung nach Neustart](#p01-wiederanlauf-erfolg-20261202) sind bestätigt. Vier neue Speicherungen und ein geschlossener Datenlückenzustand im beobachteten Fenster sind belegt; die drei übrigen neuen Assessmentinputs sind nicht einzeln gelesen. **Einzige nächste Ausführung:** [einmaligen Mehrstunden-Betriebsread am 03.12. gegen 12 Uhr MEZ nach regulärem Betrieb seit spätestens 9 Uhr ausführen](#naechster-schnitt), anschließend reguläre Verbraucherwirkung separat nachweisen. Kein unveränderter weiterer Owner-/Quotehistory-/Gesamtexport.  Bestehende Owner, Quellenrechte, Limits, gemeinsame Scans und fachliche Schutzregeln erhalten. |
+| Restarbeit / nächste Abhängigkeit | Die [historischen P01-V2-Verbraucherbelege vom 30.11.](#p01-erfolgs-fehlerread-20261130), die PC-Installation von v1.5.58 und der [Wiederanlauf-/Preiserholungsnachweis vom 02.12.](#p01-wiederanlauf-erfolg-20261202) bleiben abgeschlossen. Der [Mehrstundenread vom 03.12.](#p01-mehrstunden-20261203) ist ausgeführt: neue auswertbare Speicherung mit 55 Sitzungen, 37 zusätzliche Reviews und neun neue geschlossene Datenlückenepisoden. Die Tageslücken verhindern die Abnahme regelmäßiger Versorgung; ihre Ursachen sind noch nicht konkret belegt. **Einzige nächste Ausführung:** [gebündelter passiver P01-Ursachenread für die jüngste Lücke 03.12., 20:40:31–20:55:31 Uhr MEZ](#naechster-schnitt), mit bestehender Positionsbindung, exakt gefilterter Produktquotehistory und lokal gefiltertem Runtimezustand. Tatsächliche Fensterabdeckung und Readergrenzen ausweisen; kein neuer Warte-GET, pauschaler Gesamtexport oder unbelegter Code-/Releaseauftrag.  Bestehende Owner, Quellenrechte, Limits, gemeinsame Scans und fachliche Schutzregeln erhalten. |
 | Umfangsentscheidung | Bestehender Umfang bleibt erhalten. Offene Nachweise oder Erweiterungen sind keine belegte Verschiebung oder Entfernung ursprünglicher Zusagen. |
 
 <details>
@@ -3907,16 +4041,16 @@ historische Nachweise, keine erneute Implementierungsabhängigkeit.
 | Nachweisfeld | Einordnung |
 |---|---|
 | Zuordnung | M10: Regelüberwachung. Bereich/Querschnitt: 6. Bestehender Bezug: Position Monitoring & Alert Capability; FT noch offen. Lieferziel: A. |
-| Arbeitsstatus | Observed — drei gespeicherte P01-V2-Erfolge mit vollständigen verwendeten Eingängen und tatsächlicher PC-v1.5.57-/Schema0061-Bindung am 30.11.; Der spätere GET vom 02.12., 22:04 Uhr, belegt eine neue gespeicherte V2-BELOW_ENTRY-Bewertung nach Neustart, frischen positiven EUR-Bid und 54 Sitzungen exakt am Quellenereignis. Wiederanlauf und Preiserholung sind geschlossen. Released — zwei reproduzierte gettex-Fehlerpfadkorrekturen über #383 nach eigener grüner PR-/Main-CI als v1.5.58 veröffentlicht; Tag direkt auf den geprüften Main-Commit zurückgelesen. Observed — anschließende PC-Installation auf demselben Commit mit vier gesunden Diensten und ready bestätigt. Vier neue Speicherungen und keine neue persistierte Datenlücke im beobachteten rund einstündigen Fenster; die mehrstündige regelmäßige Versorgung bleibt gesondert offen. Regelmäßige frische Versorgung und übrige fachliche Abnahme offen. Frühere P02-/Gesamt- und Alt-PR-Belege behalten ihre datierten Grenzen. |
+| Arbeitsstatus | Observed — drei gespeicherte P01-V2-Erfolge mit vollständigen verwendeten Eingängen und tatsächlicher PC-v1.5.57-/Schema0061-Bindung am 30.11.; Wiederanlauf und neue gespeicherte Preiserholung vom 02.12. bleiben geschlossen. Released — zwei reproduzierte gettex-Fehlerpfadkorrekturen über #383 nach eigener grüner PR-/Main-CI als v1.5.58 veröffentlicht; PC-Installation mit vier gesunden Diensten und ready datiert bestätigt. Observed — [Mehrstundenread vom 03.12.](#p01-mehrstunden-20261203): neue gespeicherte BELOW_ENTRY-Bewertung mit frischem positivem EUR-Bid und 55 Sitzungen exakt am Quellenereignis, 37 zusätzliche Reviews und neun neue, inzwischen geschlossene Datenlückenepisoden. Acht weitere Episoden nach der separat betrachteten Nacht-/Morgenphase; regelmäßige Versorgung noch nicht abgenommen. Analysis — eng gebundener passiver Ursachenread für die jüngste Tageslücke erforderlich; kein pauschaler weiterer Warte-GET. Frühere P02-/Gesamt- und Alt-PR-Belege behalten ihre datierten Grenzen. |
 | Abgeschlossener Teilumfang | Ausgelieferte Reader, B04/B57-Rechenkern, indikative V2 und Produktfristreview bleiben abgeschlossen. Neu: tatsächliche v1.5.52-Installation und regulärer V2-Zyklus, vollständige Vierer-Ursachenmatrix und getrennte Produktende-/Zahlungsrollen am Verbraucher belegt. Vollständige Originalupgrade-/fachliche Depotabnahme ist dadurch nicht erteilt. Am 24.11. zusätzlich: archivgebundener P02-Gapgrund und jüngerer tatsächlicher V2-Entscheid `BELOW_ENTRY` mit Bid auf v1.5.54; keine aktuelle Gesamtquote. Am 30.11. ist erstmals auch für P01 eine gespeicherte V2-BELOW_ENTRY-Bewertung über ihre gebundene Episodeneröffnung belegt; genaue historische Eingänge und regelmäßige Versorgung werden dadurch nicht vollständig abgenommen. |
 | Soll / Nicht-Soll | **Soll:** Effektive Positions-/Managementregeln mit richtiger Instrument-/Währungsbasis auswerten; deduplizierte fachliche Alerts erhalten. **Nicht-Soll:** Alert ist keine Notification, kein SELL und keine automatische Stop-/Zieländerung. |
-| Befundklasse / Lückenart | Vorhandene Funktion mit konkret belegten Daten-/Zuordnungs-/Entscheidungslücken. Datumsfix wirkt am Verbraucher; P02 ist am 24.11. indikativ beurteilbar gespeichert. P01 erreicht am 30.11. eine gespeicherte auswertbare V2-Bewertung, ist später aber wieder durch Quotealter und Refreshfehler gesperrt. P03/P04 werden durch den neuen Einzelread nicht neu bewertet. **Art der Restarbeit:** gezielte Versorgung beim bestehenden Owner und Umsetzung der erhaltenen übrigen F207-Reste. |
+| Befundklasse / Lückenart | Vorhandene Funktion mit konkret belegten Daten-/Zuordnungs-/Entscheidungslücken. Datumsfix wirkt am Verbraucher; P02 ist am 24.11. indikativ beurteilbar gespeichert. P01 erreicht am 30.11. eine gespeicherte auswertbare V2-Bewertung, ist im damaligen späteren Read durch Quotealter und Refreshfehler gesperrt. Wiederanlauf/Preiserholung vom 02.12. bleiben geschlossen; der [Mehrstundenread vom 03.12.](#p01-mehrstunden-20261203) enthält eine neue auswertbare Bewertung und konkrete Tageslücken. P03/P04 werden durch diese Einzelreads nicht neu bewertet. **Art der Restarbeit:** gezielte Versorgung beim bestehenden Owner und Umsetzung der erhaltenen übrigen F207-Reste. |
 | Implementierung / Consumer | Runner komponiert getrennt alte Stop-/Ziel-Cycle, Risiko, B04/B57, indikative V1/V2 und kursfreie Produkttermine. V2 hat persistente Bewertungen/Episoden/Alerts, gemeinsame Familie über V1/V2, qualitätsgebundene Erholung und Vollverkaufsbehandlung. ProductDeadline hat eigene Bewertungen/Episoden/Outbox. B04/B57 streng implementiert; QUALIFIED_B58_PATHS=() und Hebeltrader-Scope getrennt. Passive Indicative/Deadline-Reads mit READ ONLY, beide explizit full_baseline_activated=false; Deadline qualified_b05=false und product_cutoff_status=UNVERIFIED. Quellen: [position_monitoring/service/runtime.py](../../backend/app/features/position_monitoring/service/runtime.py), [runner.py](../../backend/app/features/position_monitoring/service/runner.py), indicative_entry*.py, product_deadline_review*.py, [hebeltrader_b58_sources.py](../../backend/app/features/position_monitoring/service/hebeltrader_b58_sources.py); API `__init__.py`; [PositionDetails.tsx](../../frontend/src/features/operational_workspace/components/PositionDetails.tsx) / [IndicativeEntryObservation.tsx](../../frontend/src/features/operational_workspace/components/IndicativeEntryObservation.tsx) / [TradeAlertsPanel.tsx](../../frontend/src/features/alert/components/TradeAlertsPanel.tsx). Seit v1.5.52 liefert der bestehende Product-Owner getrennte Datumsrollen; ProductDeadlineInputs übernimmt sie in das gespeicherte product_evidence. maturity_on bleibt Produktende. Die Monitoringrouter und der Entry-DTO wurden dafür nicht erweitert; Original-/Parserbelege werden zusätzlich beim Product-Owner gelesen. |
 | Test / Commit | [tests/integration/backend/database/test_indicative_entry_v2_postgres.py](../../tests/integration/backend/database/test_indicative_entry_v2_postgres.py); [tests/integration/backend/database/test_indicative_entry_postgres.py](../../tests/integration/backend/database/test_indicative_entry_postgres.py); [tests/integration/backend/database/test_product_deadline_review_postgres.py](../../tests/integration/backend/database/test_product_deadline_review_postgres.py); [tests/unit/backend/features/position_monitoring/test_indicative_entry_read_migration.py](../../tests/unit/backend/features/position_monitoring/test_indicative_entry_read_migration.py); [frontend/src/features/operational_workspace/components/IndicativeEntryObservation.test.tsx](../../frontend/src/features/operational_workspace/components/IndicativeEntryObservation.test.tsx) Aktuelle Ausführung/Commitbindung: [Main-CI im Nachweisregister](#nachweisregister); kein neuer lokaler Anwendungstest. |
 | Fachliche Abnahme | V2 als ausdrückliche Alternative beauftragt; volle B01–B58-Baseline bleibt unverändert, B08 ausgeschlossen, B07 eigenständig. Technische Durchläufe ersetzen keine vollständige fachliche Depotabnahme. |
 | Software-Auslieferung | Im geprüften Main und veröffentlichten Tag v1.5.52 enthalten; konkrete Softwareauslieferung, keine dadurch erteilte Gesamtfachabnahme. |
 | Betriebsnachweis | PR [#367](https://github.com/burckhju/trading-workspace/pull/367), Nutzerbeleg 19.11.2026: v1.5.51/254f0bbd… installiert, vier Dienste healthy, Readiness 200/ready, Schema 20261118_0060. Audit 18:13:12 MEZ: V2-Zyklus 18:06:42–18:07:17 MEZ, 35,307 s, running=true, last_error=null; Review und Deadline je 6 bewertet/6 Datenprobleme/0 technische Positionsfehler. Kein eigener PC-Zugriff dieser Prüfung. Historische Ursache-/Liefernachweise aus [#368](https://github.com/burckhju/trading-workspace/pull/368) bleiben erhalten. Neuer [PC-Readback vom 22.11.2026](../reviews/DEPOT_DATA_READBACK_2026-11-22.md): v1.5.52/c7db441…, Schema0060, vier offene Positionen, regulärer V2-Zyklus mit 4/4 Einstands- und 4/4 Fristdatenproblemen bei jeweils null technischen Positionsfehlern. Getrennte Produktende-/Zahlungsrollen beobachtet; exakter Parserhead/Originalupgrade und konkreter Kalenderimport dadurch nicht vollständig nachgewiesen. Frühere Sechser-/Viererbefunde werden nicht über Kennungen hinweg gleichgesetzt. Späterer [P02-Read vom 24.11.2026](../reviews/P02_SOURCE_GAP_READBACK_2026-11-24.md): tatsächliches v1.5.54/9a5e59d…, Schema0060 und vier gesunde Dienste; historischer Timeout konkret, jüngeres `BELOW_ENTRY` mit Bid um 18:21:41 Uhr MEZ. Kein neuer Gesamtzyklus-/Inventar-/Fristnachweis. |
-| Restarbeit / nächste Abhängigkeit | Der [enge Erfolgs-/Fehlerread vom 30.11., 14:19 Uhr MEZ](#p01-erfolgs-fehlerread-20261130) ist abgeschlossen: drei auswertbare gespeicherte P01-V2-Bewertungen mit getrennten Revisionen und exakter Quellen-/Sitzungszeitbindung. Die PC-Installation von v1.5.58 und die [neue gespeicherte Preiserholung nach Neustart](#p01-wiederanlauf-erfolg-20261202) sind bestätigt. Vier neue Speicherungen und ein geschlossener Datenlückenzustand im beobachteten Fenster sind belegt; die drei übrigen neuen Assessmentinputs sind nicht einzeln gelesen. **Einzige nächste Ausführung:** [einmaligen Mehrstunden-Betriebsread am 03.12. gegen 12 Uhr MEZ nach regulärem Betrieb seit spätestens 9 Uhr ausführen](#naechster-schnitt), anschließend reguläre Verbraucherwirkung separat nachweisen. Kein unveränderter weiterer Owner-/Quotehistory-/Gesamtexport. Historische Kaufwährungen waren am 22.11. bei allen vier vorhanden; Bindung der übrigen Archivpositionen ist am 24.11. bestätigt; konkrete Einheits-/Mapping- sowie weitere Produkt-/Kalender-/Fristlücken bleiben beim zuständigen Owner. **B04/B57/B58:** Produktionsregistry leer; eigener Original-BID und Statuszeit/-geltung samt realer Listinglieferung und Recovery sind nicht qualifiziert belegt. Ein neuer Feed braucht außerdem qualifizierten Adapter-/Zeitsemantikanschluss. **B05/B20:** V2 liefert nur getrennten begrenzten Fristreview; Exitlisting, letzter Handelstag, Folgekalender und individueller Produktschluss bleiben erforderliche Belege. **F207-2/B06:** historische Basiswerttrades zu beitragenden Käufen, ursprüngliche Ziele/Zieltreffer, vergleichbarer höchster Schutzboden, Bekanntgabe, Z1-Zählung, weitere Überwachung und Korrekturklärung bleiben offen. **F207-5:** vollständige gemeinsame Meldungsdarstellung, Zustands-/Versions-/Betriebsabnahme gesondert; Teilpfade ersetzen Gesamtumfang nicht. B07 separat, B08 ausgeschlossen. V1/V2 bleiben ausdrücklich freigegebene Alternativen mit eigener begrenzter Aussage, keine Lockerung der strengen Regeln. [Versorgungsnachweis vom 20.11.2026](../reviews/DEPOT_DATA_SUPPLY_2026-11-20.md) bindet sämtliche Datenanforderungen und Beschaffungsszenarien; keine neue Providerfreigabe oder Produktivänderung. Die weitere [Restabnahme](#monitoring-restabnahme) erhält die Abschlussgrenzen für diese Teilumfänge. |
+| Restarbeit / nächste Abhängigkeit | Die [historischen P01-V2-Verbraucherbelege vom 30.11.](#p01-erfolgs-fehlerread-20261130), die PC-Installation von v1.5.58 und der [Wiederanlauf-/Preiserholungsnachweis vom 02.12.](#p01-wiederanlauf-erfolg-20261202) bleiben abgeschlossen. Der [Mehrstundenread vom 03.12.](#p01-mehrstunden-20261203) ist ausgeführt: neue auswertbare Speicherung mit 55 Sitzungen, 37 zusätzliche Reviews und neun neue geschlossene Datenlückenepisoden. Die Tageslücken verhindern die Abnahme regelmäßiger Versorgung; ihre Ursachen sind noch nicht konkret belegt. **Einzige nächste Ausführung:** [gebündelter passiver P01-Ursachenread für die jüngste Lücke 03.12., 20:40:31–20:55:31 Uhr MEZ](#naechster-schnitt), mit bestehender Positionsbindung, exakt gefilterter Produktquotehistory und lokal gefiltertem Runtimezustand. Tatsächliche Fensterabdeckung und Readergrenzen ausweisen; kein neuer Warte-GET, pauschaler Gesamtexport oder unbelegter Code-/Releaseauftrag. Historische Kaufwährungen waren am 22.11. bei allen vier vorhanden; Bindung der übrigen Archivpositionen ist am 24.11. bestätigt; konkrete Einheits-/Mapping- sowie weitere Produkt-/Kalender-/Fristlücken bleiben beim zuständigen Owner. **B04/B57/B58:** Produktionsregistry leer; eigener Original-BID und Statuszeit/-geltung samt realer Listinglieferung und Recovery sind nicht qualifiziert belegt. Ein neuer Feed braucht außerdem qualifizierten Adapter-/Zeitsemantikanschluss. **B05/B20:** V2 liefert nur getrennten begrenzten Fristreview; Exitlisting, letzter Handelstag, Folgekalender und individueller Produktschluss bleiben erforderliche Belege. **F207-2/B06:** historische Basiswerttrades zu beitragenden Käufen, ursprüngliche Ziele/Zieltreffer, vergleichbarer höchster Schutzboden, Bekanntgabe, Z1-Zählung, weitere Überwachung und Korrekturklärung bleiben offen. **F207-5:** vollständige gemeinsame Meldungsdarstellung, Zustands-/Versions-/Betriebsabnahme gesondert; Teilpfade ersetzen Gesamtumfang nicht. B07 separat, B08 ausgeschlossen. V1/V2 bleiben ausdrücklich freigegebene Alternativen mit eigener begrenzter Aussage, keine Lockerung der strengen Regeln. [Versorgungsnachweis vom 20.11.2026](../reviews/DEPOT_DATA_SUPPLY_2026-11-20.md) bindet sämtliche Datenanforderungen und Beschaffungsszenarien; keine neue Providerfreigabe oder Produktivänderung. Die weitere [Restabnahme](#monitoring-restabnahme) erhält die Abschlussgrenzen für diese Teilumfänge. |
 | Umfangsentscheidung | Bestehende unnummerierte Fähigkeit behalten; keine FT-Nummer erfinden. Frühere reine Underlying-EOD-Aussage nicht auf sämtliche spätere Regeln verallgemeinern. |
 
 
@@ -4221,8 +4355,8 @@ ist noch kein Veröffentlichungs- oder PC-Installationsbeleg behauptet.
 | Nachweisfeld | Einordnung |
 |---|---|
 | Zuordnung | M11: Betrieb; Ziel A. Bereich/Querschnitt: Querschnitt: technische Qualität/Betrieb. Bestehender Bezug: bestehende Betriebs-/Releaseverantwortung. Lieferziel: A. |
-| Arbeitsstatus | Observed — drei gespeicherte P01-V2-Erfolge mit vollständigen verwendeten Eingängen und tatsächlicher PC-v1.5.57-/Schema0061-Bindung am 30.11.; Der spätere GET vom 02.12., 22:04 Uhr, belegt eine neue gespeicherte V2-BELOW_ENTRY-Bewertung nach Neustart, frischen positiven EUR-Bid und 54 Sitzungen exakt am Quellenereignis. Wiederanlauf und Preiserholung sind geschlossen. Released — zwei reproduzierte gettex-Fehlerpfadkorrekturen über #383 nach eigener grüner PR-/Main-CI als v1.5.58 veröffentlicht; Tag direkt auf den geprüften Main-Commit zurückgelesen. Observed — anschließende PC-Installation auf demselben Commit mit vier gesunden Diensten und ready bestätigt. Vier neue Speicherungen und keine neue persistierte Datenlücke im beobachteten rund einstündigen Fenster; die mehrstündige regelmäßige Versorgung bleibt gesondert offen. Regelmäßige frische Versorgung und übrige fachliche Abnahme offen. Frühere P02-/Gesamt- und Alt-PR-Belege behalten ihre datierten Grenzen. |
-| Abgeschlossener Teilumfang | Vollständiger privater Readback vom 22.11.2026: c7db441…/v1.5.52, Schema0060, vier gesunde Dienste, 30/30 GETs und vollständiges Vierer-Inventar. V2-Ausführung mit 4/4 Datenproblemen in beiden Prüfpfaden belegt. Am 24.11. ist v1.5.54/9a5e59d… separat verifiziert; der enge P02-Collector liefert historischen Gap und aktuellen gespeicherten V2-Entscheid mit Bid. Am 25.11. ist die anschließende v1.5.55-Installation mit Schema0061 und gesunden Diensten im Launcher-/Compose-/Alembic-Auszug belegt. Am 27.11. sind P01-Einheitenimport, Mapping und Auswahl tatsächlich gespeichert; ein regulärer Zyklus erzeugt eine neue, mangels Quote weiterhin gesperrte P01-Bewertung. Kein erneuter P02-Export erforderlich. Der einzelne P01-GET vom 30.11. ist ausgeführt und ausgewertet: gespeicherte V2-BELOW_ENTRY-Eröffnung, danach Wiederverfügbarkeiten und erneute Datenlücke. Aktueller Main 1f90b35…/VERSION1.5.57 ist davon getrennt gelesen; keine neue PC-Installation daraus abgeleitet. |
+| Arbeitsstatus | Observed — drei gespeicherte P01-V2-Erfolge mit vollständigen verwendeten Eingängen und tatsächlicher PC-v1.5.57-/Schema0061-Bindung am 30.11.; Wiederanlauf und neue gespeicherte Preiserholung vom 02.12. bleiben geschlossen. Released — zwei reproduzierte gettex-Fehlerpfadkorrekturen über #383 nach eigener grüner PR-/Main-CI als v1.5.58 veröffentlicht; PC-Installation mit vier gesunden Diensten und ready datiert bestätigt. Observed — [Mehrstundenread vom 03.12.](#p01-mehrstunden-20261203): neue gespeicherte BELOW_ENTRY-Bewertung mit frischem positivem EUR-Bid und 55 Sitzungen exakt am Quellenereignis, 37 zusätzliche Reviews und neun neue, inzwischen geschlossene Datenlückenepisoden. Acht weitere Episoden nach der separat betrachteten Nacht-/Morgenphase; regelmäßige Versorgung noch nicht abgenommen. Analysis — eng gebundener passiver Ursachenread für die jüngste Tageslücke erforderlich; kein pauschaler weiterer Warte-GET. Frühere P02-/Gesamt- und Alt-PR-Belege behalten ihre datierten Grenzen. |
+| Abgeschlossener Teilumfang | Vollständiger privater Readback vom 22.11.2026: c7db441…/v1.5.52, Schema0060, vier gesunde Dienste, 30/30 GETs und vollständiges Vierer-Inventar. V2-Ausführung mit 4/4 Datenproblemen in beiden Prüfpfaden belegt. Am 24.11. ist v1.5.54/9a5e59d… separat verifiziert; der enge P02-Collector liefert historischen Gap und aktuellen gespeicherten V2-Entscheid mit Bid. Am 25.11. ist die anschließende v1.5.55-Installation mit Schema0061 und gesunden Diensten im Launcher-/Compose-/Alembic-Auszug belegt. Am 27.11. sind P01-Einheitenimport, Mapping und Auswahl tatsächlich gespeichert; ein regulärer Zyklus erzeugt eine neue, mangels Quote weiterhin gesperrte P01-Bewertung. Kein erneuter P02-Export erforderlich. Der einzelne P01-GET vom 30.11. ist ausgeführt und ausgewertet: gespeicherte V2-BELOW_ENTRY-Eröffnung, danach Wiederverfügbarkeiten und erneute Datenlücke. Der damalige Main 1f90b35…/VERSION1.5.57 wurde getrennt gelesen; keine PC-Installation wurde daraus abgeleitet. Die späteren Wiederanlauf- und Mehrstundenbelege sind im aktuellen Arbeitsstatus und [03.12.-Nachweis](#p01-mehrstunden-20261203) eingeordnet. |
 | Soll / Nicht-Soll | **Soll:** JMBbot mit tatsächlich installierter Version/Commit, Schema, Compose-Provenienz, Daten-/Monitoring-/Zustellzuständen und Nachweiszeitpunkt identifizieren. **Nicht-Soll:** Keine Diagnoseanleitung als erfolgreichen Lauf ausgeben; kein Monitoring-Einmallauf, Deployment oder Nachricht. |
 | Befundklasse / Lückenart | Installation und datierte Verbraucherbefunde beobachtet; P02-Journalergänzung abgeschlossen. **Art der Restarbeit:** weitere Datenversorgung und gezielte Quellen-/Produktbindung, keine Wiederholung des pauschalen Betriebsnachweises. |
 | Implementierung / Consumer | Bestehender Launcher und [activate-indicative-monitoring.py](../../scripts/activate-indicative-monitoring.py) (prepare/apply) liefern zentralen kontrollierten Übergang. Passiver Runtime-Status und die beiden READ ONLY-Statusreader sind vorhanden; Diagnoseanleitung ist kein eigener Lauf. |
@@ -4230,7 +4364,7 @@ ist noch kein Veröffentlichungs- oder PC-Installationsbeleg behauptet.
 | Fachliche Abnahme | Historisch freigegebener PC-Übergang ist laut Nutzerbeleg ausgeführt. Fachliche Depotabdeckung nicht abgenommen. |
 | Software-Auslieferung | Im geprüften Main und veröffentlichten Tag v1.5.52 enthalten; konkrete Softwareauslieferung, keine dadurch erteilte Gesamtfachabnahme. |
 | Betriebsnachweis | PR [#367](https://github.com/burckhju/trading-workspace/pull/367), Nutzerbeleg 19.11.2026: v1.5.51/254f0bbd… installiert, vier Dienste healthy, Readiness 200/ready, Schema 20261118_0060. Audit 18:13:12 MEZ: V2-Zyklus 18:06:42–18:07:17 MEZ, 35,307 s, running=true, last_error=null; Review und Deadline je 6 bewertet/6 Datenprobleme/0 technische Positionsfehler. Kein eigener PC-Zugriff dieser Prüfung. Historische Ursache-/Liefernachweise aus [#368](https://github.com/burckhju/trading-workspace/pull/368) bleiben erhalten. Neuer [PC-Readback vom 22.11.2026](../reviews/DEPOT_DATA_READBACK_2026-11-22.md): v1.5.52/c7db441…, Schema0060, vier offene Positionen, regulärer V2-Zyklus mit 4/4 Einstands- und 4/4 Fristdatenproblemen bei jeweils null technischen Positionsfehlern. Getrennte Produktende-/Zahlungsrollen beobachtet; exakter Parserhead/Originalupgrade und konkreter Kalenderimport dadurch nicht vollständig nachgewiesen. Frühere Sechser-/Viererbefunde werden nicht über Kennungen hinweg gleichgesetzt. Späterer [P02-Read vom 24.11.2026](../reviews/P02_SOURCE_GAP_READBACK_2026-11-24.md): tatsächliches v1.5.54/9a5e59d…, Schema0060 und vier gesunde Dienste; historischer Timeout konkret, jüngeres `BELOW_ENTRY` mit Bid um 18:21:41 Uhr MEZ. Kein neuer Gesamtzyklus-/Inventar-/Fristnachweis. |
-| Restarbeit / nächste Abhängigkeit | Der [enge Erfolgs-/Fehlerread vom 30.11., 14:19 Uhr MEZ](#p01-erfolgs-fehlerread-20261130) ist abgeschlossen: drei auswertbare gespeicherte P01-V2-Bewertungen mit getrennten Revisionen und exakter Quellen-/Sitzungszeitbindung. Die PC-Installation von v1.5.58 und die [neue gespeicherte Preiserholung nach Neustart](#p01-wiederanlauf-erfolg-20261202) sind bestätigt. Vier neue Speicherungen und ein geschlossener Datenlückenzustand im beobachteten Fenster sind belegt; die drei übrigen neuen Assessmentinputs sind nicht einzeln gelesen. **Einzige nächste Ausführung:** [einmaligen Mehrstunden-Betriebsread am 03.12. gegen 12 Uhr MEZ nach regulärem Betrieb seit spätestens 9 Uhr ausführen](#naechster-schnitt), anschließend reguläre Verbraucherwirkung separat nachweisen. Kein unveränderter weiterer Owner-/Quotehistory-/Gesamtexport.  Bestehende Owner, Quellenrechte, Limits, gemeinsame Scans und fachliche Schutzregeln erhalten. |
+| Restarbeit / nächste Abhängigkeit | Die [historischen P01-V2-Verbraucherbelege vom 30.11.](#p01-erfolgs-fehlerread-20261130), die PC-Installation von v1.5.58 und der [Wiederanlauf-/Preiserholungsnachweis vom 02.12.](#p01-wiederanlauf-erfolg-20261202) bleiben abgeschlossen. Der [Mehrstundenread vom 03.12.](#p01-mehrstunden-20261203) ist ausgeführt: neue auswertbare Speicherung mit 55 Sitzungen, 37 zusätzliche Reviews und neun neue geschlossene Datenlückenepisoden. Die Tageslücken verhindern die Abnahme regelmäßiger Versorgung; ihre Ursachen sind noch nicht konkret belegt. **Einzige nächste Ausführung:** [gebündelter passiver P01-Ursachenread für die jüngste Lücke 03.12., 20:40:31–20:55:31 Uhr MEZ](#naechster-schnitt), mit bestehender Positionsbindung, exakt gefilterter Produktquotehistory und lokal gefiltertem Runtimezustand. Tatsächliche Fensterabdeckung und Readergrenzen ausweisen; kein neuer Warte-GET, pauschaler Gesamtexport oder unbelegter Code-/Releaseauftrag.  Bestehende Owner, Quellenrechte, Limits, gemeinsame Scans und fachliche Schutzregeln erhalten. |
 | Umfangsentscheidung | Bestehender Umfang bleibt erhalten. Offene Nachweise oder Erweiterungen sind keine belegte Verschiebung oder Entfernung ursprünglicher Zusagen. |
 
 </details>
@@ -4247,19 +4381,23 @@ regelmäßig mit verwendbaren V2-Eingängen versorgen. Die erste Teilabnahme ist
 [am 30.11. direkt erreicht](#p01-erfolgs-fehlerread-20261130): drei gespeicherte
 BELOW_ENTRY-Bewertungen mit verwendeten Quellen-/Sitzungs-/Einheitenbelegen.
 Der [spätere GET vom 02.12.](#p01-wiederanlauf-erfolg-20261202) schließt
-zusätzlich die Wiederanlauf-/Preiserholungsabnahme: neuer gespeicherter
-V2-Erfolgsentscheid nach Start, positiver EUR-Bid mit 1.008,518108 s
-Quellenalter und 54 Sitzungen exakt am Quellenereignis. Vier neue
-Speicherungen und keine neue persistierte Datenlücke im rund einstündigen
-Beobachtungsfenster sind belegt; die Mehrstundenversorgung bleibt offen. Zwei konkret reproduzierte
-Fehlerpfadgrenzen sind korrigiert, nach eigener grüner PR-/Main-CI über #383
-integriert und als v1.5.58 veröffentlicht. Die anschließende
+zusätzlich die Wiederanlauf-/Preiserholungsabnahme mit neuen gespeicherten
+Preis-/Quellen-/Sitzungsbelegen nach Start. Der
+[Mehrstundenread vom 03.12.](#p01-mehrstunden-20261203) ist inzwischen
+ausgeführt: neue auswertbare BELOW_ENTRY-Bewertung, positiver EUR-Bid mit
+638,167974 s Quellenalter bei Bewertung und 55 Sitzungen exakt am
+Quellenereignis. Gleichzeitig sind 37 zusätzliche Reviews und neun neue
+Datenlückenepisoden belegt. Acht weitere Episoden nach der separat
+betrachteten Nacht-/Morgenphase verhindern die Abnahme regelmäßiger
+Versorgung. Der Wiederanlauferfolg bleibt geschlossen. Zwei konkret
+reproduzierte Fehlerpfadgrenzen sind nach eigener grüner PR-/Main-CI über
+#383 integriert und als v1.5.58 veröffentlicht; die
 [PC-Installation](#p01-pc-installation-20261130) ist bestätigt.
-**Genau nächste Ausführung:** einmaliger enger P01-Betriebsread am
-03.12. gegen 12 Uhr MEZ nach mehreren Stunden regulärem Betrieb seit
-spätestens 9 Uhr, mit Betriebsstatus und Startbindung. Die bereits
-abgeschlossene Wiederanlauf-/Preiserholungsabnahme wird nicht wiederholt;
-zu prüfen bleibt das längere Beobachtungsfenster.
+**Genau nächste Ausführung:** ein gebündelter passiver P01-Ursachenread für
+die jüngste Lücke **03.12., 20:40:31–20:55:31 Uhr MEZ**, über bestehende
+Positionsbindung, Produktquotehistory und lokal gefilterten Runtimezustand.
+Die konkrete Tageslücke ist ein neuer Diagnoseanlass. Ein weiterer
+unveränderter Warte-GET oder ein pauschaler Gesamtexport ist nicht erforderlich.
 
 **Abgeschlossener Fortschritt:** P01/P03/P04 sind am 24.11. gelesen und
 zugeordnet. Damals fehlende Routen und Auswahlkandidaten sind belegt;
@@ -4345,15 +4483,30 @@ B04/B57/B58, Produktfristen und B06 bleiben getrennte Anforderungen.
    [Erfolgsread](#p01-wiederanlauf-erfolg-20261202) sind ausgeführt. Letzterer
    bestätigt neue gespeicherte Preiserholung nach demselben Start mit allen
    hierfür erforderlichen Preis-/Quellen-/Sitzungsbelegen.
-   **Genau nächste Ausführung:** einmaliger Mehrstundenread am 03.12. gegen
-   12 Uhr MEZ nach regulärem Betrieb seit spätestens 9 Uhr mit Betriebsstatus
-   und Startbindung; Nacht-/Anlaufepisoden zeitlich getrennt auswerten.
-   Die Korrektur typisiert ungültige DEFLATE-Blöcke für den bestehenden Backoff
-   und verhindert Erfolgscache für leere HTTP-200-Antworten. Sie erlaubt keine
-   falschen Preise oder Verbraucherquotes außerhalb der Frischegrenze.
-   Im regulären Betrieb den frischen Verbraucher und seine Erholung beobachten;
-   kein wiederholter
-   historischer Owner-/Quotehistory-/Gesamtexport.
+   Der [Mehrstundenread vom 03.12.](#p01-mehrstunden-20261203) ist ebenfalls
+   ausgewertet: neue auswertbare Speicherung, aber konkrete wiederholte
+   Tageslücken; Nacht-/Morgenphase und 09–12-Uhr-Fenster sind getrennt.
+   **Genau nächste Ausführung:** gebündelter passiver P01-Ursachenread für
+   **03.12., 20:40:31–20:55:31 Uhr MEZ**. Bestehende Positionsbindung und
+   verwendetes Listing prüfen; die vorhandene Produktquotehistory
+   `quote-history?days=1` auf `GETTEX_DELAYED` und den exakten privaten
+   `identity_key` begrenzen, den vorhandenen Runtimezustand lokal auf P01
+   filtern. Quellen-, Empfangs- und Capturezeiten sowie vorhandene
+   Fehler-/Cacheinformationen gegenüberstellen. Die Quotehistory liefert
+   höchstens 50 produktweite Samples im rollierenden 24-Stunden-Fenster
+   und nur den ersten Capture je Route und 5-Minuten-Bucket in UTC;
+   Quellenfilterung erweitert diese Abdeckung nicht. Keine vollständigen
+   GAP-/Abrufjournalzeilen oder sämtliche gesperrten Bewertungsinputs sind
+   dadurch garantiert. Runtime ist prozesslokal; dessen 3.600-s-Qualität
+   ist keine V2-Qualifikation mit 1.800 s. Die tatsächlich erreichte
+   Fensterabdeckung berichten; fehlen frühere Gründe oder Samples, bleibt
+   genau diese Ursache unbelegt. Der Read garantiert keine vollständige
+   Kausalklärung. Die Korrektur typisiert ungültige DEFLATE-Blöcke für den
+   bestehenden Backoff und verhindert Erfolgscache für leere HTTP-200-Antworten.
+   Sie erlaubt keine falschen Preise oder Verbraucherquotes außerhalb der
+   Frischegrenze. Frühere Ask-/Gzip-Befunde werden den neuen Lücken nicht
+   zugeschrieben. Kein neuer Warte-GET, Gesamtexport, Refresh, Neustart,
+   Codefix, Release oder CI-Lauf ohne neuen konkreten Befund.
 
 **Benötigter Zugang / konkrete Entscheidung:** Der P01-KID-Lesezugang ist
 freigegeben und genutzt. Der erfolgreiche
@@ -4369,12 +4522,17 @@ V2-GET als auch den engen gespeicherten Erfolgs-/Fehlerread am 30.11. tatsächli
 ausgeführt. Diese historischen Nachweise sind abgeschlossen. Vorhandene
 Freigabe: bei grüner Prüfung mergen und für den PC bereitstellen. Der jetzt veröffentlichte
 Versionsschnitt benötigt weder neue Quellenzustimmung noch kostenpflichtige Beschaffung.
-Die tatsächliche Installation ist durch den neuen Nutzerstatus bestätigt;
-die spätere frische Verbraucherwirkung nach dem neuen Backendstart ist
-inzwischen durch den 22:04-Read vom 02.12. bestätigt. Der verbleibende
-Mehrstundenread muss weiterhin vom identifizierten PC kommen.
-Alte Archive und Regel-PDFs sind für
-diesen Softwarefix nicht erneut erforderlich.
+Die tatsächliche Installation ist durch den datierten Nutzerstatus bestätigt;
+die frische Verbraucherwirkung nach Backendstart ist durch den 22:04-Read
+vom 02.12. bestätigt. Der Mehrstundenread vom 03.12. liegt vor und ist
+ausgewertet. Der jetzt konkret erforderliche passive P01-Ursachenread
+muss weiterhin vom identifizierten PC kommen; ein enger lokaler GET-Helfer
+wird außerhalb des öffentlichen Repositorys bereitgestellt. Er bündelt nur
+bestehende lesende Pfade und behält die privaten Bindungen lokal. Der
+Nutzerstatus vor/nach identifiziert Image, Start und Health, beweist aber
+keine ununterbrochene Hostaktivität im historischen Fenster. Neue
+Providerfreigabe, historische Archive oder Regel-PDFs sind für diese
+Ursachenlese nicht erforderlich.
 Der [vorhandene Ablauf](../reviews/GETTEX_LISTING_UNIT_ORIGINALS_2026-11-25.md#5-vorbereitete-p01-import--und-mappingvorschau)
 verwendet die bestehenden Owner und Commands. Listinganlage, beide konkreten
 Vorschauen und die ursprünglich autorisierte Product-/Mappinganwendung samt
@@ -4437,19 +4595,25 @@ Observed — frühere positive Tagesquote mit fehlerfreiem nativen Parser,
 aber für die späteren PC-/Verbraucherzeitpunkte außerhalb der Frischegrenze.
 Observed — drei gespeicherte P01-V2-BELOW_ENTRY-Bewertungen am 30.11. mit
 vollständigen verwendeten Revisions-, Quellen- und Sitzungsbelegen direkt
-bestätigt. Der anschließende aktuelle Zustand bleibt UNAVAILABLE durch zu
-alte Quote und Refreshfehler. Technischer Wiederanlauf auf v1.5.57 ist belegt,
-erfolgreiche frische Versorgung danach noch nicht. Released — zwei eng
+bestätigt. Im damaligen anschließenden Read vom 30.11. bleibt der Zustand
+UNAVAILABLE durch zu alte Quote und Refreshfehler. Technischer Wiederanlauf
+auf v1.5.57 ist damals belegt, erfolgreiche frische Versorgung danach noch
+nicht. Released — zwei eng
 reproduzierte Fehlerpfadkorrekturen mit eigener grüner PR-/Main-CI über #383
 integriert und als v1.5.58 veröffentlicht; Tag direkt zurückgelesen.
 Observed — anschließende PC-Installation mit passendem Commit, vier gesunden
 Diensten und ready im Nutzerstatus bestätigt. Observed — früher GET vom
 02.12. in der Anlaufphase, danach im 22:04-Read Backend healthy und neuer
 vollständig geprüfter gespeicherter P01-V2-Erfolgsverbraucher nach Start.
-Wiederanlauf und Preiserholung sind geschlossen. Vier zusätzliche
-Speicherungen und keine neue persistierte Datenlücke im rund einstündigen
-Fenster sind belegt; Mehrstundenversorgung bleibt gesondert offen. Der vorhandene
-Product-/Mapping-/Einzelbewertungsauftrag wird nicht erneut ausgeführt.
+Wiederanlauf und Preiserholung sind geschlossen. Observed — der
+Mehrstundenread vom 03.12. enthält eine neue auswertbare Speicherung mit
+frischem positivem EUR-Bid und 55 Sitzungen, 37 zusätzliche Reviews und
+neun neue, inzwischen geschlossene Datenlückenepisoden. Die Episodenliste
+ist vollständig; die acht weiteren Episoden nach der Nacht-/Morgenphase
+verhindern die Abnahme regelmäßiger Versorgung. Analysis — konkreter
+passiver P01-Ursachenread für die jüngste Tageslücke erforderlich, mit
+belegter Quellen-/Listingbindung und ausgewiesener Fensterabdeckung.
+Der vorhandene Product-/Mapping-/Einzelbewertungsauftrag wird nicht erneut ausgeführt.
 Die reine Collectorfertigstellung ist abgeschlossen. Zuständige Owner bleiben
 Product, Market Data und Position Monitoring; kein neuer Regelumfang wird freigegeben.
 
