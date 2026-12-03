@@ -98,7 +98,8 @@ def test_date_only_possible_day_is_preserved(day: str, zone: str, expected: str)
         (date(9999, 12, 31), date(9999, 12, 31), "UTC"),
         (date(2026, 9, 1), date(2026, 9, 30), "Imaginary/Zone"),
         (date(2011, 12, 30), date(2011, 12, 30), "Pacific/Apia"),
-        (date(2026, 11, 1), date(2026, 11, 1), "America/Havana"),
+        # Historical midnight rollback; the 2026 rollback was cancelled (IANA 2026f).
+        (date(2020, 11, 1), date(2020, 11, 1), "America/Havana"),
     ],
 )
 def test_invalid_or_unsupported_report_boundaries_are_input_errors(
@@ -128,7 +129,7 @@ def test_invalid_source_dates_are_unknown_without_invented_anchor_time(kind: str
     elif kind == "skipped":
         fact = execution(1, "SELL", 1, "2", "2011-12-30", zone="Pacific/Apia")
     else:
-        fact = execution(1, "SELL", 1, "2", "2026-11-01", zone="America/Havana")
+        fact = execution(1, "SELL", 1, "2", "2020-11-01", zone="America/Havana")
     view = execution_time(fact)
     assert view.executed_at is None
     assert classify_period(view, *report_interval(SEPTEMBER)) == "PERIOD_UNKNOWN"
