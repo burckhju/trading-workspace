@@ -6,10 +6,12 @@ import csv
 import gzip
 import re
 import zlib
+from collections.abc import Mapping
 from dataclasses import dataclass
 from datetime import UTC, datetime, timedelta
 from decimal import Decimal, InvalidOperation
 from io import TextIOWrapper
+from types import MappingProxyType
 from typing import BinaryIO
 
 _FILE_NAME = re.compile(
@@ -50,10 +52,15 @@ class GettexQuoteRow:
 
 @dataclass(frozen=True, slots=True)
 class GettexQuoteBatch:
-    """Valid products and per-ISIN failures from one fully verified gzip stream."""
+    """Valid products and per-ISIN failures from one fully verified gzip stream.
+
+    Count keys preserve the actual normalized scan scope, including zero matches;
+    the read-only mapping is produced only after the stream scan completes.
+    """
 
     quotes: dict[str, GettexQuoteRow]
     errors: dict[str, str]
+    matching_candidate_rows: Mapping[str, int]
 
 
 def parse_file_window(file_name: str) -> GettexFileWindow:
@@ -150,16 +157,22 @@ def scan_gzip_quote_batch(
     if any(_ISIN.fullmatch(value) is None for value in tracked):
         raise GettexPayloadError("GETTEX_TRACKED_ISIN_INVALID")
     if not tracked:
-        return GettexQuoteBatch({}, {})
+        return GettexQuoteBatch({}, {}, MappingProxyType({}))
 
     latest: dict[str, GettexQuoteRow] = {}
     errors: dict[str, str] = {}
+    candidate_rows = dict.fromkeys(tracked, 0)
     try:
         with gzip.GzipFile(fileobj=source, mode="rb") as compressed:
             text = TextIOWrapper(compressed, encoding="utf-8", newline="")
             for raw_line in text:
                 candidate = raw_line.partition(",")[0].strip().upper()
-                if candidate not in tracked or candidate in errors:
+                if candidate not in tracked:
+                    continue
+                # Count the existing text-prefix recognition, even after this
+                # instrument was rejected. Do not expand row acceptance.
+                candidate_rows[candidate] += 1
+                if candidate in errors:
                     continue
                 try:
                     row = parse_quote_row(raw_line.rstrip("\r\n"), window=window)
@@ -173,7 +186,7 @@ def scan_gzip_quote_batch(
                     latest.pop(candidate, None)
     except (EOFError, OSError, UnicodeDecodeError, zlib.error) as exc:
         raise GettexPayloadError("GETTEX_GZIP_INVALID") from exc
-    return GettexQuoteBatch(latest, errors)
+    return GettexQuoteBatch(latest, errors, MappingProxyType(candidate_rows))
 
 
 def _observed_at(clock: str, window: GettexFileWindow) -> datetime:

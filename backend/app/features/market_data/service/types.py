@@ -14,6 +14,7 @@ from app.features.market_data.domain.enums import (
     QualityStatus,
 )
 from app.features.market_data.domain.errors import InvalidMarketDataValue
+from app.features.market_data.domain.source_file_evidence import SourceFileEvidence
 
 
 def _require_utc(value: datetime, *, field: str) -> None:
@@ -107,6 +108,7 @@ class MarketDataResult[T]:
     retry_count: int
     provider_call_cost: int | None
     reason_code: str | None = None
+    source_file_evidence: SourceFileEvidence | None = None
 
     def __post_init__(self) -> None:
         _require_utc(self.retrieved_at, field="retrieved_at")

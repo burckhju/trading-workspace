@@ -196,6 +196,8 @@ def test_batch_isolates_invalid_product_without_promoting_its_other_rows(
     assert batch.quotes["IE000HFBJ0U0"].observed_at == datetime(
         2026, 9, 16, 20, 55, 0, 1, tzinfo=UTC
     )
+    # Count the third prefix match even though this instrument was already rejected.
+    assert batch.matching_candidate_rows == {"DE000UN37224": 3, "IE000HFBJ0U0": 1}
 
 
 def test_batch_conflicting_timestamp_excludes_only_affected_isin() -> None:
@@ -241,3 +243,23 @@ def test_batch_ignores_untracked_invalid_quotes() -> None:
     )
     assert not batch.errors
     assert set(batch.quotes) == {"IE000HFBJ0U0"}
+
+
+def test_candidate_counts_preserve_existing_prefix_recognition_and_scan_scope() -> None:
+    content = (
+        b"DE000UN37224,20:50:00.000001,EUR,1.23,100,1.24,100\n"
+        b"  de000un37224,20:55:00.000001,EUR,1.24,100,1.25,100\n"
+        b'"DE000AB00001",20:55:00.000001,EUR,2.34,100,2.35,100\n'
+        b"IE000HFBJ0U0,20:55:00.000001,EUR,3.34,100,3.35,100\n"
+    )
+    batch = scan_gzip_quote_batch(
+        BytesIO(gzip.compress(content)),
+        file_name="pretrade.20260916.21.00.mund.csv.gz",
+        tracked_isins={"DE000UN37224", "DE000AB00001"},
+    )
+    assert batch.matching_candidate_rows == {"DE000UN37224": 2, "DE000AB00001": 0}
+    assert set(batch.quotes) == {"DE000UN37224"}
+    assert not batch.errors
+    # Zero is deliberately only no matching prefix, not universal ISIN absence.
+    with pytest.raises(TypeError):
+        batch.matching_candidate_rows["DE000AB00001"] = 1  # type: ignore[index]
