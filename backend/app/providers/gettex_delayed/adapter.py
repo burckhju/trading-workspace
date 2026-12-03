@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import asyncio
+import hashlib
 from dataclasses import dataclass
 from datetime import UTC, datetime, timedelta
 from email.utils import parsedate_to_datetime
@@ -24,6 +25,7 @@ from app.features.market_data.domain.enums import (
     QualityStatus,
 )
 from app.features.market_data.domain.models import WarrantQuoteSnapshot
+from app.features.market_data.domain.source_file_evidence import SourceFileEvidence
 from app.features.market_data.persistence.models import WarrantProviderMappingModel
 from app.features.market_data.persistence.quote_identity import QuoteIdentity, read_quote_identity
 from app.features.market_data.service.errors import (
@@ -37,8 +39,10 @@ from app.features.market_data.service.errors import (
 )
 from app.features.market_data.service.types import MarketDataResult, WarrantQuoteRequest
 from app.providers.gettex_delayed.parser import (
+    GettexFileWindow,
     GettexPayloadError,
     GettexQuoteBatch,
+    parse_file_window,
     scan_gzip_quote_batch,
 )
 
@@ -49,6 +53,9 @@ class _CacheEntry:
     tracked_isins: frozenset[str]
     batch: GettexQuoteBatch
     retrieved_at: datetime
+    window: GettexFileWindow
+    sha256: str
+    byte_count: int
 
 
 class GettexDelayedWarrantQuoteAdapter:
@@ -92,11 +99,12 @@ class GettexDelayedWarrantQuoteAdapter:
                 provider=MarketDataProvider.GETTEX_DELAYED,
                 capability=MarketDataCapability.WARRANT_LISTING_QUOTE,
             )
-        batch, retrieved_at, cache_hit = await self._quotes_for(
+        cached, cache_hit = await self._quotes_for(
             request.workspace_id,
             identity.exchange,
             request.as_of,
         )
+        batch = cached.batch
         if error := batch.errors.get(identity.isin):
             raise MarketDataInvalidResponseError(
                 error,
@@ -135,7 +143,7 @@ class GettexDelayedWarrantQuoteAdapter:
             provider=MarketDataProvider.GETTEX_DELAYED,
             capability=MarketDataCapability.WARRANT_LISTING_QUOTE,
             correlation_id=request.correlation_id,
-            retrieved_at=retrieved_at,
+            retrieved_at=cached.retrieved_at,
             cache_status=CacheStatus.HIT if cache_hit else CacheStatus.BYPASS,
             quality_status=QualityStatus.VALID,
             warnings=(
@@ -144,6 +152,22 @@ class GettexDelayedWarrantQuoteAdapter:
             ),
             retry_count=0,
             provider_call_cost=0,
+            source_file_evidence=(
+                SourceFileEvidence(
+                    file_name=cached.file_name,
+                    window_start=cached.window.starts_at,
+                    window_end=cached.window.ends_at,
+                    sha256=cached.sha256,
+                    byte_count=cached.byte_count,
+                    gzip_integrity_verified=True,
+                    scan_completed_at=cached.retrieved_at,
+                    requested_instrument_in_scan=True,
+                    matching_candidate_rows=batch.matching_candidate_rows[identity.isin],
+                    instrument_result="QUOTE_FOUND" if row is not None else "NO_MATCHING_CANDIDATE",
+                )
+                if identity.isin in batch.matching_candidate_rows
+                else None
+            ),
         )
 
     async def _resolve_identity(self, request: WarrantQuoteRequest) -> QuoteIdentity:
@@ -181,7 +205,7 @@ class GettexDelayedWarrantQuoteAdapter:
         workspace_id: UUID,
         mic: str,
         as_of: datetime,
-    ) -> tuple[GettexQuoteBatch, datetime, bool]:
+    ) -> tuple[_CacheEntry, bool]:
         async with self._lock:
             tracked_isins = await self._tracked_isins(workspace_id, mic)
             if not tracked_isins:
@@ -202,7 +226,7 @@ class GettexDelayedWarrantQuoteAdapter:
                     and cached.file_name == file_name
                     and tracked_isins <= cached.tracked_isins
                 ):
-                    return cached.batch, cached.retrieved_at, True
+                    return cached, True
 
                 missing_key = (mic, file_name)
                 if monotonic() < self._missing_until.get(missing_key, 0):
@@ -232,14 +256,8 @@ class GettexDelayedWarrantQuoteAdapter:
                         monotonic() + self._settings.unavailable_retry_seconds
                     )
                     continue
-                batch, retrieved_at = loaded
-                self._cache[cache_key] = _CacheEntry(
-                    file_name=file_name,
-                    tracked_isins=scanned_isins,
-                    batch=batch,
-                    retrieved_at=retrieved_at,
-                )
-                return batch, retrieved_at, False
+                self._cache[cache_key] = loaded
+                return loaded, False
 
         # A missing publication window does not invalidate a verified product route.
         # Let the retention boundary disclose the last successful observation.
@@ -294,7 +312,7 @@ class GettexDelayedWarrantQuoteAdapter:
         self,
         file_name: str,
         tracked_isins: set[str],
-    ) -> tuple[GettexQuoteBatch, datetime] | None:
+    ) -> _CacheEntry | None:
         # The retained-quote boundary may consume the typed exception. Enforce the
         # upstream pause here across all listings/MICs, without sleeping or retrying.
         if monotonic() < self._rate_limited_until:
@@ -372,6 +390,8 @@ class GettexDelayedWarrantQuoteAdapter:
 
                 with SpooledTemporaryFile(max_size=8 * 1024 * 1024, mode="w+b") as temporary:
                     total = 0
+                    digest = hashlib.sha256()
+                    scanned_isins = frozenset(tracked_isins)
                     async for chunk in response.aiter_bytes():
                         total += len(chunk)
                         if total > self._settings.max_download_bytes:
@@ -381,6 +401,7 @@ class GettexDelayedWarrantQuoteAdapter:
                                 capability=MarketDataCapability.WARRANT_LISTING_QUOTE,
                             )
                         temporary.write(chunk)
+                        digest.update(chunk)
                     # Content-Length counts the HTTP representation, whereas
                     # aiter_bytes decodes any outer HTTP Content-Encoding.
                     if (
@@ -404,7 +425,7 @@ class GettexDelayedWarrantQuoteAdapter:
                             scan_gzip_quote_batch,
                             cast(BinaryIO, temporary),
                             file_name=file_name,
-                            tracked_isins=tracked_isins,
+                            tracked_isins=set(scanned_isins),
                         )
                     except GettexPayloadError as exc:
                         raise MarketDataInvalidResponseError(
@@ -426,4 +447,12 @@ class GettexDelayedWarrantQuoteAdapter:
                 capability=MarketDataCapability.WARRANT_LISTING_QUOTE,
                 retryable=True,
             ) from exc
-        return batch, datetime.now(UTC)
+        return _CacheEntry(
+            file_name=file_name,
+            tracked_isins=scanned_isins,
+            batch=batch,
+            retrieved_at=datetime.now(UTC),
+            window=parse_file_window(file_name),
+            sha256=digest.hexdigest(),
+            byte_count=total,
+        )

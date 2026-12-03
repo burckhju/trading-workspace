@@ -29,6 +29,48 @@ software and healthy services, not a new source qualification, historical
 coverage, successful P01 mapping or B58 eligibility. The dated findings above
 retain their original evidence scope; no new provider probe was performed here.
 
+<a id="gettex-source-file-evidence"></a>
+## Optional source-file evidence contract — prepared for v1.5.59
+
+The existing parser/adapter and quote-history path carry optional
+`source_file_evidence` from the same shared scan. This is diagnostic evidence;
+it does not enable a provider, relax a price check or establish repaired supply.
+The current work status and PC evidence remain solely in the
+[Product Backlog](planning/PRODUCT_BACKLOG.md#naechster-schnitt).
+
+| Field | Exact scope |
+|---|---|
+| `file_name`, `window_start`, `window_end` | The selected archive and its UTC filename window, not a quote timestamp |
+| `sha256`, `byte_count` | The Gzip file bytes delivered by the existing client's `aiter_bytes()` after HTTP Content-Decoding; not decompressed CSV or raw HTTP wire bytes |
+| `gzip_integrity_verified` | True only after the complete successful scan |
+| `scan_completed_at` | The original scan completion instant, retained across cache hits |
+| `requested_instrument_in_scan` | Whether the target was actually included in that scan request |
+| `matching_candidate_rows` | The existing text-prefix-before-comma candidate rule, including later prefix matches after a per-instrument row error; not a new identity parser |
+| `instrument_result` | `QUOTE_FOUND` or `NO_MATCHING_CANDIDATE` under that parser and target scope |
+
+A zero candidate count is a bounded parser observation; it is not proof of
+universal ISIN absence in arbitrary archive syntax. `QUOTE_FOUND` is not an
+additional positive-Bid, V2, market-OPEN or strict B58 qualification. A complete
+archive scan does not establish historical listing membership or current
+tradability. Only the target's evidence is exposed, not other scan targets.
+
+Legacy samples and errors without a completed successful scan have no source
+file evidence. No historical file or hash is inferred. Cache hits preserve the
+original archive facts and completion time, separately from sample capture and
+quote receipt. The optional metadata passes through existing payload storage;
+no schema migration, second scan or extra HTTP request is required. Existing
+quote/cache/backoff/scheduler decisions, price and sample fingerprints and
+consumer evaluation identity remain unchanged. The raw payload fingerprint may
+change when its diagnostic payload changes; it is not a price fingerprint.
+
+The existing history endpoint returns at most 50 product-wide individual samples,
+with the first capture per route and five-minute UTC slot. Its `days` parameter
+accepts 1 through 31 and defaults to 7. The specific cause read used `days=1`,
+so its rolling 24-hour window is not a fixed endpoint limit. A passive read never
+fetches a source file. Missing metadata stays unknown. The
+[release preparation](releases/V1.5.59-GETTEX-FILE-PROVENANCE.md) separates
+implementation qualification, publication and later PC application.
+
 ## Historical discovery checklist
 
 The official gettex delayed pre-trade service publishes gzip-compressed CSV files for MUND and MUNC. Runtime integration must remain fail-closed until the deployment host has verified a real file header and exact instrument-identity fields.

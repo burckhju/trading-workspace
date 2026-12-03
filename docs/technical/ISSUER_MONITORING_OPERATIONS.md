@@ -5,6 +5,56 @@ Ein GitHub-Merge aktualisiert den laufenden Server nicht automatisch. Ein bereit
 laufender JMBbot bleibt bis zu einem gesonderten Deployment auf seinem installierten
 Stand. Bestehende Konfiguration, Datenbank und Zustimmungsspeicher erhalten.
 
+<a id="gettex-dateievidenz"></a>
+## Optionale gettex-Dateievidenz im bestehenden History-Read
+
+Der für v1.5.59 vorbereitete Anschluss erhält `source_file_evidence` aus dem
+regulären gemeinsamen gettex-Scan bis zur vorhandenen produktbezogenen
+`quote-history`-API. Der Aufgabenstatus steht ausschließlich im
+[Product Backlog](../planning/PRODUCT_BACKLOG.md#naechster-schnitt); die
+[Release-Notiz](../releases/V1.5.59-GETTEX-FILE-PROVENANCE.md) trennt
+Qualifikation, tatsächliche Veröffentlichung und spätere PC-Anwendung.
+Ein bisheriger PC-Stand besitzt die neue Evidenz nicht allein durch einen
+Dokumentations- oder Versionshinweis.
+
+Die optionale Dateievidenz nennt die verwendete Datei und ihr UTC-Fenster,
+Hash und Byteumfang der nach HTTP-Content-Decoding empfangenen Gzip-Datei,
+vollständige Scanintegrität, ursprünglichen Scanabschluss und den tatsächlich
+angefragten Zielbereich. `matching_candidate_rows` zählt die nach der bereits
+vorhandenen Textpräfix-vor-Komma-Regel erkannten ISIN-Kandidatenzeilen.
+`instrument_result=NO_MATCHING_CANDIDATE` bedeutet keinen passenden Kandidaten
+innerhalb dieser Regel, keine allgemeine Produktabwesenheit in beliebigen
+Dateiformaten. `QUOTE_FOUND` ist der Parserbefund, keine zusätzliche
+Verbraucher-/OPEN-/B58-Qualifikation. Der
+[genaue Feldvertrag](../GETTEX_SCHEMA_PROBE.md#gettex-source-file-evidence)
+erhält diese Grenzen.
+
+Bei einem Cache-Hit bleiben ursprüngliche Datei, Bytes, Hash, Zielbereich und
+Scanabschluss erhalten. Capture-, Empfangs- und Quellenzeit bleiben getrennt.
+Ohne abgeschlossenen Scan oder belegte Zielmitgliedschaft wird keine
+vollständige Dateievidenz behauptet; alte Samples behalten fehlende Evidenz.
+Es gibt keinen rückwirkenden Backfill und keinen automatisch nachgeholten
+Download. Der Zusatz verwendet bestehende Payloadspeicherung ohne Migration.
+Der Rohpayload-Fingerprint kann sich mit den Diagnosefeldern ändern; Preis-/
+Samplefingerprints und die fachliche Bewertungsidentität werden davon getrennt.
+
+Für einen gezielt erforderlichen Ursachenread weiterhin Produkt, Listing,
+Provider und exakten privaten Identity-Key binden. Die History liefert maximal
+50 produktweite Einzelsamples und den ersten Capture je Route und fünfminütigem
+UTC-Slot. Der Parameter `days` erlaubt 1 bis 31 Tage, Standard sind 7 Tage.
+Der konkrete Ursachenread verwendete `days=1`, also ein rollierendes
+24-Stunden-Fenster; das ist keine feste Grenze des Endpunkts. Nachträgliche Quellenfilterung
+erweitert dieses Fenster nicht. Fehlende Samples, Dateibelege oder Gap-Inputs
+bleiben ausdrücklich unbekannt; der Reader ist kein vollständiges Abrufjournal.
+Runtime ist prozesslokal, und dessen 3.600-s-Frische ersetzt die V2-Grenze von
+1.800 Sekunden nicht. Ein gelesener Dateibeleg allein belegt keine regelmäßige
+frische Versorgung.
+
+Die Erweiterung erzeugt keine zusätzliche Beschaffung und ändert weder
+Quoteauswahl, Bid-/Askvalidierung, Cache-/Throttlefristen noch Scheduler oder
+V2-Frische. Kein täglicher manueller Dateidownload, kein Cache-Reset und kein
+wiederholter Originalimport gehören zum Betrieb dieses Diagnoseanschlusses.
+
 ## Quellenwahl bei neuen Optionsscheinen
 
 1. Kanonische ISIN, Emittent und eine eindeutige aktive EUR-Notierung müssen in

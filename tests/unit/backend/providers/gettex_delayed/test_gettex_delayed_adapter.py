@@ -1,5 +1,7 @@
+import asyncio
 import gzip
-from dataclasses import replace
+import hashlib
+from dataclasses import asdict, replace
 from datetime import UTC, datetime, timedelta
 from decimal import Decimal
 from unittest.mock import AsyncMock
@@ -109,7 +111,7 @@ async def test_download_streams_and_filters_verified_gzip_rows() -> None:
         )
 
     assert loaded is not None
-    batch, retrieved_at = loaded
+    batch, retrieved_at = loaded.batch, loaded.retrieved_at
     quotes = batch.quotes
     assert not batch.errors
     assert retrieved_at.tzinfo is UTC
@@ -255,6 +257,89 @@ def _requests_and_identities(monkeypatch, adapter):
         AsyncMock(side_effect=lambda request: identities[request.warrant_listing_id]),
     )
     return first, added
+
+
+@pytest.mark.asyncio
+async def test_source_file_evidence_is_target_only_and_survives_cache_hits(monkeypatch):
+    clock = [datetime(2026, 9, 16, 21, 6, tzinfo=UTC)]
+
+    class Clock(datetime):
+        @classmethod
+        def now(cls, tz=None):
+            return clock[0]
+
+    monkeypatch.setattr(gettex_module, "datetime", Clock)
+    payload = gzip.compress(
+        b"DE000UN37224,20:50:00.000001,EUR,1.20,100,1.21,100\n"
+        b"DE000UN37224,20:55:00.000001,EUR,1.23,100,1.24,100\n"
+        b"IE000HFBJ0U0,20:55:00.000001,EUR,3.34,100,3.35,100\n"
+    )
+    calls = []
+
+    def handler(request):
+        calls.append(request)
+        return httpx.Response(200, content=payload)
+
+    async with httpx.AsyncClient(transport=httpx.MockTransport(handler)) as client:
+        adapter = _adapter(client=client)
+        found, absent = _requests_and_identities(monkeypatch, adapter)
+        monkeypatch.setattr(adapter, "_tracked_isins", AsyncMock(return_value={_ISIN, _ADDED_ISIN}))
+        original, missing = await asyncio.gather(
+            adapter.get_warrant_listing_quote(found), adapter.get_warrant_listing_quote(absent)
+        )
+        clock[0] += timedelta(minutes=5)
+        cached = await adapter.get_warrant_listing_quote(found)
+
+    assert len(calls) == 1
+    assert original.cache_status is CacheStatus.BYPASS
+    assert missing.cache_status is cached.cache_status is CacheStatus.HIT
+    assert missing.data is None
+    evidence = original.source_file_evidence
+    assert evidence is not None
+    assert evidence.file_name == _FILE
+    assert evidence.window_start == datetime(2026, 9, 16, 20, 45, tzinfo=UTC)
+    assert evidence.window_end == datetime(2026, 9, 16, 21, tzinfo=UTC)
+    assert evidence.sha256 == hashlib.sha256(payload).hexdigest()
+    assert evidence.byte_count == len(payload)
+    assert evidence.scan_completed_at == datetime(2026, 9, 16, 21, 6, tzinfo=UTC)
+    assert evidence.gzip_integrity_verified is evidence.requested_instrument_in_scan is True
+    assert evidence.matching_candidate_rows == 2
+    assert evidence.instrument_result == "QUOTE_FOUND"
+    assert cached.source_file_evidence == evidence
+    assert missing.source_file_evidence == replace(
+        evidence, matching_candidate_rows=0, instrument_result="NO_MATCHING_CANDIDATE"
+    )
+    assert not any(isin in str(asdict(evidence)) for isin in (_ISIN, _ADDED_ISIN, "IE000HFBJ0U0"))
+
+
+@pytest.mark.asyncio
+async def test_unscanned_requested_instrument_has_no_invented_file_evidence(monkeypatch):
+    async with httpx.AsyncClient(
+        transport=httpx.MockTransport(lambda request: httpx.Response(200, content=_PAYLOAD))
+    ) as client:
+        adapter = _adapter(client=client)
+        _, outside_scope = _requests_and_identities(monkeypatch, adapter)
+        monkeypatch.setattr(adapter, "_tracked_isins", AsyncMock(return_value={_ISIN}))
+        result = await adapter.get_warrant_listing_quote(outside_scope)
+    assert result.data is None
+    assert result.source_file_evidence is None
+
+
+@pytest.mark.asyncio
+async def test_file_quote_found_does_not_promote_ask_only_to_a_bid(monkeypatch):
+    payload = gzip.compress(b"DE000UN37224,20:55:00.000001,EUR,,100,1.24,100\n")
+    async with httpx.AsyncClient(
+        transport=httpx.MockTransport(lambda request: httpx.Response(200, content=payload))
+    ) as client:
+        adapter = _adapter(client=client)
+        request, _ = _requests_and_identities(monkeypatch, adapter)
+        monkeypatch.setattr(adapter, "_tracked_isins", AsyncMock(return_value={_ISIN}))
+        result = await adapter.get_warrant_listing_quote(request)
+    assert result.data is not None and result.data.bid is None
+    assert result.data.trading_status == "UNKNOWN"
+    assert result.data.original_evidence is None
+    assert result.source_file_evidence is not None
+    assert result.source_file_evidence.instrument_result == "QUOTE_FOUND"
 
 
 @pytest.mark.asyncio
@@ -415,17 +500,17 @@ async def test_failed_file_backoff_does_not_block_another_mic_or_new_publication
         with pytest.raises(MarketDataInvalidResponseError, match="GETTEX_GZIP_INVALID"):
             await adapter._quotes_for(workspace, "MUND", _AS_OF)
 
-        other_mic, _, hit = await adapter._quotes_for(workspace, "MUNC", _AS_OF)
+        other_mic, hit = await adapter._quotes_for(workspace, "MUNC", _AS_OF)
         assert hit is False
-        assert other_mic.quotes[_ISIN].mic == "MUNC"
-        assert other_mic.quotes[_ISIN].bid == Decimal("1.23")
+        assert other_mic.batch.quotes[_ISIN].mic == "MUNC"
+        assert other_mic.batch.quotes[_ISIN].bid == Decimal("1.23")
 
-        new_file, _, hit = await adapter._quotes_for(
-            workspace, "MUND", _AS_OF + timedelta(minutes=15)
-        )
+        new_file, hit = await adapter._quotes_for(workspace, "MUND", _AS_OF + timedelta(minutes=15))
         assert hit is False
-        assert new_file.quotes[_ISIN].observed_at == datetime(2026, 9, 16, 21, 5, 0, 1, tzinfo=UTC)
-        assert new_file.quotes[_ISIN].bid == Decimal("1.25")
+        assert new_file.batch.quotes[_ISIN].observed_at == datetime(
+            2026, 9, 16, 21, 5, 0, 1, tzinfo=UTC
+        )
+        assert new_file.batch.quotes[_ISIN].bid == Decimal("1.25")
         assert len(calls) == 3
 
 
@@ -446,9 +531,9 @@ async def test_cache_is_isolated_by_workspace_and_mic(monkeypatch) -> None:
             (second_workspace, "MUND"),
             (first_workspace, "MUNC"),
         ):
-            _, _, hit = await adapter._quotes_for(workspace, mic, _AS_OF)
+            _, hit = await adapter._quotes_for(workspace, mic, _AS_OF)
             assert hit is False
-            _, _, hit = await adapter._quotes_for(workspace, mic, _AS_OF)
+            _, hit = await adapter._quotes_for(workspace, mic, _AS_OF)
             assert hit is True
     assert len(calls) == 3
 
@@ -529,7 +614,7 @@ async def test_rate_limit_blocks_new_scans_across_workspace_mic_and_recovers_at_
         tracked = {_ISIN}
         monkeypatch.setattr(adapter, "_tracked_isins", AsyncMock(return_value=tracked))
         workspace = uuid4()
-        batch, fetched_at, _ = await adapter._quotes_for(workspace, "MUND", _AS_OF)
+        original, _ = await adapter._quotes_for(workspace, "MUND", _AS_OF)
         tracked.add(_ADDED_ISIN)
         with pytest.raises(MarketDataRateLimitError, match="GETTEX_DELAYED_RATE_LIMITED"):
             await adapter._quotes_for(workspace, "MUND", _AS_OF)
@@ -544,12 +629,12 @@ async def test_rate_limit_blocks_new_scans_across_workspace_mic_and_recovers_at_
         assert not adapter._missing_until
 
         tracked.remove(_ADDED_ISIN)
-        cached_batch, cached_time, hit = await adapter._quotes_for(workspace, "MUND", _AS_OF)
-        assert hit is True and cached_batch == batch and cached_time == fetched_at
+        cached, hit = await adapter._quotes_for(workspace, "MUND", _AS_OF)
+        assert hit is True and cached == original
         tracked.add(_ADDED_ISIN)
         clock[0] += 90
-        recovered, _, hit = await adapter._quotes_for(workspace, "MUND", _AS_OF)
-        assert hit is False and set(recovered.quotes) == {_ISIN, _ADDED_ISIN}
+        recovered, hit = await adapter._quotes_for(workspace, "MUND", _AS_OF)
+        assert hit is False and set(recovered.batch.quotes) == {_ISIN, _ADDED_ISIN}
         assert len(calls) == 3
 
 
@@ -615,7 +700,7 @@ async def test_empty_http_body_is_distinct_from_a_valid_empty_gzip(
         if valid_empty_gzip:
             loaded = await adapter._download(_FILE, {_ISIN})
             assert loaded is not None
-            assert loaded[0].quotes == {} and loaded[0].errors == {}
+            assert loaded.batch.quotes == {} and loaded.batch.errors == {}
         else:
             with pytest.raises(MarketDataInvalidResponseError, match="GETTEX_GZIP_INVALID"):
                 await adapter._download(_FILE, {_ISIN})
@@ -635,7 +720,10 @@ async def test_outer_http_gzip_length_is_not_compared_with_decoded_file_length()
     ) as client:
         loaded = await _adapter(client=client)._download(_FILE, {_ISIN})
         assert loaded is not None
-        assert loaded[0].quotes[_ISIN].bid == Decimal("1.23")
+        assert loaded.batch.quotes[_ISIN].bid == Decimal("1.23")
+        assert loaded.sha256 == hashlib.sha256(_PAYLOAD).hexdigest()
+        assert loaded.byte_count == len(_PAYLOAD)
+        assert loaded.sha256 != hashlib.sha256(encoded_payload).hexdigest()
 
 
 @pytest.mark.asyncio
@@ -659,7 +747,7 @@ async def test_stream_without_content_length_still_requires_complete_bounded_gzi
                 await adapter._download(_FILE, {_ISIN})
         else:
             loaded = await adapter._download(_FILE, {_ISIN})
-            assert loaded is not None and loaded[0].quotes[_ISIN].ask == Decimal("1.24")
+            assert loaded is not None and loaded.batch.quotes[_ISIN].ask == Decimal("1.24")
 
 
 @pytest.mark.asyncio
@@ -755,6 +843,12 @@ async def test_only_missing_file_allows_previous_window_with_original_quote_time
         assert result.data.source_mode == "OFFICIAL_DELAYED_PRETRADE"
         assert result.data.feed_delay_seconds == 900 and result.data.trading_status == "UNKNOWN"
         assert cached.retrieved_at == result.retrieved_at and cached.cache_status is CacheStatus.HIT
+        evidence = result.source_file_evidence
+        assert evidence is not None
+        assert evidence.file_name == "pretrade.20260916.20.45.mund.csv.gz"
+        assert evidence.window_end == datetime(2026, 9, 16, 20, 45, tzinfo=UTC)
+        assert evidence.scan_completed_at == result.retrieved_at
+        assert cached.source_file_evidence == evidence
         assert len(calls) == 2
         assert str(calls[1].url).endswith("pretrade.20260916.20.45.mund.csv.gz")
 

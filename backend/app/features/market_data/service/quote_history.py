@@ -13,6 +13,7 @@ from sqlalchemy import case, distinct, func, select
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.features.market_data.domain.models import WarrantQuoteSnapshot
+from app.features.market_data.domain.source_file_evidence import SourceFileEvidence
 from app.features.market_data.persistence.models import WarrantQuoteSampleModel
 from app.features.market_data.persistence.quote_identity import QuoteIdentity
 from app.features.market_data.service.types import MarketDataResult, WarrantQuoteRequest
@@ -34,6 +35,7 @@ STATUSES = (
     "NO_QUOTE",
 )
 QUOTE = TypeAdapter(WarrantQuoteSnapshot)
+SOURCE_FILE = TypeAdapter(SourceFileEvidence)
 
 
 def utc(value: datetime) -> datetime:
@@ -140,6 +142,13 @@ async def capture_quote_sample(
                 "quality_status": result.quality_status.value if result else None,
                 "warnings": list(result.warnings) if result else [],
                 "reason_code": result.reason_code if result else None,
+                # This is the new raw attempt, before any last-success fallback.
+                # A missing quote can still have a completely scanned source file.
+                "source_file_evidence": (
+                    SOURCE_FILE.dump_python(result.source_file_evidence, mode="json")
+                    if result is not None and result.source_file_evidence is not None
+                    else None
+                ),
             },
         )
     )
@@ -159,6 +168,7 @@ class QuoteHistoryItem:
     quote: WarrantQuoteSnapshot | None
     retrieved_at: datetime | None
     cache_status: str | None
+    source_file_evidence: SourceFileEvidence | None = None
 
 
 @dataclass(frozen=True)
@@ -286,6 +296,11 @@ class QuoteHistoryReader:
                     else None
                 ),
                 r.payload["cache_status"],
+                (
+                    SOURCE_FILE.validate_python(r.payload["source_file_evidence"])
+                    if r.payload.get("source_file_evidence") is not None
+                    else None
+                ),
             )
             for r in rows
         )
