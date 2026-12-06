@@ -63,6 +63,7 @@ from app.features.product.persistence import (
 from app.features.product_selection.persistence import (
     models as product_selection_models,  # noqa: F401
 )
+from app.features.scanner import persistence as scanner_models  # noqa: F401
 from app.features.trade_plan.persistence import models as trade_plan_models  # noqa: F401
 from app.features.trade_position.persistence import (
     currency_evidence as currency_evidence_models,  # noqa: F401

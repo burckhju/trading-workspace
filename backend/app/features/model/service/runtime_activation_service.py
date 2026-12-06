@@ -41,9 +41,9 @@ class RuntimeActivationService:
         return await self._get_current_for_model(workspace_id=workspace_id, model=model)
 
     async def resolve_by_key(
-        self, *, workspace_id: UUID, model_key: str
+        self, *, workspace_id: UUID, model_key: str, as_of: datetime | None = None
     ) -> ResolvedRuntimeModel | None:
-        """Resolve the active APPROVED version for a stable workspace model key."""
+        """Resolve the approved activation at the requested cutoff, defaulting to current."""
 
         if not model_key.strip():
             raise ValueError("model_key is required")
@@ -56,7 +56,9 @@ class RuntimeActivationService:
         if model is None:
             raise ValueError("governed model not found")
 
-        current = await self._get_current_for_model(workspace_id=workspace_id, model=model)
+        current = await self._get_current_for_model(
+            workspace_id=workspace_id, model=model, as_of=as_of
+        )
         if current is None:
             return None
         activation, version = current
@@ -108,19 +110,21 @@ class RuntimeActivationService:
         return activation, version
 
     async def _get_current_for_model(
-        self, *, workspace_id: UUID, model: GovernedModelRecord
+        self, *, workspace_id: UUID, model: GovernedModelRecord, as_of: datetime | None = None
     ) -> tuple[ModelRuntimeActivationRecord, ModelVersionRecord] | None:
-        activation = await self._session.scalar(
-            select(ModelRuntimeActivationRecord)
-            .where(
-                ModelRuntimeActivationRecord.workspace_id == workspace_id,
-                ModelRuntimeActivationRecord.model_id == model.id,
+        activation_query = select(ModelRuntimeActivationRecord).where(
+            ModelRuntimeActivationRecord.workspace_id == workspace_id,
+            ModelRuntimeActivationRecord.model_id == model.id,
+        )
+        if as_of is not None:
+            activation_query = activation_query.where(
+                ModelRuntimeActivationRecord.activated_at <= as_of
             )
-            .order_by(
+        activation = await self._session.scalar(
+            activation_query.order_by(
                 ModelRuntimeActivationRecord.activated_at.desc(),
                 ModelRuntimeActivationRecord.id.desc(),
-            )
-            .limit(1)
+            ).limit(1)
         )
         if activation is None:
             return None

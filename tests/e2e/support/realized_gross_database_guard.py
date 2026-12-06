@@ -14,7 +14,7 @@ from sqlalchemy.engine import make_url
 from sqlalchemy.ext.asyncio import create_async_engine
 from sqlalchemy.pool import NullPool
 
-REVISION = "20261124_0061"
+REVISION = "20261206_0062"
 
 
 async def verify() -> dict[str, object]:

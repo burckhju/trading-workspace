@@ -15,6 +15,7 @@ describe('canonical task homes', () => {
     ['/performance/realized-gross', 'performance'],
     ['/performance/closed-trades', 'closed'],
     ['/market-charts?underlying=a', 'markets'],
+    ['/scanner?run=a', 'scanner'],
     ['/market-analyses', 'analyses'],
     ['/market-analyses/setup', 'analyses'],
     ['/market-analyses/123', 'analyses'],

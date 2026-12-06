@@ -25,10 +25,12 @@ class SqlAlchemyCandidateRepository:
 
     async def underlying_exists(self, workspace_id: UUID, underlying_id: UUID) -> bool:
         value = await self._session.scalar(
-            select(UnderlyingModel.id).where(
+            select(UnderlyingModel.id)
+            .where(
                 UnderlyingModel.id == underlying_id,
                 UnderlyingModel.workspace_id == workspace_id,
             )
+            .with_for_update()
         )
         return value is not None
 
