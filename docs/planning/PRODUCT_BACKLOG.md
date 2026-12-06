@@ -4,6 +4,7 @@
 
 | Feld | Wert |
 |---|---|
+| Scanner-Fortschreibung | 06.12.2026: Nutzer bestätigt Betrieb v1.5.60 und beauftragt den US-Scanner aus PB-012 einschließlich Prüfung und PC-Bereitstellung. [Scanner und Scanner-Modell](#pb-012-scanner). |
 | Revision | 03.12.2026: Main-Backend für den integrierten Dateievidenzschnitt v1.5.59 ist mit 6.636 bestandenen und zwei fehlgeschlagenen Tests abgeschlossen; 90,22 % Coverage, Testabschluss 23:36:09 Uhr MEZ. Ursache sind zwei bestehende Havana-Zeitzonenfixtures mit einer durch IANA 2026f überholten Annahme zum Herbstwechsel 2026. Neuer enger Folgeschnitt v1.5.60 ersetzt nur diese Datensätze durch den historisch belegten 01.11.2020 und synchronisiert die Versionen. Produktionslogik, gettex-Dateievidenz und Prüfanforderungen bleiben unverändert. Eigene neue Qualifikation und Veröffentlichung stehen aus; weder v1.5.59 noch v1.5.60 sind als Tag verfügbar. PC bleibt belegt auf v1.5.58; noch kein neuer PC-Updateauftrag. |
 | Erstprüfung | 19.11.2026, 19:31:38 Uhr MEZ (Europe/Berlin), auf `254f0bbd52ab42e0120d381e915dc96c1118796c` / `v1.5.51` |
 | Fortschreibung | 03.12.2026: tatsächlichen Main-CI-Fehlschlag, den Vergleich der unterschiedlichen Runner-/tzdata-Stände und den minimalen Fixture-Folgeschnitt dokumentiert. Vollständig grüne PR-385-Qualifikation und tatsächlicher Merge bleiben historisch gültig, ersetzen aber nicht das fehlgeschlagene Main-Gate. Die erfolgreiche Main-Frontend-/E2E-Qualifikation bleibt an b55579fb… gebunden. Aktuelle Docsfassung 481c89beb27f89d6c07db341866e674b6ae2b37e bytegenau als Ausgangspunkt übernommen; abgeschlossene PC-Reads und alle früheren Original-/Liefernachweise bleiben erhalten. Keine unveränderte CI-Wiederholung, kein veralteter tzdata-Pin, keine übernommene Abnahme für v1.5.60. |
@@ -2958,17 +2959,12 @@ eine PC-Installation oder fachliche Gesamtfreigabe wird damit nicht behauptet.
 | Nachweisfeld | Einordnung |
 |---|---|
 | Zuordnung | M2: Scanner; M9: Scanner. Bereich/Querschnitt: 3; Querschnitt: Modelle/Regelgovernance. Bestehender Bezug: FT-005 / FT-006; FT-013 für Governance. Lieferziel: A, D. |
-| Arbeitsstatus | Analysis (eigenständiger ursprünglicher Scannerumfang nicht umgesetzt/nicht definiert) |
-| Abgeschlossener Teilumfang | Einzelkandidatenqualifikation ist Vorleistung, nicht Scannerabschluss. |
-| Soll / Nicht-Soll | **Soll:** Der ursprüngliche Scanneranspruch bleibt als eigener Umfang mit explizitem Suchuniversum, Auslöser und Modellbezug sichtbar. **Nicht-Soll:** Einzelne Candidate-Evaluation oder eine Liste ist nicht automatisch ein vollständiger Scanner. |
-| Befundklasse / Lückenart | Eigenständige ursprüngliche Funktion im geprüften Pfad nachweislich fehlend; vorhandene Bausteine unten erhalten. **Art der Restarbeit:** Fehlende Funktion plus fachliche Entscheidung/Daten. |
-| Implementierung / Consumer | CandidateService bewertet explizit angelegte einzelne Kandidaten/Underlying über vorhandene Top-down-Orchestrierung; die Chartübersicht liest einen festen Katalog. In diesen tatsächlichen API-/UI-/Servicepfaden gibt es keinen universumsweiten Scannerauftrag mit definierter Population, Auslöser und reproduzierbarem Ergebnislauf. |
-| Test / Commit | Candidate-/Charttests belegen Nachbarfunktionen; kein eigenständiger Scannerlauf/-Consumer-Testnachweis. Wesentliche Assertion-/Guardpfade in der Erstprüfung gelesen; unveränderte Pfade durch den Main-Deltaabgleich bestätigt. Aktuelle Ausführung/Commitbindung: [Main-CI im Nachweisregister](#nachweisregister); kein neuer lokaler Anwendungstest. |
-| Fachliche Abnahme | Keine dokumentierte Entfernung des ursprünglichen M2/M9-Scanneranspruchs; fachlicher Umfangsentscheid fehlt. |
-| Software-Auslieferung | Nachbarfunktionen in v1.5.52, kein eigener Scannerrelease belegt. |
-| Betriebsnachweis | PR [#367](https://github.com/burckhju/trading-workspace/pull/367) belegt die Installation des Gesamtstands v1.5.51 auf dem PC am 19.11.2026; eine gesonderte Bedien-/Fachabnahme dieser Teilfähigkeit ist daraus nicht ableitbar. |
-| Restarbeit / nächste Abhängigkeit | Definierter universumsweiter Scanner fehlt → Benutzer erhält nachvollziehbare Kandidaten aus expliziter Grundgesamtheit → vorhandene FT-005/006-Orchestrierung, FT-013 für Modellversion → Entscheidung über Universum, Trigger, Regeln, Datenabdeckung → freigegebener Vertrag und reproduzierbarer Lauf mit vollständiger Population, Fehlgründen und konkretem UI-Handoff; keine zweite Candidateengine. |
-| Umfangsentscheidung | Bestehender Umfang bleibt erhalten. Offene Nachweise oder Erweiterungen sind keine belegte Verschiebung oder Entfernung ursprünglicher Zusagen. |
+| Arbeitsstatus | US-Pilot implementiert. Veröffentlichung und Installation der neuen Version sind durch Tag bzw. PC-Rückmeldung getrennt nachzuweisen. |
+| Umfang | Reproduzierbare Läufe über das deklarierte historische US-Universum, tägliche Nettoflüsse elf fest zugeordneter Sektor-ETFs, nachvollziehbare Aktienprüfung und bewusste Übernahme in Handelsideen. |
+| Implementierung | Marktanalyse → Sektor- und Aktienscanner. Unveränderliche Datenimporte und Ergebnisstände; FT-006 und die wirksame FT-005-Modellversion werden für die Technik wiederverwendet. Stammdaten, Handelsidee und Tradeplan behalten ihre bestehenden Zuständigkeiten. |
+| Prüfung | Scanner-Unit- und API-Tests, Frontend-Bedienprüfung, Schema-Upgrade und dateibasierter Vergleich mit/ohne Zufluss. Die Nachweise der Qualifikationsläufe gehören zum jeweiligen Commit. |
+| Offene Evidenz | Reale lizenzierte Lieferstände, Vollabdeckung, Nutzerabnahme am aktualisierten PC und wirtschaftlicher Zusatznutzen im historischen Vergleich. Der Pilot verlangt keine neue automatische Provider- oder Modellaktivierung. |
+| Bedienung und Daten | [US-Pilot und Vergleich](../features/US_SECTOR_FLOW_SCANNER.md) |
 
 </details>
 

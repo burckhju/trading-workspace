@@ -39,6 +39,7 @@ export const navigationGroups: NavigationGroup[] = [
     to: '/market-charts',
     items: [
       { id: 'markets', label: 'Marktüberblick', to: '/market-charts' },
+      { id: 'scanner', label: 'Sektor- und Aktienscanner', to: '/scanner' },
       { id: 'analyses', label: 'Analysen', to: '/market-analyses' },
       { id: 'ideas', label: 'Handelsideen', to: '/candidates' },
       { id: 'plans', label: 'Tradepläne', to: '/trade-plans/overview' },
@@ -87,6 +88,7 @@ function navigationItemId(pathname: string, search: string, hash: string): strin
   if (pathname === '/performance/closed-trades') return 'closed';
   if (pathname.startsWith('/performance')) return 'performance';
   if (pathname === '/market-charts') return 'markets';
+  if (pathname === '/scanner') return 'scanner';
   if (pathname.startsWith('/market-analyses')) return 'analyses';
   if (pathname === '/candidates') return 'ideas';
   if (pathname.startsWith('/trade-plans')) return 'plans';

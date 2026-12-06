@@ -60,6 +60,12 @@ export function createApplicationRouter() {
             Component: (await import('../features/analysis/pages/ChartSetupPage')).ChartSetupPage,
           }),
         },
+        {
+          path: 'scanner',
+          lazy: async () => ({
+            Component: (await import('../features/scanner/ScannerPage')).ScannerPage,
+          }),
+        },
         { path: 'candidates', element: <CandidatePage /> },
         { path: 'trade-plans/overview', element: <TradePlanOverviewPage /> },
         { path: 'trade-plans', element: <TradePlanPage /> },

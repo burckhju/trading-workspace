@@ -45,7 +45,10 @@ class CandidateService:
         self._repo = SqlAlchemyCandidateRepository(session)
         self._runtime = RuntimeActivationService(session)
 
-    async def create(self, workspace_id: UUID, underlying_id: UUID, actor: str) -> CandidateModel:
+    async def create(
+        self, workspace_id: UUID, underlying_id: UUID, actor: str, *, commit: bool = True
+    ) -> CandidateModel:
+        """Resolve/create the candidate, optionally as part of a caller-managed transaction."""
         if not await self._repo.underlying_exists(workspace_id, underlying_id):
             raise ValueError("underlying does not exist in workspace")
         current = await self._repo.get_by_underlying(workspace_id, underlying_id)
@@ -75,7 +78,8 @@ class CandidateService:
                 occurred_at=now,
             )
         )
-        await self._repo.commit()
+        if commit:
+            await self._repo.commit()
         return candidate
 
     async def list(self, workspace_id: UUID) -> tuple[CandidateModel, ...]:

@@ -41,6 +41,7 @@ from app.features.position_monitoring.service.runner import PositionMonitoringRu
 from app.features.post_trade.api import router as post_trade_router
 from app.features.product.api import router as product_router
 from app.features.product_selection.api import router as product_selection_router
+from app.features.scanner.api import router as scanner_router
 from app.features.trade_plan.api import router as trade_plan_router
 from app.features.trade_position.api import router as trade_position_router
 from app.features.user_preferences.api.router import router as user_preferences_router
@@ -136,6 +137,7 @@ def create_application(settings: Settings | None = None) -> FastAPI:
     application.include_router(charts_router)
     application.include_router(chart_watchlist_router)
     application.include_router(candidate_router)
+    application.include_router(scanner_router)
     application.include_router(trade_plan_router)
     application.include_router(trade_position_router)
     application.include_router(position_monitoring_router)

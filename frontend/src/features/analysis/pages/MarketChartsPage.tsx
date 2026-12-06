@@ -202,6 +202,9 @@ export function MarketChartsPage() {
         >
           Detail und Vergleich
         </button>
+        <Link className="rounded border border-sky-700 px-4 py-2 text-sky-200" to="/scanner">
+          Sektorflüsse und Aktien prüfen
+        </Link>
       </nav>
       <div className="grid gap-4 rounded-xl border border-slate-700 p-4 sm:grid-cols-2 lg:grid-cols-4">
         <label className="grid gap-2 text-sm">
