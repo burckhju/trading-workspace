@@ -111,8 +111,8 @@ export function CandidateHandoff({ stock, runId }: { stock: ScannerStock; runId:
           </button>
         </div>
       ) : (
-        <div className="space-y-2">
-          <label className="grid max-w-xl gap-1 text-sm">
+        <div className="min-w-0 space-y-2">
+          <label className="grid min-w-0 max-w-xl gap-1 text-sm">
             Lokale Aktie und Handelsplatz
             <select
               value={selected}

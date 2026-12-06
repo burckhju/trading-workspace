@@ -98,8 +98,8 @@ export function ScannerInputs({ datasets, onImport, onRun }: Props) {
         Datenstand und Scannerlauf
       </h2>
       <div className="grid gap-5 lg:grid-cols-2">
-        <form onSubmit={(event) => submit(event, 'import')} className="space-y-2">
-          <label className="grid gap-1 text-sm">
+        <form onSubmit={(event) => submit(event, 'import')} className="min-w-0 space-y-2">
+          <label className="grid min-w-0 max-w-full gap-1 text-sm">
             Datenstand importieren (JSON)
             <input
               ref={fileInput}
@@ -128,8 +128,8 @@ export function ScannerInputs({ datasets, onImport, onRun }: Props) {
             </button>
           </div>
         </form>
-        <form onSubmit={(event) => submit(event, 'start')} className="space-y-2">
-          <label className="grid gap-1 text-sm">
+        <form onSubmit={(event) => submit(event, 'start')} className="min-w-0 space-y-2">
+          <label className="grid min-w-0 max-w-full gap-1 text-sm">
             Datenstand für den Lauf
             <select
               className={control}

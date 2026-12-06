@@ -17,11 +17,23 @@ from zoneinfo import ZoneInfo
 
 # Run directly from a checkout with its existing backend Python environment.
 sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "backend"))
-from app.features.market.service.sector_proposals import SECTOR_PROPOSALS  # noqa: E402
-from app.features.scanner.inputs import Bar, Member, published_sessions  # noqa: E402
+from app.features.market.service.sector_proposals import SECTOR_PROPOSALS
+from app.features.scanner.inputs import Bar, Member, published_sessions
 
 NY = ZoneInfo("America/New_York")
-FIELDS = "symbol date open high low close volume quality_status warnings source known_at".split()
+FIELDS = [
+    "symbol",
+    "date",
+    "open",
+    "high",
+    "low",
+    "close",
+    "volume",
+    "quality_status",
+    "warnings",
+    "source",
+    "known_at",
+]
 
 
 def csv_rows(path):
@@ -47,7 +59,9 @@ def universe(folder, now):
         raise ValueError("1 bis 260 eindeutige, aufsteigende US-Handelstage angeben.")
     as_of = date.fromisoformat(manifest["as_of"])
     if sessions[-1] != as_of or as_of > now.astimezone(NY).date():
-        raise ValueError("Letzte Sitzung und Bewertungsstichtag müssen übereinstimmen und vorliegen.")
+        raise ValueError(
+            "Letzte Sitzung und Bewertungsstichtag müssen übereinstimmen und vorliegen."
+        )
     calendar = published_sessions()
     if any(d.weekday() >= 5 for d in sessions):
         raise ValueError("Der US-Kalender enthält ein Wochenende.")
@@ -66,7 +80,9 @@ def universe(folder, now):
         if member.valid_from > as_of or (member.valid_to and as_of >= member.valid_to):
             raise ValueError(f"Mitgliedschaft von {member.symbol} außerhalb des Stichtags.")
         if member.sector not in sectors or member.known_at > now:
-            raise ValueError(f"Fehlende stichtagsgültige Sektor- oder Quellenangabe für {member.symbol}.")
+            raise ValueError(
+                f"Fehlende stichtagsgültige Sektor- oder Quellenangabe für {member.symbol}."
+            )
         if member.symbol in symbols or member.symbol in {"SPX", "SPY"}:
             raise ValueError(f"Doppelte oder unzulässige Aktienkennung {member.symbol}.")
         symbols.add(member.symbol)
@@ -79,11 +95,19 @@ def fetch_page(params, credentials):
     connection = HTTPSConnection("data.alpaca.markets", timeout=45)
     try:
         key, secret = credentials
-        if any(not value.isascii() or not value.isprintable() or not value.strip() for value in credentials):
+        if any(
+            not value.isascii() or not value.isprintable() or not value.strip()
+            for value in credentials
+        ):
             raise ValueError("Ungültiges Format der Alpaca-Zugangsdaten.")
         connection.request(
-            "GET", "/v2/stocks/bars?" + urlencode(params),
-            headers={"APCA-API-KEY-ID": key, "APCA-API-SECRET-KEY": secret, "Accept": "application/json"},
+            "GET",
+            "/v2/stocks/bars?" + urlencode(params),
+            headers={
+                "APCA-API-KEY-ID": key,
+                "APCA-API-SECRET-KEY": secret,
+                "Accept": "application/json",
+            },
         )
         response = connection.getresponse()
         if response.status != 200:
@@ -110,9 +134,18 @@ def alpaca_rows(symbols, sessions, credentials, fetch, clock):
     end = min(datetime.combine(as_of, time.max, NY), clock() - timedelta(minutes=15))
     for offset in range(0, len(symbols), 100):
         batch = symbols[offset : offset + 100]
-        params = dict(symbols=",".join(batch), timeframe="1Day", adjustment="split", feed="sip",
-                      currency="USD", asof=as_of.isoformat(), limit=10000, sort="asc",
-                      start=start.isoformat(), end=end.isoformat())
+        params = dict(
+            symbols=",".join(batch),
+            timeframe="1Day",
+            adjustment="split",
+            feed="sip",
+            currency="USD",
+            asof=as_of.isoformat(),
+            limit=10000,
+            sort="asc",
+            start=start.isoformat(),
+            end=end.isoformat(),
+        )
         tokens, seen = set(), set()
         while True:
             page = fetch(params, credentials)
@@ -131,8 +164,15 @@ def alpaca_rows(symbols, sessions, credentials, fetch, clock):
                     if local.time() != time.min or day not in accepted or (symbol, day) in seen:
                         raise ValueError(f"{symbol}: Doppelter oder unerwarteter Tageskurs {day}.")
                     seen.add((symbol, day))
-                    bar = Bar(date=day, open=item["o"], high=item["h"], low=item["l"],
-                              close=item["c"], volume=item.get("v"), quality_status="UNKNOWN")
+                    bar = Bar(
+                        date=day,
+                        open=item["o"],
+                        high=item["h"],
+                        low=item["l"],
+                        close=item["c"],
+                        volume=item.get("v"),
+                        quality_status="UNKNOWN",
+                    )
                     yield formatted(symbol, bar, source, received)
             token = page.get("next_page_token")
             if token is None:
@@ -155,8 +195,12 @@ def index_rows(path, sessions, now):
             continue
         source = row.pop("source")
         known = datetime.fromisoformat(row.pop("known_at"))
-        if (known.tzinfo is None or known > now or known.date() < day
-            or (day in calendar and known < calendar[day])):
+        if (
+            known.tzinfo is None
+            or known > now
+            or known.date() < day
+            or (day in calendar and known < calendar[day])
+        ):
             raise ValueError(f"Ungültiger Kenntniszeitpunkt des Indexkurses {day}.")
         if day in seen or (source_name is not None and source_name != source):
             raise ValueError("Doppelte Indexbeobachtung oder wechselnde Indexquelle.")
@@ -197,7 +241,9 @@ def export(folder, output, spx_csv, credentials, fetch=fetch_page, clock=lambda:
 
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
-    parser.add_argument("folder", type=Path, help="Tagesexport mit Manifest, Sitzungen und Mitgliedern")
+    parser.add_argument(
+        "folder", type=Path, help="Tagesexport mit Manifest, Sitzungen und Mitgliedern"
+    )
     parser.add_argument("output", type=Path, help="Neue prices.csv")
     parser.add_argument("--spx-csv", type=Path, help="Belegte Originalreihe des S&P-500-Kursindex")
     args = parser.parse_args()
@@ -209,8 +255,10 @@ def main():
         counts, sessions = export(args.folder, args.output, args.spx_csv, (key, secret))
     except (ArithmeticError, HTTPException, KeyError, OSError, TypeError, ValueError) as exc:
         parser.exit(1, f"Kursabruf fehlgeschlagen: {exc}\n")
-    print(f"{sum(counts.values())} Tageskurse für {len(counts)} angeforderte Symbole; "
-          f"Abruf beendet {datetime.now(UTC).isoformat()}.")
+    print(
+        f"{sum(counts.values())} Tageskurse für {len(counts)} angeforderte Symbole; "
+        f"Abruf beendet {datetime.now(UTC).isoformat()}."
+    )
     for symbol, count in counts.items():
         if count < sessions:
             print(f"{symbol}: {count}/{sessions} Tageskurse.")

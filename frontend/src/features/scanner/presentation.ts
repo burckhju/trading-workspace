@@ -1,6 +1,7 @@
 import type { DecimalValue, StockStatus, Trend } from './types';
 
-export const control = 'rounded-lg border border-slate-600 bg-slate-950 px-3 py-2 text-sm';
+export const control =
+  'min-w-0 w-full max-w-full rounded-lg border border-slate-600 bg-slate-950 px-3 py-2 text-sm';
 export const action =
   'rounded-lg border border-sky-700 px-3 py-2 text-sm text-sky-200 hover:bg-sky-950 disabled:opacity-40';
 export const panel = 'space-y-4 rounded-xl border border-slate-700 p-4 sm:p-5';

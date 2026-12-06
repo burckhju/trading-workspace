@@ -108,7 +108,7 @@ export function ScannerPage() {
         />
       )}
       <div className="flex flex-wrap items-end justify-between gap-3">
-        <label className="grid gap-1 text-sm">
+        <label className="grid min-w-0 max-w-full gap-1 text-sm">
           Gespeicherten Lauf anzeigen
           <select
             className={control}
