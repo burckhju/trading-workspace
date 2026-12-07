@@ -221,7 +221,8 @@ class MarketDataRefreshRuntime:
                 # Each file scan can cover all pending targets for its MIC and window.
                 gettex_requests = (
                     await read_gettex_setup_requests(self.container.database, self.workspace_id)
-                    if self.settings.auto_configure and self.container.gettex is not None
+                    if self.settings.auto_configure
+                    and getattr(self.container, "gettex", None) is not None
                     else {}
                 )
                 gettex_isins = frozenset(gettex_requests.values())
