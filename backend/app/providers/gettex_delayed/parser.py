@@ -61,6 +61,8 @@ class GettexQuoteBatch:
     quotes: dict[str, GettexQuoteRow]
     errors: dict[str, str]
     matching_candidate_rows: Mapping[str, int]
+    unverified_identifiers: frozenset[str] = frozenset()
+    publication_format_verified: bool = False
 
 
 def parse_file_window(file_name: str) -> GettexFileWindow:
@@ -162,12 +164,42 @@ def scan_gzip_quote_batch(
     latest: dict[str, GettexQuoteRow] = {}
     errors: dict[str, str] = {}
     candidate_rows = dict.fromkeys(tracked, 0)
+    unverified_identifiers: set[str] = set()
+    accepted_row_seen = False
+    unidentifiable_record_seen = False
     try:
         with gzip.GzipFile(fileobj=source, mode="rb") as compressed:
             text = TextIOWrapper(compressed, encoding="utf-8", newline="")
             for raw_line in text:
                 candidate = raw_line.partition(",")[0].strip().upper()
                 if candidate not in tracked:
+                    # A quoted or BOM-prefixed first field is outside our qualified
+                    # quote format. It cannot be negative evidence for route discovery.
+                    possible_isin = candidate
+                    if candidate.startswith(('"', "\ufeff")):
+                        possible_isin = candidate.lstrip("\ufeff").strip().strip('"').strip()
+                        if possible_isin in tracked:
+                            unverified_identifiers.add(possible_isin)
+                    if (
+                        len(possible_isin) != 12
+                        or not possible_isin.isascii()
+                        or not possible_isin.isalnum()
+                    ):
+                        if raw_line.strip():
+                            unidentifiable_record_seen = True
+                    elif (
+                        not accepted_row_seen
+                        and not unidentifiable_record_seen
+                        and candidate == possible_isin
+                    ):
+                        # Validate one normal publication row even if the requested
+                        # ISINs are absent. No foreign quote or value enters the cache.
+                        try:
+                            parse_quote_row(raw_line.rstrip("\r\n"), window=window)
+                        except GettexPayloadError:
+                            pass
+                        else:
+                            accepted_row_seen = True
                     continue
                 # Count the existing text-prefix recognition, even after this
                 # instrument was rejected. Do not expand row acceptance.
@@ -176,7 +208,10 @@ def scan_gzip_quote_batch(
                     continue
                 try:
                     row = parse_quote_row(raw_line.rstrip("\r\n"), window=window)
+                    accepted_row_seen = True
                     previous = latest.get(row.isin)
+                    if previous is not None and row.currency != previous.currency:
+                        raise GettexPayloadError("GETTEX_ROW_CURRENCY_CONFLICT")
                     if previous is None or row.observed_at > previous.observed_at:
                         latest[row.isin] = row
                     elif row.observed_at == previous.observed_at and row != previous:
@@ -186,7 +221,13 @@ def scan_gzip_quote_batch(
                     latest.pop(candidate, None)
     except (EOFError, OSError, UnicodeDecodeError, zlib.error) as exc:
         raise GettexPayloadError("GETTEX_GZIP_INVALID") from exc
-    return GettexQuoteBatch(latest, errors, MappingProxyType(candidate_rows))
+    return GettexQuoteBatch(
+        latest,
+        errors,
+        MappingProxyType(candidate_rows),
+        frozenset(unverified_identifiers),
+        accepted_row_seen and not unidentifiable_record_seen,
+    )
 
 
 def _observed_at(clock: str, window: GettexFileWindow) -> datetime:

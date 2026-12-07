@@ -24,7 +24,11 @@ from app.features.market_data.persistence.models import (
     WarrantProviderMappingModel,
 )
 from app.features.product.domain.models import WarrantLifecycle
-from app.features.product.persistence.models import WarrantListingModel, WarrantModel
+from app.features.product.persistence.models import (
+    GettexSetupRequestModel,
+    WarrantListingModel,
+    WarrantModel,
+)
 from app.features.trade_position.persistence.models import PositionModel, TradeModel
 
 
@@ -41,6 +45,24 @@ class RefreshInstrument:
 
 
 ISSUER_PROVIDERS = frozenset({MarketDataProvider.JPMORGAN, MarketDataProvider.MORGAN_STANLEY})
+
+
+async def read_gettex_setup_requests(
+    database: DatabaseManager, workspace_id: UUID
+) -> dict[UUID, str]:
+    async with database.session_context() as session:
+        rows = await session.execute(
+            select(WarrantModel.id, GettexSetupRequestModel.isin)
+            .join(GettexSetupRequestModel, GettexSetupRequestModel.warrant_id == WarrantModel.id)
+            .join(IssuerModel, IssuerModel.id == WarrantModel.issuer_id)
+            .where(
+                WarrantModel.workspace_id == workspace_id,
+                WarrantModel.isin == GettexSetupRequestModel.isin,
+                WarrantModel.lifecycle_status == WarrantLifecycle.ACTIVE,
+                IssuerModel.is_active.is_(True),
+            )
+        )
+        return {warrant_id: isin for warrant_id, isin in rows}
 
 
 async def read_issuer_route_groups(

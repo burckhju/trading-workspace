@@ -4,7 +4,7 @@ from __future__ import annotations
 
 import asyncio
 import hashlib
-from dataclasses import dataclass
+from dataclasses import asdict, dataclass
 from datetime import UTC, datetime, timedelta
 from email.utils import parsedate_to_datetime
 from tempfile import SpooledTemporaryFile
@@ -56,6 +56,23 @@ class _CacheEntry:
     window: GettexFileWindow
     sha256: str
     byte_count: int
+
+
+@dataclass(frozen=True, slots=True)
+class GettexRouteEvidence:
+    """Identity observed in one venue's file and absent from the other in the same window."""
+
+    isin: str
+    mic: str
+    currency: str
+    file_name: str
+    sha256: str
+    other_file_name: str
+    other_sha256: str
+    row_time_utc: str
+
+    def payload(self) -> dict[str, str]:
+        return {"schema_version": "GETTEX_PRETRADE_ROUTE_V1", **asdict(self)}
 
 
 class GettexDelayedWarrantQuoteAdapter:
@@ -170,6 +187,51 @@ class GettexDelayedWarrantQuoteAdapter:
             ),
         )
 
+    async def discover_route(
+        self,
+        workspace_id: UUID,
+        isin: str,
+        *,
+        as_of: datetime,
+        discovery_isins: frozenset[str],
+    ) -> GettexRouteEvidence | str:
+        """Use the normal bounded file scan without requiring a pre-existing mapping."""
+        if not self._settings.enabled or not self._settings.private_use_confirmed:
+            return "GETTEX_DISCOVERY_DISABLED"
+        scope = discovery_isins | {isin}
+        files = []
+        for mic in ("MUND", "MUNC"):
+            cached, _ = await self._quotes_for(workspace_id, mic, as_of, discovery_isins=scope)
+            if isin not in cached.batch.matching_candidate_rows:
+                return "GETTEX_DISCOVERY_INCOMPLETE_SCAN"
+            if isin in cached.batch.unverified_identifiers:
+                return "GETTEX_DISCOVERY_UNVERIFIED_ROW_FORMAT"
+            if error := cached.batch.errors.get(isin):
+                return error
+            files.append(cached)
+        if files[0].window.ends_at != files[1].window.ends_at:
+            return "GETTEX_DISCOVERY_WINDOWS_DIFFER"
+        if any(not entry.batch.publication_format_verified for entry in files):
+            return "GETTEX_DISCOVERY_UNVERIFIED_PUBLICATION"
+        matches = [entry for entry in files if isin in entry.batch.quotes]
+        if len(matches) != 1:
+            return "GETTEX_DISCOVERY_AMBIGUOUS_MIC" if matches else "GETTEX_DISCOVERY_NO_MATCH"
+        hit = matches[0]
+        other = files[1] if hit is files[0] else files[0]
+        row = hit.batch.quotes[isin]
+        if row.bid is None:
+            return "GETTEX_DISCOVERY_MISSING_BID"
+        return GettexRouteEvidence(
+            isin=row.isin,
+            mic=hit.window.mic,
+            currency=row.currency,
+            file_name=hit.file_name,
+            sha256=hit.sha256,
+            other_file_name=other.file_name,
+            other_sha256=other.sha256,
+            row_time_utc=row.observed_at.isoformat(),
+        )
+
     async def _resolve_identity(self, request: WarrantQuoteRequest) -> QuoteIdentity:
         async with self._database.session_context() as session:
             identity = await read_quote_identity(
@@ -205,9 +267,11 @@ class GettexDelayedWarrantQuoteAdapter:
         workspace_id: UUID,
         mic: str,
         as_of: datetime,
+        *,
+        discovery_isins: frozenset[str] = frozenset(),
     ) -> tuple[_CacheEntry, bool]:
         async with self._lock:
-            tracked_isins = await self._tracked_isins(workspace_id, mic)
+            tracked_isins = await self._tracked_isins(workspace_id, mic) | discovery_isins
             if not tracked_isins:
                 raise MarketDataNotFoundError(
                     "GETTEX_DELAYED_NO_TRACKED_ISINS",

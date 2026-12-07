@@ -71,6 +71,20 @@ async def test_catalog_schedule_rechecks_new_instruments_and_keeps_independent_i
 
 
 @pytest.mark.asyncio
+async def test_disabled_gettex_skips_setup_and_preserves_the_request(monkeypatch):
+    value = runtime(auto_configure=True)
+    assert value.container.gettex is None
+    warrant = RefreshInstrument(uuid4(), "Synthetic", "DE000SYN0013")
+    monkeypatch.setattr(module, "read_catalog", AsyncMock(return_value=([warrant], [])))
+    pending = AsyncMock()
+    monkeypatch.setattr(module, "read_gettex_setup_requests", pending)
+    value._warrant = AsyncMock(return_value={"status": "MISSING"})
+    await value.run_once()
+    pending.assert_not_awaited()
+    assert list(value.jobs) == [f"WARRANT_QUOTES:{warrant.id}"]
+
+
+@pytest.mark.asyncio
 async def test_item_errors_are_isolated_and_disabled_scheduler_is_inert(monkeypatch):
     value = runtime()
     items = [RefreshInstrument(uuid4(), "One", None), RefreshInstrument(uuid4(), "Two", None)]

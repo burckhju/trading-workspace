@@ -17,6 +17,7 @@ from sqlalchemy import select, text
 
 from app.core.config import get_settings
 from app.database import DatabaseManager
+from app.features.market_data.domain.enums import MarketDataProvider
 from app.features.market_data.persistence.models import (
     WarrantProviderMappingModel,
     WarrantQuoteObservationModel,
@@ -70,6 +71,9 @@ async def snapshot(database: DatabaseManager, workspace: UUID) -> list[dict[str,
                         WarrantModel.isin == isin,
                         WarrantListingModel.workspace_id == workspace,
                         WarrantProviderMappingModel.workspace_id == workspace,
+                        WarrantProviderMappingModel.provider.in_(
+                            (MarketDataProvider.JPMORGAN, MarketDataProvider.MORGAN_STANLEY)
+                        ),
                         WarrantProviderMappingModel.identity_evidence.is_not(None),
                     )
                 )

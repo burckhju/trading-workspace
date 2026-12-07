@@ -14,6 +14,7 @@ from sqlalchemy.ext.asyncio import AsyncSession
 from sqlalchemy.orm.exc import StaleDataError
 from sqlalchemy.sql.elements import ColumnElement
 
+from app.features.market.contracts import is_canonical_isin
 from app.features.market.domain.enums import (
     ActorType,
     AggregateType,
@@ -40,6 +41,7 @@ from app.features.product.domain.models import (
 )
 from app.features.product.persistence.identity_reader import read_identities
 from app.features.product.persistence.models import (
+    GettexSetupRequestModel,
     WarrantListingModel,
     WarrantModel,
     WarrantTermsVersionModel,
@@ -150,7 +152,7 @@ class WarrantService:
         # Validate all references before staging anything. The existing commit/rollback
         # boundary persists the identity, terms and optional listing atomically.
         listing = (
-            await self._prepare_listing(
+            await self.prepare_listing(
                 workspace_id,
                 model.id,
                 underlying_id=underlying_id,
@@ -162,7 +164,10 @@ class WarrantService:
             else None
         )
         self._session.add_all([model, terms] if listing is None else [model, terms, listing])
-        await self._commit(new_warrant=model if listing is not None else None)
+        request_setup = normalized_isin is not None and is_canonical_isin(normalized_isin)
+        if request_setup:
+            self._session.add(GettexSetupRequestModel(warrant_id=model.id, isin=normalized_isin))
+        await self._commit(new_warrant=model if listing is not None or request_setup else None)
         return model
 
     async def change_status(
@@ -249,6 +254,10 @@ class WarrantService:
                 },
             )
         )
+        if model.isin != normalized_isin and is_canonical_isin(normalized_isin):
+            await self._session.merge(
+                GettexSetupRequestModel(warrant_id=model.id, isin=normalized_isin)
+            )
         model.isin, model.wkn = normalized_isin, normalized_wkn
         model.version += 1
         model.updated_at = now
@@ -343,7 +352,7 @@ class WarrantService:
         quotation_currency_code: str,
     ) -> WarrantListingModel:
         warrant = await self.get(workspace_id, warrant_id)
-        listing = await self._prepare_listing(
+        listing = await self.prepare_listing(
             workspace_id,
             warrant_id,
             underlying_id=warrant.underlying_id,
@@ -355,7 +364,7 @@ class WarrantService:
         await self._commit()
         return listing
 
-    async def _prepare_listing(
+    async def prepare_listing(
         self,
         workspace_id: UUID,
         warrant_id: UUID,

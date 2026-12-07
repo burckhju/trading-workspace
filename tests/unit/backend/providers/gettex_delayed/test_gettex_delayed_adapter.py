@@ -890,3 +890,152 @@ async def test_expected_currency_mismatch_rejects_before_downloading(monkeypatch
             MarketDataInvalidResponseError, match="GETTEX_DELAYED_EXPECTED_CURRENCY_MISMATCH"
         ):
             await adapter.get_warrant_listing_quote(replace(first, expected_currency="USD"))
+
+
+@pytest.mark.asyncio
+async def test_discovery_shares_both_venue_scans_with_next_candidate_and_mapped_quotes(monkeypatch):
+    workspace = uuid4()
+    scope = frozenset({_ISIN, _ADDED_ISIN})
+    calls = []
+
+    def handler(request):
+        calls.append(request.url.path)
+        rows = (
+            _ISIN + ",20:55:00.000001,EUR,1.20,10,1.22,10"
+            if ".mund." in request.url.path
+            else _ADDED_ISIN + ",20:56:00.000001,USD,2.30,10,2.35,10"
+        )
+        return httpx.Response(200, content=gzip.compress(rows.encode()))
+
+    async with httpx.AsyncClient(transport=httpx.MockTransport(handler)) as client:
+        adapter = _adapter(client=client)
+        monkeypatch.setattr(adapter, "_tracked_isins", AsyncMock(return_value=set()))
+        first = await adapter.discover_route(workspace, _ISIN, as_of=_AS_OF, discovery_isins=scope)
+        second = await adapter.discover_route(
+            workspace, _ADDED_ISIN, as_of=_AS_OF, discovery_isins=scope
+        )
+        assert first.mic == "MUND" and first.currency == "EUR" and first.isin == _ISIN
+        assert second.mic == "MUNC" and second.currency == "USD" and second.isin == _ADDED_ISIN
+        assert first.sha256 == second.other_sha256
+        assert first.file_name == second.other_file_name
+        assert second.sha256 == first.other_sha256
+        assert second.file_name == first.other_file_name
+
+        # A normal quote still requires a listing/verified mapping, then uses this scan.
+        identity = QuoteIdentity("mapped", _ISIN, None, "EUR", "MUND", "MUND")
+        monkeypatch.setattr(adapter, "_resolve_identity", AsyncMock(return_value=identity))
+        monkeypatch.setattr(adapter, "_tracked_isins", AsyncMock(return_value={_ISIN}))
+        quote = await adapter.get_warrant_listing_quote(
+            WarrantQuoteRequest(workspace, uuid4(), uuid4(), _AS_OF)
+        )
+        assert quote.cache_status == CacheStatus.HIT
+        assert quote.data.bid == Decimal("1.20")
+        assert quote.source_file_evidence.sha256 == first.sha256
+        assert len(calls) == 2
+
+
+@pytest.mark.parametrize(
+    ("mund", "munc", "reason"),
+    [
+        ("", "", "GETTEX_DISCOVERY_NO_MATCH"),
+        ("EUR,1,1,2,1", "EUR,1,1,2,1", "GETTEX_DISCOVERY_AMBIGUOUS_MIC"),
+        ("EUR,1,1,2,1", "EUR,1,1,0,1", "GETTEX_ROW_ASK_NOT_POSITIVE"),
+        ("EUR,,0,2,1", "", "GETTEX_DISCOVERY_MISSING_BID"),
+        (
+            "EUR,1,1,2,1\n" + _ISIN + ",20:56:00.000001,USD,1,1,2,1",
+            "",
+            "GETTEX_ROW_CURRENCY_CONFLICT",
+        ),
+    ],
+)
+@pytest.mark.asyncio
+async def test_discovery_rejects_missing_ambiguous_and_invalid_evidence(
+    monkeypatch, mund, munc, reason
+):
+    def handler(request):
+        suffix = mund if ".mund." in request.url.path else munc
+        # A different ISIN in a fully scanned file never establishes a target route.
+        row = (
+            _ISIN + ",20:55:00.000001," + suffix
+            if suffix
+            else _ADDED_ISIN + ",20:55:00.000001,EUR,1,1,2,1"
+        )
+        return httpx.Response(200, content=gzip.compress(row.encode()))
+
+    async with httpx.AsyncClient(transport=httpx.MockTransport(handler)) as client:
+        adapter = _adapter(client=client)
+        monkeypatch.setattr(adapter, "_tracked_isins", AsyncMock(return_value=set()))
+        assert (
+            await adapter.discover_route(uuid4(), _ISIN, as_of=_AS_OF, discovery_isins=frozenset())
+            == reason
+        )
+
+
+@pytest.mark.asyncio
+async def test_discovery_requires_matching_publication_windows(monkeypatch):
+    def handler(request):
+        if ".mund." in request.url.path:
+            return httpx.Response(200, content=_PAYLOAD)
+        if ".21.00." in request.url.path:
+            return httpx.Response(404)
+        return httpx.Response(200, content=gzip.compress(b""))
+
+    async with httpx.AsyncClient(transport=httpx.MockTransport(handler)) as client:
+        adapter = _adapter(client=client)
+        monkeypatch.setattr(adapter, "_tracked_isins", AsyncMock(return_value=set()))
+        assert (
+            await adapter.discover_route(uuid4(), _ISIN, as_of=_AS_OF, discovery_isins=frozenset())
+            == "GETTEX_DISCOVERY_WINDOWS_DIFFER"
+        )
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize("field", [f'"{_ISIN}"', f"\ufeff{_ISIN}"])
+async def test_unqualified_identity_on_other_venue_prevents_discovery(monkeypatch, field):
+    def handler(request):
+        prefix = _ISIN if ".mund." in request.url.path else field
+        row = f"{prefix},20:55:00.000001,EUR,1,1,2,1"
+        return httpx.Response(200, content=gzip.compress(row.encode()))
+
+    async with httpx.AsyncClient(transport=httpx.MockTransport(handler)) as client:
+        adapter = _adapter(client=client)
+        monkeypatch.setattr(adapter, "_tracked_isins", AsyncMock(return_value=set()))
+        result = await adapter.discover_route(
+            uuid4(), _ISIN, as_of=_AS_OF, discovery_isins=frozenset()
+        )
+        assert result == "GETTEX_DISCOVERY_UNVERIFIED_ROW_FORMAT"
+
+
+@pytest.mark.parametrize(
+    "other_data",
+    [
+        b"",
+        b"<html>File unavailable</html>",
+        b"SERVICE ERROR,TRY LATER",
+        b"DE000AB00001,wrong schema",
+        b"<Error/>\nDE000AB00001,20:55:00.000001,EUR,1,1,2,1",
+    ],
+)
+@pytest.mark.asyncio
+async def test_discovery_rejects_gzip_without_verified_countervenue_publication(
+    monkeypatch, other_data
+):
+    def handler(request):
+        content = _PAYLOAD if ".mund." in request.url.path else gzip.compress(other_data)
+        return httpx.Response(200, content=content)
+
+    async with httpx.AsyncClient(transport=httpx.MockTransport(handler)) as client:
+        adapter = _adapter(client=client)
+        monkeypatch.setattr(adapter, "_tracked_isins", AsyncMock(return_value={_ISIN}))
+        workspace = uuid4()
+        result = await adapter.discover_route(
+            workspace, _ISIN, as_of=_AS_OF, discovery_isins=frozenset()
+        )
+        assert result == "GETTEX_DISCOVERY_UNVERIFIED_PUBLICATION"
+        # Existing mapped routes keep the quote owner's original no-match semantics.
+        identity = QuoteIdentity("mapped", _ISIN, None, "EUR", "MUNC", "MUNC")
+        monkeypatch.setattr(adapter, "_resolve_identity", AsyncMock(return_value=identity))
+        quote = await adapter.get_warrant_listing_quote(
+            WarrantQuoteRequest(workspace, uuid4(), uuid4(), _AS_OF)
+        )
+        assert quote.data is None and quote.cache_status == CacheStatus.HIT
