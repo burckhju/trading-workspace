@@ -48,7 +48,9 @@ class PositionQuoteCoverageRepository:
     def __init__(self, database: DatabaseManager) -> None:
         self.database = database
 
-    async def open_positions(self, workspace_id: UUID) -> tuple[PositionQuoteCoverageRecord, ...]:
+    async def open_positions(
+        self, workspace_id: UUID, *, position_id: UUID | None = None
+    ) -> tuple[PositionQuoteCoverageRecord, ...]:
         async with self.database.session_context() as session:
             rows = (
                 await session.execute(
@@ -98,6 +100,7 @@ class PositionQuoteCoverageRepository:
                         TradeModel.cancelled_at.is_(None),
                         PositionModel.open_quantity > 0,
                         PositionModel.closed_at.is_(None),
+                        *((PositionModel.id == position_id,) if position_id is not None else ()),
                     )
                     .order_by(WarrantModel.isin, PositionModel.id)
                 )

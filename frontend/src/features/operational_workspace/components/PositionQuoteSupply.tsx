@@ -1,0 +1,113 @@
+import { useEffect, useState } from 'react';
+import {
+  readPositionQuoteSupply,
+  type PositionQuoteSupply as Supply,
+} from '../services/positionQuoteSupply';
+
+const healthLabels: Record<string, string> = {
+  LEGACY_UNBOUND: 'Keine verifizierte Kursroute für diese Position.',
+  NO_VERIFIED_QUOTE_SOURCE: 'Keine verifizierte Kursroute für diese Position.',
+  AMBIGUOUS_SOURCE: 'Mehrere mögliche Kursrouten. Die Zuordnung ist offen.',
+  MAPPING_CONFLICT: 'Die gespeicherte Route stimmt mit der aktuellen Quellenbindung nicht überein.',
+  SOURCE_DISABLED: 'Die Kursroute ist derzeit deaktiviert.',
+  MISSING_QUOTE: 'Route eingerichtet. Der erste gespeicherte Geldkurs steht aus.',
+  INVALID_QUOTE: 'Die gespeicherte Kursbeobachtung ist ungültig.',
+  REFRESH_FAILED: 'Kursabruf fehlgeschlagen. Kein verwendbarer Kurs gespeichert.',
+  RETAINED_AFTER_REFRESH_ERROR: 'Kursabruf fehlgeschlagen. Der frühere Kurs ist noch gespeichert.',
+  STALE: 'Der gespeicherte Geldkurs ist zu alt.',
+  LAST_AVAILABLE: 'Letzter Geldkurs der vorigen Sitzung. Die Altersgrenze ist überschritten.',
+  REFERENCE_ONLY: 'Nur ein Referenzpreis gespeichert. Der Geldkurs fehlt.',
+  QUOTE_TIMESTAMP_UNKNOWN:
+    'Die ursprüngliche Kurszeit und das Alter des Geldkurses sind unbekannt.',
+};
+
+function quoteLabel(item: NonNullable<Supply['item']>) {
+  if (item.source_health === 'FRESH_QUOTE') {
+    return item.source_verified && item.bid != null && item.observed_at && !item.refresh_error
+      ? 'Gespeicherter Geldkurs innerhalb der Altersgrenze.'
+      : 'Kein frischer Geldkurs nachgewiesen.';
+  }
+  if (item.source_health === 'MISSING_QUOTE' && item.retrieved_at) {
+    return 'Route eingerichtet. Die gespeicherte Beobachtung enthält keinen Geldkurs.';
+  }
+  return Object.hasOwn(healthLabels, item.source_health)
+    ? healthLabels[item.source_health]
+    : 'Kursversorgung derzeit nicht einordenbar.';
+}
+
+export function PositionQuoteSupply({
+  tradeId,
+  positionId,
+}: {
+  tradeId: string;
+  positionId: string;
+}) {
+  const [supply, setSupply] = useState<Supply | null>(null);
+  const [failed, setFailed] = useState(false);
+  useEffect(() => {
+    const controller = new AbortController();
+    readPositionQuoteSupply(tradeId, positionId, controller.signal)
+      .then((report) => {
+        if (!controller.signal.aborted) setSupply(report);
+      })
+      .catch(() => {
+        if (!controller.signal.aborted) setFailed(true);
+      });
+    return () => controller.abort();
+  }, [positionId, tradeId]);
+  const item = supply?.item;
+  return (
+    <section
+      aria-label="Kursversorgung der Position"
+      className="space-y-1 rounded border border-slate-700 p-3"
+    >
+      <h4 className="font-semibold">Kursversorgung</h4>
+      {failed ? (
+        <p>Die Kursversorgung konnte nicht gelesen werden.</p>
+      ) : !supply ? (
+        <p>Kursversorgung wird gelesen …</p>
+      ) : !item ? (
+        <p>Keine offene Position im Kursversorgungsbericht.</p>
+      ) : (
+        <>
+          <p>{quoteLabel(item)}</p>
+          {item.selected_provider && (
+            <p>
+              {item.selected_provider === 'GETTEX_DELAYED'
+                ? 'gettex (verzögert)'
+                : item.selected_provider}
+              {' · '}
+              {item.mic ?? 'Handelsplatz unbekannt'}
+              {' · '}
+              {item.currency ?? 'Währung unbekannt'}
+            </p>
+          )}
+          {item.bid != null && (
+            <p>
+              Gespeicherter Geldkurs: {item.bid} {item.currency}
+            </p>
+          )}
+          {item.observed_at && (
+            <p>
+              {item.selected_provider === 'GETTEX_DELAYED'
+                ? 'Gemeinsame Kurszeit der Quelle'
+                : 'Kurszeit der Quelle'}
+              : <time dateTime={item.observed_at}>{item.observed_at}</time>
+            </p>
+          )}
+          {item.retrieved_at && (
+            <p>
+              Abrufzeit: <time dateTime={item.retrieved_at}>{item.retrieved_at}</time>
+            </p>
+          )}
+          {item.max_quote_age_seconds != null && (
+            <p>Altersgrenze der Kursversorgung: {item.max_quote_age_seconds} Sekunden</p>
+          )}
+          <p className="text-xs text-slate-400">
+            Prüfstand: <time dateTime={supply.assessed_at}>{supply.assessed_at}</time>
+          </p>
+        </>
+      )}
+    </section>
+  );
+}

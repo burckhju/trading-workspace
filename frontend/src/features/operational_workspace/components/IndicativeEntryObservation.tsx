@@ -6,6 +6,7 @@ import {
 } from '../../../shared/indicative-monitoring';
 import type { IndicativeEntryReport, IndicativeOutcome } from '../indicativeEntry';
 import { readIndicativeEntry } from '../services/indicativeEntry';
+import { PositionQuoteSupply } from './PositionQuoteSupply';
 
 interface Props {
   tradeId: string;
@@ -45,6 +46,8 @@ const readinessProblemLabels: Record<string, string> = {
     'NYSE: Die Originalkalenderquelle konnte nicht abgerufen werden.',
   'XSTU:REVIEW_CALENDAR_SOURCE_UNAVAILABLE':
     'Börse Stuttgart: Die Originalkalenderquelle konnte nicht abgerufen werden.',
+  'PRODUCT:PRODUCT_DOCUMENT_PROVIDER_UNSUPPORTED':
+    'Für den automatischen Abruf des Basisinformationsblatts fehlt die Emittentenanbindung.',
   'PRODUCT:PRODUCT_DOCUMENT_IDENTITY_UNVERIFIED':
     'Das Originaldokument konnte diesem Produkt nicht eindeutig zugeordnet werden.',
   'PRODUCT:PRODUCT_DOCUMENT_SOURCE_BINDING_MISMATCH':
@@ -92,6 +95,7 @@ function Observation({ tradeId, positionId }: Props) {
         Gespeicherte Vergleiche, Kalenderhinweise und Datenprobleme. Die Ansicht liest vorhandene
         Ergebnisse; sie löst keine Kursbeschaffung oder Regelauswertung aus.
       </p>
+      <PositionQuoteSupply tradeId={tradeId} positionId={positionId} />
       {!report && !error && <p>Gespeicherter indikativer Prüfstand wird gelesen …</p>}
       {error && <p role="alert">{error}</p>}
       {report && (
@@ -210,7 +214,7 @@ function Observation({ tradeId, positionId }: Props) {
             )}
           </section>
           <section aria-label="Letzter indikativer Prüfstand" className="space-y-3">
-            <h4 className="font-semibold">Letzte gespeicherte Bewertung</h4>
+            <h4 className="font-semibold">Einstandsvergleich · letzte gespeicherte Bewertung</h4>
             {latest ? (
               <>
                 <p>{outcomes[latest.outcome]}</p>

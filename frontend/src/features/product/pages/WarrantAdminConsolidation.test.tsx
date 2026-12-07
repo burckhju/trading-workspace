@@ -234,6 +234,43 @@ function saveTerms() {
 }
 
 describe('catalogue route context', () => {
+  it('reads the selected product’s saved supply without a position or a second ISIN entry', async () => {
+    const read = vi.spyOn(globalThis, 'fetch').mockResolvedValue(
+      Response.json({
+        assessed_at: '2026-10-01T10:00:00Z',
+        scheduler_enabled: true,
+        scheduler_leader: true,
+        items: [
+          {
+            warrant_id: warrantB.id,
+            routes: [],
+            coverage: 'NO_USABLE_ROUTE',
+            refresh_status: 'PENDING',
+            discovery_reasons: ['GETTEX_ROUTE_SETUP_PENDING'],
+          },
+        ],
+      }),
+    );
+    try {
+      const router = createMemoryRouter(
+        [{ path: '/warrants-admin', element: <WarrantAdminRoutePage /> }],
+        { initialEntries: [`/warrants-admin?product_id=${warrantB.id}`] },
+      );
+      render(<RouterProvider router={router} />);
+      await readyForTerms(warrantB.display_name);
+      expect(read).not.toHaveBeenCalled();
+      fireEvent.click(screen.getByRole('button', { name: 'Kursversorgung lesen' }));
+      expect(await screen.findByText('Die Prüfung der gettex-Notierung steht aus.')).toBeVisible();
+      expect(read).toHaveBeenCalledOnce();
+      expect(read).toHaveBeenCalledWith(
+        expect.stringContaining(`/warrants/quote-coverage?warrant_id=${warrantB.id}`),
+        expect.objectContaining({ method: 'GET' }),
+      );
+    } finally {
+      read.mockRestore();
+    }
+  });
+
   it('opens the exact linked product, keeps a dirty form while filtering and restores guarded browser history', async () => {
     const router = createMemoryRouter(
       [{ path: '/warrants-admin', element: <WarrantAdminRoutePage /> }],

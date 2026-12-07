@@ -242,13 +242,15 @@ export function WarrantAdminPage({
     );
   }, []);
 
-  function productCreated(created: WarrantResponse) {
+  function productCreated(created: WarrantResponse, withListing: boolean) {
     if (currentViewKey.current !== viewKey) return;
     updateProduct(created);
     guardRef.current = CLEAN;
     setGuard(CLEAN);
     setNotice(
-      'Optionsschein und Notierung gespeichert. Ein Kauf wurde noch nicht erfasst. Bestehende Bewertungsläufe bleiben unverändert.',
+      withListing
+        ? 'Optionsschein und Notierung gespeichert.'
+        : 'Optionsschein gespeichert. Den Stand der Kurseinrichtung finden Sie in den Produktdetails.',
     );
     currentViewKey.current = created.id;
     appliedProductContext.current = created.id;
@@ -258,7 +260,7 @@ export function WarrantAdminPage({
     void refreshCatalogue(false, created.id).catch(() => {
       if (currentViewKey.current === created.id)
         setNotice(
-          'Optionsschein und Notierung sind bereits gespeichert. Die Anzeige konnte nicht aktualisiert werden. Nicht erneut anlegen; Produkt neu laden.',
+          'Optionsschein bereits gespeichert. Die Anzeige konnte nicht aktualisiert werden. Nicht erneut anlegen. Bitte das Produkt neu laden.',
         );
     });
   }

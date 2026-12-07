@@ -16,7 +16,11 @@ from app.features.market_data.persistence.models import (
     WarrantQuoteObservationModel,
 )
 from app.features.market_data.persistence.quote_coverage import QuoteCoverageRepository
-from app.features.product.persistence.models import WarrantListingModel, WarrantModel
+from app.features.product.persistence.models import (
+    GettexSetupRequestModel,
+    WarrantListingModel,
+    WarrantModel,
+)
 from app.features.product_selection.persistence.models import ProductEvaluationModel  # noqa: F401
 from app.features.trade_plan.persistence.models import TradePlanModel  # noqa: F401
 from app.features.trade_position.persistence.models import PositionModel, TradeModel
@@ -32,6 +36,7 @@ def sample(tmp_path):
         IssuerModel,
         TradingVenueModel,
         WarrantModel,
+        GettexSetupRequestModel,
         WarrantListingModel,
         WarrantProviderMappingModel,
         WarrantQuoteObservationModel,
@@ -168,7 +173,7 @@ async def test_complete_held_universe_read_only_and_four_queries(sample):
         "before_cursor_execute",
         lambda conn, cursor, sql, params, ctx, many: statements.append(sql),
     )
-    result = await QuoteCoverageRepository(database).held_products(workspace)
+    result = await QuoteCoverageRepository(database).products_for_coverage(workspace)
     assert len(statements) == 4
     assert all(sql.lstrip().upper().startswith("SELECT") for sql in statements)
     assert {p.warrant_id for p in result} == {products["held"][0], products["unlisted"][0]}
@@ -188,7 +193,7 @@ async def test_inactive_held_issuer_is_not_silently_dropped(sample):
     with Session(database.engine) as session:
         session.get(IssuerModel, issuer).is_active = False
         session.commit()
-    result = await QuoteCoverageRepository(database).held_products(workspace)
+    result = await QuoteCoverageRepository(database).products_for_coverage(workspace)
     assert len(result) == 2
     assert all(not p.active for p in result)
 
@@ -202,5 +207,15 @@ async def test_empty_workspace_short_circuits_and_cannot_read_other_holdings(sam
         "before_cursor_execute",
         lambda conn, cursor, sql, params, ctx, many: statements.append(sql),
     )
-    assert await QuoteCoverageRepository(database).held_products(uuid4()) == ()
+    assert await QuoteCoverageRepository(database).products_for_coverage(uuid4()) == ()
     assert len(statements) == 1
+
+
+@pytest.mark.asyncio
+async def test_single_catalog_warrant_includes_unheld_product_and_preserves_workspace_scope(sample):
+    database, workspace, products, _ = sample
+    repository = QuoteCoverageRepository(database)
+    warrant = products["closed"][0]
+    report = await repository.products_for_coverage(workspace, warrant_id=warrant)
+    assert [row.warrant_id for row in report] == [warrant]
+    assert not await repository.products_for_coverage(workspace, warrant_id=products["foreign"][0])

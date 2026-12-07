@@ -4,6 +4,22 @@ const labels: Record<string, string> = {
   REVIEW_BID_INVALID: 'Der gelieferte Geldkurs ist nicht verwendbar.',
   REVIEW_QUOTE_REFRESH_FAILED: 'Der letzte Kursabruf ist fehlgeschlagen.',
   REVIEW_PRICE_SUPPLY_INTERRUPTED: 'Die Kursversorgung ist unterbrochen.',
+  PRODUCT_REVIEW_DOCUMENT_MISSING: 'Das produktgebundene Basisinformationsblatt fehlt.',
+  PRODUCT_REVIEW_UNIT_UNPROVEN: 'Die Preiseinheit je Optionsschein ist nicht belegt.',
+  LISTING_UNIT_EVIDENCE_MISSING: 'Der ergänzende Preiseinheitenbeleg für diese Notierung fehlt.',
+  REVIEW_CURRENT_PRODUCT_UNIT_MISSING: 'Ein verwendbarer Beleg der aktuellen Preiseinheit fehlt.',
+  REVIEW_CURRENT_PRODUCT_UNIT_BINDING_MISMATCH:
+    'Die Zuordnung des aktuellen Einheitenbelegs zum Optionsschein ist nicht bestätigt.',
+  REVIEW_CURRENT_PRODUCT_UNIT_CURRENCY_MISMATCH:
+    'Preiseinheit und Währung lassen sich für den Vergleich nicht bestätigen.',
+  PRODUCT_SCALE_BUY_CURRENCY_MISMATCH:
+    'Für Kauf und Produkteinheit ist keine übereinstimmende Währung belegt.',
+  REVIEW_REFERENCE_MARKET_BINDING_MISSING: 'Der Referenzmarkt des Basiswerts ist nicht belegt.',
+  REVIEW_REFERENCE_CALENDAR_NOT_COVERED:
+    'Für den Referenzmarkt liegt keine passende Kalenderabdeckung vor.',
+  REVIEW_REFERENCE_CALENDAR_MISSING: 'Der benötigte Originalkalender ist nicht gespeichert.',
+  REVIEW_DELAYED_BID_TOO_OLD:
+    'Der verzögerte Geldkurs überschreitet die Altersgrenze des Einstandsvergleichs.',
   PRODUCT_PRICE_SCALE_EVIDENCE_MISSING: 'Ein ausreichender Produktmaßstabsbeleg fehlt.',
   SESSION_EVIDENCE_MISSING: 'Geeignete Kalenderbelege für die Basiswertsitzungen fehlen.',
   SESSION_BINDING_MISSING: 'Die Bindung an den Basiswertkalender fehlt.',

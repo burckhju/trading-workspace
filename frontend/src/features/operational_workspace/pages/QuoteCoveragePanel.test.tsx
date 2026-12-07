@@ -449,3 +449,56 @@ it('provides table semantics and a labelled keyboard scroll area without reads o
   fireEvent.click(screen.getByLabelText('Nur Prüfbedarf'));
   expect(request).toHaveBeenCalledTimes(1);
 });
+
+it('reads the selected warrant before purchase and separates setup from saved prices', async () => {
+  request.mockResolvedValue({
+    ...report,
+    items: [
+      {
+        ...item,
+        coverage: 'NO_VERIFIED_QUOTE',
+        refresh_status: 'PENDING',
+        routes: [
+          {
+            ...route,
+            provider: 'GETTEX_DELAYED',
+            mic: 'MUND',
+            bid: null,
+            refresh_error: null,
+            observation_status: 'NO_VERIFIED_OBSERVATION',
+          },
+        ],
+      },
+    ],
+  });
+  render(<QuoteCoveragePanel warrantId="warrant" />);
+  expect(request).not.toHaveBeenCalled();
+  fireEvent.click(screen.getByRole('button', { name: 'Kursversorgung lesen' }));
+  expect(
+    await screen.findByText(/Kursroute eingerichtet.*kein verifizierter Geldkurs/),
+  ).toBeVisible();
+  expect(screen.getByText('Automatischer Kursabruf: Erster Abruf steht aus')).toBeVisible();
+  expect(screen.getByText(/gettex \(verzögert\) · MUND · EUR/)).toBeVisible();
+  expect(request.mock.calls[0][0]).toMatch(/\/warrants\/quote-coverage\?warrant_id=warrant$/);
+  expect(request.mock.calls[0][1]).toEqual({ signal: expect.any(AbortSignal) });
+  expect(screen.queryByLabelText('Kursquellen nach Emittent')).not.toBeInTheDocument();
+});
+
+it('shows an ambiguous gettex match without sending the user to technical fields', async () => {
+  request.mockResolvedValue({
+    ...report,
+    items: [
+      {
+        ...item,
+        coverage: 'NO_USABLE_ROUTE',
+        routes: [],
+        discovery_reasons: ['GETTEX_DISCOVERY_AMBIGUOUS_MIC'],
+      },
+    ],
+  });
+  render(<QuoteCoveragePanel warrantId="warrant" />);
+  fireEvent.click(screen.getByRole('button'));
+  expect(await screen.findByText('Keine verifizierte Kursroute verfügbar.')).toBeVisible();
+  expect(screen.getByText(/an beiden gettex-Handelsplätzen gefunden/)).toBeVisible();
+  expect(screen.queryByRole('textbox')).not.toBeInTheDocument();
+});

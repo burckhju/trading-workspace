@@ -1,6 +1,7 @@
 """A diagnostic GET never calls providers, schedules jobs, or changes mappings."""
 
 from typing import Annotated
+from uuid import UUID
 
 from fastapi import APIRouter, Depends, Request
 
@@ -43,17 +44,19 @@ def get_position_quote_coverage_service(
 async def warrant_quote_coverage(
     request: Request,
     service: Annotated[QuoteCoverageService, Depends(get_quote_coverage_service)],
+    warrant_id: UUID | None = None,
 ) -> CoverageReport:
     runtime: MarketDataRefreshRuntime = request.app.state.market_data_refresh
-    return await service.report(runtime.workspace_id, runtime.status())
+    return await service.report(runtime.workspace_id, runtime.status(), warrant_id=warrant_id)
 
 
 @router.get("/positions/quote-coverage", response_model=PositionQuoteCoverageReport)
 async def position_quote_coverage(
     request: Request,
     service: Annotated[PositionQuoteCoverageService, Depends(get_position_quote_coverage_service)],
+    position_id: UUID | None = None,
 ) -> PositionQuoteCoverageReport:
     """Project persisted position source decisions from stored evidence only."""
 
     runtime: MarketDataRefreshRuntime = request.app.state.market_data_refresh
-    return await service.report(runtime.workspace_id, runtime.status())
+    return await service.report(runtime.workspace_id, runtime.status(), position_id=position_id)

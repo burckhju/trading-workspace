@@ -211,14 +211,89 @@ function RouteEvidence({ route }: { route: Route }) {
   );
 }
 
-export function QuoteCoveragePanel() {
+const gettexSetupLabels: Record<string, string> = {
+  GETTEX_ROUTE_SETUP_PENDING: 'Die Prüfung der gettex-Notierung steht aus.',
+  GETTEX_ROUTE_SETUP_DISABLED: 'Die gettex-Quelle ist deaktiviert.',
+  GETTEX_AUTOMATION_DISABLED: 'Die automatische Einrichtung ist ausgeschaltet.',
+  GETTEX_DISCOVERY_DISABLED: 'Die gettex-Quelle ist deaktiviert.',
+  GETTEX_DISCOVERY_INVALID_ISIN: 'Für die Prüfung fehlt eine gültige ISIN.',
+  GETTEX_DISCOVERY_SOURCE_ERROR: 'Die gettex-Datei konnte nicht geprüft werden.',
+  GETTEX_DISCOVERY_UNVERIFIED_PUBLICATION:
+    'Eine gettex-Datei enthält keine eindeutig lesbare Kurspublikation.',
+  GETTEX_DISCOVERY_UNVERIFIED_ROW_FORMAT:
+    'Die Schreibweise der ISIN in der gettex-Datei ist nicht eindeutig belegt.',
+  GETTEX_DISCOVERY_INCOMPLETE_SCAN: 'Die Prüfung der gettex-Datei ist unvollständig.',
+  GETTEX_DISCOVERY_PRODUCT_NOT_ELIGIBLE: 'Für dieses Produkt ist die Einrichtung nicht verfügbar.',
+  GETTEX_DISCOVERY_IDENTITY_CHANGED: 'Die Produktkennung hat sich seit der Anforderung geändert.',
+  GETTEX_DISCOVERY_INACTIVE_OR_MISSING_REFERENCE:
+    'Die Referenzdaten zum gettex-Handelsplatz oder zur Kurswährung sind unvollständig.',
+  GETTEX_DISCOVERY_EVIDENCE_MISMATCH: 'Der gettex-Beleg passt nicht zur Produktkennung.',
+  GETTEX_DISCOVERY_CONCURRENT_CONFLICT:
+    'Eine gleichzeitige Änderung hat die Einrichtung unterbrochen.',
+  GETTEX_DISCOVERY_NO_MATCH: 'Im geprüften gettex-Zeitfenster fehlt ein Treffer für diese ISIN.',
+  GETTEX_DISCOVERY_AMBIGUOUS_MIC: 'Die ISIN wurde an beiden gettex-Handelsplätzen gefunden.',
+  GETTEX_DISCOVERY_MISSING_BID: 'In der geprüften gettex-Datei fehlt der Geldkurs.',
+  GETTEX_DISCOVERY_WINDOWS_DIFFER: 'Die gettex-Dateien decken verschiedene Zeitfenster ab.',
+  GETTEX_DISCOVERY_EXISTING_LISTING_CONFLICT:
+    'Die vorhandene Notierung widerspricht dem Quellenbeleg.',
+  GETTEX_DISCOVERY_EXISTING_MAPPING_CONFLICT:
+    'Eine vorhandene Quellenzuordnung verhindert die Einrichtung.',
+};
+
+function SingleWarrantCoverage({ item, report }: { item?: Item; report: Report }) {
+  if (!item) return <p>Kein Kursversorgungsbericht für diesen Optionsschein vorhanden.</p>;
+  const verifiedRoutes = item.routes.filter(
+    (route) => route.configured && route.route_reason === 'ROUTE_IDENTITY_VERIFIED',
+  );
+  return (
+    <div className="mt-3 space-y-2 text-sm">
+      <p className="font-medium">
+        {item.coverage === 'NO_VERIFIED_QUOTE'
+          ? 'Kursroute eingerichtet. Noch kein verifizierter Geldkurs gespeichert.'
+          : item.coverage === 'NO_USABLE_ROUTE'
+            ? 'Keine verifizierte Kursroute verfügbar.'
+            : label(item.coverage)}
+      </p>
+      <p>Automatischer Kursabruf: {label(item.refresh_status)}</p>
+      {item.discovery_reasons.map((reason) => (
+        <p key={reason}>
+          {gettexSetupLabels[reason] ??
+            (reason.startsWith('GETTEX_ROW_')
+              ? 'Die geprüfte gettex-Kurszeile ist ungültig.'
+              : reason)}
+        </p>
+      ))}
+      {verifiedRoutes.map((route) => (
+        <details key={`${route.listing_id}:${route.provider}`}>
+          <summary className={`cursor-pointer ${focus}`}>
+            {route.provider === 'GETTEX_DELAYED' ? 'gettex (verzögert)' : route.provider}
+            {' · '}
+            {route.mic}
+            {' · '}
+            {route.currency}
+            {route.bid != null && ` · Geld ${route.bid} ${route.currency}`}
+          </summary>
+          <RouteEvidence route={route} />
+        </details>
+      ))}
+      <p className="text-xs text-slate-400">Prüfstand: {date(report.assessed_at)}</p>
+    </div>
+  );
+}
+
+export function QuoteCoveragePanel({ warrantId }: { warrantId?: string }) {
   const [report, setReport] = useState<Report | null>(null);
   const [error, setError] = useState(false);
   const [loading, setLoading] = useState(false);
   const [issuer, setIssuer] = useState('');
   const [onlyGaps, setOnlyGaps] = useState(false);
   const controller = useRef<AbortController | null>(null);
-  useEffect(() => () => controller.current?.abort(), []);
+  useEffect(() => {
+    setReport(null);
+    setError(false);
+    setLoading(false);
+    return () => controller.current?.abort();
+  }, [warrantId]);
 
   async function load() {
     controller.current?.abort();
@@ -228,8 +303,9 @@ export function QuoteCoveragePanel() {
     setError(false);
     setReport(null);
     try {
+      const query = warrantId ? `?warrant_id=${encodeURIComponent(warrantId)}` : '';
       const value = await requestJson<Report>(
-        `${environment.apiBaseUrl}/api/v1/market-data/warrants/quote-coverage`,
+        `${environment.apiBaseUrl}/api/v1/market-data/warrants/quote-coverage${query}`,
         { signal: current.signal },
       );
       if (!current.signal.aborted) setReport(value);
@@ -251,16 +327,17 @@ export function QuoteCoveragePanel() {
           )),
     ) ?? [];
 
+  const title = warrantId ? 'Kursversorgung des Optionsscheins' : 'Kursquellen im Depot';
   return (
     <section
-      aria-label="Kursquellen im Depot"
+      aria-label={title}
       className="mt-4 min-w-0 border-t border-slate-700 pt-4 [overflow-wrap:anywhere]"
     >
-      <h3 className="text-sm font-semibold">Kursquellen im Depot</h3>
+      <h3 className="text-sm font-semibold">{title}</h3>
       <p className="mt-2 text-sm text-slate-400">
-        Gespeicherte Zuordnungen und letzte verifizierte Beobachtungen je Optionsschein. Diese
-        Prüfung lädt keine Providerdaten und verändert keine Zuordnung. Kursalter, Abrufstatus und
-        Handelsfreigabe sind getrennt; keine Orderfreigabe.
+        {warrantId
+          ? 'Gespeicherte Notierung, Geldkurs und Abrufstand für dieses Produkt.'
+          : 'Gespeicherte Zuordnungen und letzte verifizierte Beobachtungen je Optionsschein. Diese Prüfung lädt keine Providerdaten und verändert keine Zuordnung. Kursalter, Abrufstatus und Handelsfreigabe sind getrennt; keine Orderfreigabe.'}
       </p>
       <button
         type="button"
@@ -268,7 +345,11 @@ export function QuoteCoveragePanel() {
         disabled={loading}
         className={`mt-3 rounded-lg border border-slate-700 px-3 py-2 text-sm ${focus}`}
       >
-        {loading ? 'Kursquellen werden geladen …' : 'Kursquellen im Depot prüfen'}
+        {loading
+          ? 'Kursquellen werden geladen …'
+          : warrantId
+            ? 'Kursversorgung lesen'
+            : 'Kursquellen im Depot prüfen'}
       </button>
       <p role="status" className="sr-only">
         {loading
@@ -282,7 +363,13 @@ export function QuoteCoveragePanel() {
           Kursquellen konnten nicht geladen werden. Erneut prüfen.
         </p>
       )}
-      {report && (
+      {report && warrantId && (
+        <SingleWarrantCoverage
+          report={report}
+          item={report.items.find((item) => item.warrant_id === warrantId)}
+        />
+      )}
+      {report && !warrantId && (
         <>
           <p className="mt-2 text-sm">
             Prüfstand: {date(report.assessed_at)} · {report.items.length} gehaltene Optionsscheine

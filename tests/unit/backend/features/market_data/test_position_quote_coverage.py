@@ -21,7 +21,10 @@ from app.features.market_data.service.position_quote_coverage import (
     PositionQuoteCoverageSummary,
     PositionQuoteSourceHealth,
 )
-from app.features.market_data.service.quote_coverage import ProductCoverage, RouteCoverage
+from app.features.market_data.service.quote_coverage import (
+    ProductCoverage,
+    RouteCoverage,
+)
 from app.main import create_application
 
 NOW = datetime(2026, 9, 19, 8, 0, tzinfo=UTC)
@@ -148,7 +151,7 @@ async def test_selected_position_projects_fresh_stored_quote_without_provider_re
     assert result.summary.bound_positions == 1
     assert result.summary.source_verified == 1
     assert result.summary.fresh_quote == 1
-    reader.open_positions.assert_awaited_once_with(workspace)
+    reader.open_positions.assert_awaited_once_with(workspace, position_id=None)
     products.report.assert_awaited_once()
 
 
@@ -278,3 +281,43 @@ def test_position_coverage_api_is_get_only_and_uses_runtime_workspace():
     assert response.json()["summary"]["open_positions"] == 0
     service.report.assert_awaited_once()
     assert client.post("/api/v1/market-data/positions/quote-coverage").status_code == 405
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize(
+    ("error", "expected"),
+    [
+        (None, PositionQuoteSourceHealth.MISSING_QUOTE),
+        ("GETTEX_DELAYED_ASK_INVALID", PositionQuoteSourceHealth.REFRESH_FAILED),
+    ],
+)
+async def test_new_selected_route_distinguishes_pending_and_failed_first_quote(error, expected):
+    workspace, row = record()
+    selected = replace(
+        route(row, observed_at=NOW, observation_status="NO_VERIFIED_OBSERVATION"),
+        bid=None,
+        ask=None,
+        observed_at=None,
+        retrieved_at=None,
+        refresh_error=error,
+    )
+    service, reader, products = service_for(workspace, row, product(row, selected))
+    report = await service.report(workspace, {}, as_of=NOW, position_id=row.position_id)
+    reader.open_positions.assert_awaited_once_with(workspace, position_id=row.position_id)
+    products.report.assert_awaited_once_with(workspace, {}, as_of=NOW, position_id=row.position_id)
+    (item,) = report.items
+    assert item.source_health is expected and item.source_verified
+    assert not item.monitoring_usable and item.bid is None
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize(("status", "budget"), [("OLDER_BID", 3600), ("BID_WITHIN_AGE_BUDGET", 0)])
+async def test_position_does_not_upgrade_older_bid_or_extend_explicit_age_budget(status, budget):
+    workspace, row = record()
+    selected = replace(
+        route(row, observed_at=NOW - timedelta(seconds=1), observation_status=status),
+        max_quote_age_seconds=budget,
+    )
+    service, _, _ = service_for(workspace, row, product(row, selected))
+    report = await service.report(workspace, {}, as_of=NOW)
+    assert report.items[0].source_health is PositionQuoteSourceHealth.STALE

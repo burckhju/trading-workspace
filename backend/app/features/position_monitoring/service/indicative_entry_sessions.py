@@ -57,8 +57,8 @@ async def read_review_session_count(
         if calendar is None:
             reasons.append("REVIEW_REFERENCE_CALENDAR_MISSING")
     material: dict[str, Any] = {
-        "calendar_quality": "CURRENT_DOCUMENT_REFERENCE_MARKET_ASSUMED",
-        "verification": VERIFICATION,
+        "calendar_quality": "CURRENT_DOCUMENT_REFERENCE_MARKET_ASSUMED" if not reasons else None,
+        "verification": VERIFICATION if calendar is not None else None,
         "product_revision_id": str(product.id) if product else None,
         "calendar_revision_id": str(calendar.id) if calendar else None,
         "calendar_fingerprint": calendar.fingerprint if calendar else None,
