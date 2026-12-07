@@ -16,7 +16,9 @@ damals gebundene Produkt. Die Zuordnung eines neuen Optionsscheins erfordert ein
 
 Die Migration lässt den Bestand ohne neuen Auftrag. Vorhandene Mappings und ausdrückliche
 Deaktivierungen werden respektiert. Fehlgeschlagene Versuche werden im konfigurierten
-Discovery-Intervall wiederholt. Netzwerkzugriffe laufen außerhalb der Produktanlage. Die
+Discovery-Intervall wiederholt. Bei zeitversetzter Veröffentlichung der beiden Handelsplätze
+prüft der Lauf einmal früher, sobald die kürzere Wartefrist für eine fehlende Datei verstrichen ist.
+Netzwerkzugriffe laufen außerhalb der Produktanlage. Die
 bestehenden Einstellungen für die automatische Positionsquellenauswahl gelten auch für die neue Route.
 
 **HSBC-Folgeschnitt beim Product-Owner.** Den bereits beobachteten KID-Host anhand eines

@@ -85,6 +85,36 @@ async def test_disabled_gettex_skips_setup_and_preserves_the_request(monkeypatch
 
 
 @pytest.mark.asyncio
+async def test_gettex_staggered_publication_rechecks_once_after_the_file_cooldown():
+    value = runtime()
+    item = RefreshInstrument(uuid4(), "Synthetic", "DE000SYN0013")
+    key = f"GETTEX_MAPPING:{item.id}:{item.isin}"
+    interval = value.settings.discovery_interval_seconds
+    cooldown = value.container.settings.market_data.gettex_delayed.unavailable_retry_seconds
+    clock = 1000
+    value.timer = lambda: clock
+    mismatch = {"status": "BLOCKED", "reason": "GETTEX_DISCOVERY_WINDOWS_DIFFER"}
+    operation = AsyncMock(side_effect=[mismatch, mismatch, {"status": "AVAILABLE"}])
+
+    await value._job(key, item, interval, operation)
+    assert value.jobs[key]["status"] == "BLOCKED"
+    assert value.jobs[key]["retry_after_seconds"] == cooldown
+    clock += cooldown - 1
+    await value._job(key, item, interval, operation)
+    assert operation.await_count == 1
+    clock += 1
+    await value._job(key, item, interval, operation)
+    assert operation.await_count == 2
+    assert value._due[key] == clock + interval
+    clock += cooldown
+    await value._job(key, item, interval, operation)
+    assert operation.await_count == 2
+    clock += interval - cooldown
+    await value._job(key, item, interval, operation)
+    assert value.jobs[key]["status"] == "AVAILABLE"
+
+
+@pytest.mark.asyncio
 async def test_item_errors_are_isolated_and_disabled_scheduler_is_inert(monkeypatch):
     value = runtime()
     items = [RefreshInstrument(uuid4(), "One", None), RefreshInstrument(uuid4(), "Two", None)]

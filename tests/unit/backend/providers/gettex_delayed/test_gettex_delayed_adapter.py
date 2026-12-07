@@ -972,21 +972,47 @@ async def test_discovery_rejects_missing_ambiguous_and_invalid_evidence(
 
 
 @pytest.mark.asyncio
-async def test_discovery_requires_matching_publication_windows(monkeypatch):
+async def test_discovery_recovers_when_second_mic_finishes_publishing(monkeypatch):
+    workspace = uuid4()
+    clock = 1000
+    published = False
+    calls = []
+    monkeypatch.setattr(gettex_module, "monotonic", lambda: clock)
+
     def handler(request):
-        if ".mund." in request.url.path:
+        name = request.url.path.split("/")[-1]
+        calls.append(name)
+        if ".mund." in name:
             return httpx.Response(200, content=_PAYLOAD)
-        if ".21.00." in request.url.path:
+        if ".21.00." in name and not published:
             return httpx.Response(404)
-        return httpx.Response(200, content=gzip.compress(b""))
+        clock_field = "20:55:00.000001" if ".21.00." in name else "20:40:00.000001"
+        row = f"{_ADDED_ISIN},{clock_field},EUR,1,1,2,1".encode()
+        return httpx.Response(200, content=gzip.compress(row))
 
     async with httpx.AsyncClient(transport=httpx.MockTransport(handler)) as client:
-        adapter = _adapter(client=client)
+        adapter = _adapter(client=client, unavailable_retry_seconds=60)
         monkeypatch.setattr(adapter, "_tracked_isins", AsyncMock(return_value=set()))
-        assert (
-            await adapter.discover_route(uuid4(), _ISIN, as_of=_AS_OF, discovery_isins=frozenset())
-            == "GETTEX_DISCOVERY_WINDOWS_DIFFER"
-        )
+
+        async def discover():
+            return await adapter.discover_route(
+                workspace,
+                _ISIN,
+                as_of=_AS_OF + timedelta(seconds=clock - 1000),
+                discovery_isins=frozenset(),
+            )
+
+        assert await discover() == "GETTEX_DISCOVERY_WINDOWS_DIFFER"
+        assert len(calls) == 3
+        published = True
+        clock += 59
+        assert await discover() == "GETTEX_DISCOVERY_WINDOWS_DIFFER"
+        assert len(calls) == 3
+        clock += 1
+        evidence = await discover()
+        assert evidence.mic == "MUND" and evidence.file_name == _FILE
+        assert evidence.other_file_name == calls[-1] == "pretrade.20260916.21.00.munc.csv.gz"
+        assert len(calls) == 4
 
 
 @pytest.mark.asyncio

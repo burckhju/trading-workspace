@@ -478,6 +478,19 @@ class MarketDataRefreshRuntime:
         try:
             details = dict(await operation())
             status = details.pop("status", "AVAILABLE")
+            if (
+                key.startswith("GETTEX_MAPPING:")
+                and details.get("reason") == "GETTEX_DISCOVERY_WINDOWS_DIFFER"
+                and previous.get("retry_after_seconds") is None
+            ):
+                # A slower MIC can miss the same publication on every hourly pass.
+                # Recheck once after the normal file-miss cooldown, then resume
+                # the regular interval if the publications still differ.
+                gettex = self.container.settings.market_data.gettex_delayed
+                cooldown = gettex.unavailable_retry_seconds
+                if cooldown < interval:
+                    retry_delay = cooldown
+                    details["retry_after_seconds"] = cooldown
             success_at = (
                 datetime.now(UTC) if status == "AVAILABLE" else previous.get("last_success_at")
             )
