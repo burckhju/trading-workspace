@@ -1,0 +1,30 @@
+{
+  "as_of": "2026-12-03",
+  "known_at": "2026-12-07T14:09:08+00:00",
+  "member_count": 503,
+  "count_by_gics": {
+    "10": 21,
+    "15": 24,
+    "20": 83,
+    "25": 48,
+    "30": 33,
+    "35": 60,
+    "40": 76,
+    "45": 76,
+    "50": 22,
+    "55": 30,
+    "60": 30
+  },
+  "price_series": 0,
+  "mode": "Isolated validation with v1.5.61 _decode_input and screen(snapshot, None)",
+  "technical_qualification": {
+    "NOT_EVALUABLE": 503
+  },
+  "selected_etfs": [
+    "XLK",
+    "XLY",
+    "XLP"
+  ],
+  "flow_observations": 220,
+  "members_sha256": "a2c093bc27c64ae743a98f9643796a5fb23a7c2cbc0f19da07f3ee31f7e0c75b"
+}
