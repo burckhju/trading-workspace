@@ -1,0 +1,9 @@
+Branch fix/pb-012-vergleich-nyse-kalender
+GitHub-Commit b321871cf2952bf731a5af80060dd74dbd654c39
+Tree 773b5a927ee6767a2c6605cd5693f985d9965053
+Basis 1e798dc6e59806d7c62b5ed60dbba39d5aa098b9 (v1.5.61)
+Getestet auf separat ausgechecktem, von GitHub zurückgelesenem Commit.
+
+PYTHONPATH=backend python -m pytest -q -c backend/pyproject.toml tests/unit/backend/features/scanner tests/unit/backend/tools/test_scanner_files.py tests/unit/backend/tools/test_scanner_prices.py tests/unit/backend/features/market_data/test_review_calendars.py
+.................................................................        [100%]
+65 passed in 3.14s

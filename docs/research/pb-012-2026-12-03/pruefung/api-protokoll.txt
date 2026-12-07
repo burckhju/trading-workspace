@@ -1,0 +1,5 @@
+Database PostgreSQL 17.12 on x86_64-pc-linux-gnu, compiled by gcc (Ubuntu 7.5.0-3ubuntu1~18.04) 7.5.0, 64-bit
+Alembic 20261206_0062
+demo HTTP import/run/read 201/201/200; replay identical; ff6ee18b-d1fa-4d00-bb1d-0326abb94198 636c17b9-4163-4f30-8f04-beccb37f1069 normalized 6016bc71b1b675e12f9e705abd4de8b5d375bbb7bfeea6bb6db36e032a64e95e ['XLE', 'XLB', 'XLI']
+market HTTP import/run/read 201/201/200; replay identical; e8aec0c3-b061-440e-abb3-b7f34c2e0c28 81a1929f-0fee-43f3-a829-71fa5f546ffe normalized aeee5932617660c24c0e76352ed648f3118c44053911e861c4a178c25a691bb4 ['XLK', 'XLY', 'XLP']
+Fresh API client verified both persisted runs

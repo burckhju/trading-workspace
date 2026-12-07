@@ -1,0 +1,346 @@
+{
+  "id": "ff6ee18b-d1fa-4d00-bb1d-0326abb94198",
+  "created_at": "2026-12-07T13:47:11.628502Z",
+  "sha256": "6016bc71b1b675e12f9e705abd4de8b5d375bbb7bfeea6bb6db36e032a64e95e",
+  "as_of": "2026-11-30",
+  "known_at": "2026-11-30T22:00:00Z",
+  "source": "Synthetische Beispieldaten · keine Marktbeobachtung",
+  "data_kind": "SYNTHETIC",
+  "universe_scope": "PARTIAL",
+  "expected_member_count": 503,
+  "member_count": 2,
+  "dataset_id": "636c17b9-4163-4f30-8f04-beccb37f1069",
+  "method_version": "1.0.0",
+  "governance": {
+    "model_key": "TOP_DOWN_CANDIDATE",
+    "status": "UNAVAILABLE",
+    "reason": "governed model not found"
+  },
+  "result": {
+    "model_version": "1.0.0",
+    "trend_model": "EOD_TREND_MOMENTUM",
+    "trend_model_version": "1.0.1",
+    "as_of": "2026-11-30",
+    "known_at": "2026-11-30T22:00:00+00:00",
+    "benchmark_symbol": "SPX",
+    "benchmark_price_source": "Synthetische Beispieldaten · keine Marktbeobachtung",
+    "market_context": "FAVORABLE",
+    "data_kind": "SYNTHETIC",
+    "universe_scope": "PARTIAL",
+    "price_basis": "SPLIT_ADJUSTED_USD_PRICE",
+    "expected_member_count": 503,
+    "member_count": 2,
+    "candidate_model_version": null,
+    "candidate_model_schema": null,
+    "sectors": [
+      {
+        "sector": "10",
+        "etf": "XLE",
+        "rank": 1,
+        "selected": true,
+        "flow_20d_usd": "24000000",
+        "flow_5d_usd": "6000000",
+        "flow_20d_pct_aum": "24",
+        "prior_aum_usd": "100000000",
+        "observed_flow_days_20d": 20,
+        "missing_flow_dates": [],
+        "flow_sources": [
+          "Synthetische Beispieldaten · keine Marktbeobachtung"
+        ],
+        "relative_strength_pct_points": "8.567600",
+        "long_trend": "POSITIVE",
+        "price_source": "Synthetische Beispieldaten · keine Marktbeobachtung",
+        "reasons": []
+      },
+      {
+        "sector": "15",
+        "etf": "XLB",
+        "rank": 2,
+        "selected": true,
+        "flow_20d_usd": "22000000",
+        "flow_5d_usd": "5500000",
+        "flow_20d_pct_aum": "22",
+        "prior_aum_usd": "100000000",
+        "observed_flow_days_20d": 20,
+        "missing_flow_dates": [],
+        "flow_sources": [
+          "Synthetische Beispieldaten · keine Marktbeobachtung"
+        ],
+        "relative_strength_pct_points": "8.945100",
+        "long_trend": "POSITIVE",
+        "price_source": "Synthetische Beispieldaten · keine Marktbeobachtung",
+        "reasons": []
+      },
+      {
+        "sector": "20",
+        "etf": "XLI",
+        "rank": 3,
+        "selected": true,
+        "flow_20d_usd": "20000000",
+        "flow_5d_usd": "5000000",
+        "flow_20d_pct_aum": "20",
+        "prior_aum_usd": "100000000",
+        "observed_flow_days_20d": 20,
+        "missing_flow_dates": [],
+        "flow_sources": [
+          "Synthetische Beispieldaten · keine Marktbeobachtung"
+        ],
+        "relative_strength_pct_points": "9.306900",
+        "long_trend": "POSITIVE",
+        "price_source": "Synthetische Beispieldaten · keine Marktbeobachtung",
+        "reasons": []
+      },
+      {
+        "sector": "25",
+        "etf": "XLY",
+        "rank": 4,
+        "selected": false,
+        "flow_20d_usd": "18000000",
+        "flow_5d_usd": "4500000",
+        "flow_20d_pct_aum": "18",
+        "prior_aum_usd": "100000000",
+        "observed_flow_days_20d": 20,
+        "missing_flow_dates": [],
+        "flow_sources": [
+          "Synthetische Beispieldaten · keine Marktbeobachtung"
+        ],
+        "relative_strength_pct_points": "9.654000",
+        "long_trend": "POSITIVE",
+        "price_source": "Synthetische Beispieldaten · keine Marktbeobachtung",
+        "reasons": []
+      },
+      {
+        "sector": "30",
+        "etf": "XLP",
+        "rank": 5,
+        "selected": false,
+        "flow_20d_usd": "16000000",
+        "flow_5d_usd": "4000000",
+        "flow_20d_pct_aum": "16",
+        "prior_aum_usd": "100000000",
+        "observed_flow_days_20d": 20,
+        "missing_flow_dates": [],
+        "flow_sources": [
+          "Synthetische Beispieldaten · keine Marktbeobachtung"
+        ],
+        "relative_strength_pct_points": "9.987200",
+        "long_trend": "POSITIVE",
+        "price_source": "Synthetische Beispieldaten · keine Marktbeobachtung",
+        "reasons": []
+      },
+      {
+        "sector": "35",
+        "etf": "XLV",
+        "rank": 6,
+        "selected": false,
+        "flow_20d_usd": "14000000",
+        "flow_5d_usd": "3500000",
+        "flow_20d_pct_aum": "14",
+        "prior_aum_usd": "100000000",
+        "observed_flow_days_20d": 20,
+        "missing_flow_dates": [],
+        "flow_sources": [
+          "Synthetische Beispieldaten · keine Marktbeobachtung"
+        ],
+        "relative_strength_pct_points": "10.307500",
+        "long_trend": "POSITIVE",
+        "price_source": "Synthetische Beispieldaten · keine Marktbeobachtung",
+        "reasons": []
+      },
+      {
+        "sector": "40",
+        "etf": "XLF",
+        "rank": 7,
+        "selected": false,
+        "flow_20d_usd": "12000000",
+        "flow_5d_usd": "3000000",
+        "flow_20d_pct_aum": "12",
+        "prior_aum_usd": "100000000",
+        "observed_flow_days_20d": 20,
+        "missing_flow_dates": [],
+        "flow_sources": [
+          "Synthetische Beispieldaten · keine Marktbeobachtung"
+        ],
+        "relative_strength_pct_points": "10.615400",
+        "long_trend": "POSITIVE",
+        "price_source": "Synthetische Beispieldaten · keine Marktbeobachtung",
+        "reasons": []
+      },
+      {
+        "sector": "45",
+        "etf": "XLK",
+        "rank": 8,
+        "selected": false,
+        "flow_20d_usd": "10000000",
+        "flow_5d_usd": "2500000",
+        "flow_20d_pct_aum": "10",
+        "prior_aum_usd": "100000000",
+        "observed_flow_days_20d": 20,
+        "missing_flow_dates": [],
+        "flow_sources": [
+          "Synthetische Beispieldaten · keine Marktbeobachtung"
+        ],
+        "relative_strength_pct_points": "10.911800",
+        "long_trend": "POSITIVE",
+        "price_source": "Synthetische Beispieldaten · keine Marktbeobachtung",
+        "reasons": []
+      },
+      {
+        "sector": "50",
+        "etf": "XLC",
+        "rank": 9,
+        "selected": false,
+        "flow_20d_usd": "8000000",
+        "flow_5d_usd": "2000000",
+        "flow_20d_pct_aum": "8",
+        "prior_aum_usd": "100000000",
+        "observed_flow_days_20d": 20,
+        "missing_flow_dates": [],
+        "flow_sources": [
+          "Synthetische Beispieldaten · keine Marktbeobachtung"
+        ],
+        "relative_strength_pct_points": "11.197200",
+        "long_trend": "POSITIVE",
+        "price_source": "Synthetische Beispieldaten · keine Marktbeobachtung",
+        "reasons": []
+      },
+      {
+        "sector": "55",
+        "etf": "XLU",
+        "rank": 10,
+        "selected": false,
+        "flow_20d_usd": "6000000",
+        "flow_5d_usd": "1500000",
+        "flow_20d_pct_aum": "6",
+        "prior_aum_usd": "100000000",
+        "observed_flow_days_20d": 20,
+        "missing_flow_dates": [],
+        "flow_sources": [
+          "Synthetische Beispieldaten · keine Marktbeobachtung"
+        ],
+        "relative_strength_pct_points": "11.472300",
+        "long_trend": "POSITIVE",
+        "price_source": "Synthetische Beispieldaten · keine Marktbeobachtung",
+        "reasons": []
+      },
+      {
+        "sector": "60",
+        "etf": "XLRE",
+        "rank": 11,
+        "selected": false,
+        "flow_20d_usd": "4000000",
+        "flow_5d_usd": "1000000",
+        "flow_20d_pct_aum": "4",
+        "prior_aum_usd": "100000000",
+        "observed_flow_days_20d": 20,
+        "missing_flow_dates": [],
+        "flow_sources": [
+          "Synthetische Beispieldaten · keine Marktbeobachtung"
+        ],
+        "relative_strength_pct_points": "11.737600",
+        "long_trend": "POSITIVE",
+        "price_source": "Synthetische Beispieldaten · keine Marktbeobachtung",
+        "reasons": []
+      }
+    ],
+    "stocks": [
+      {
+        "symbol": "DEMO-A",
+        "name": "Beispielaktie DEMO-A",
+        "sector": "10",
+        "status": "NOT_EVALUABLE",
+        "technical_qualification": "NOT_EVALUABLE",
+        "relative_strength_pct_points": "8.265800",
+        "medium_trend": "POSITIVE",
+        "long_trend": "POSITIVE",
+        "close": "200.6",
+        "currency": "USD",
+        "sma_50": "185.900000",
+        "sma_200": "140.900000",
+        "high_52w": "201.1",
+        "distance_high_52w_pct": "-0.2486325211337642963699651900",
+        "quality": "GOOD",
+        "price_source": "Synthetische Beispieldaten · keine Marktbeobachtung",
+        "fundamentals_source": "Synthetische Beispieldaten · keine Marktbeobachtung",
+        "fundamentals_period_end": "2026-09-30",
+        "fundamentals_known_at": "2026-11-30T22:00:00Z",
+        "revenue_growth_pct": "10",
+        "eps_growth_pct": "12",
+        "outlook": "Beispielannahme: stabil",
+        "forward_pe": "18",
+        "peers": [
+          {
+            "symbol": "DEMO-P1",
+            "forward_pe": "17"
+          },
+          {
+            "symbol": "DEMO-P2",
+            "forward_pe": "21"
+          }
+        ],
+        "setup_source": "Synthetische Beispieldaten · keine Marktbeobachtung",
+        "setup_known_at": "2026-11-30T22:00:00Z",
+        "setup_as_of": "2026-11-30",
+        "entry": "200",
+        "stop": "195",
+        "target1": "213",
+        "target2": "220",
+        "crv": "2.6",
+        "reasons": [
+          "Aktives Kandidatenmodell fehlt."
+        ]
+      },
+      {
+        "symbol": "DEMO-B",
+        "name": "Beispielaktie DEMO-B",
+        "sector": "15",
+        "status": "NOT_EVALUABLE",
+        "technical_qualification": "NOT_EVALUABLE",
+        "relative_strength_pct_points": "5.004400",
+        "medium_trend": "POSITIVE",
+        "long_trend": "POSITIVE",
+        "close": "150.4",
+        "currency": "USD",
+        "sma_50": "140.600000",
+        "sma_200": "110.600000",
+        "high_52w": "150.9",
+        "distance_high_52w_pct": "-0.3313452617627567925778661400",
+        "quality": "GOOD",
+        "price_source": "Synthetische Beispieldaten · keine Marktbeobachtung",
+        "fundamentals_source": "Synthetische Beispieldaten · keine Marktbeobachtung",
+        "fundamentals_period_end": "2026-09-30",
+        "fundamentals_known_at": "2026-11-30T22:00:00Z",
+        "revenue_growth_pct": "10",
+        "eps_growth_pct": "12",
+        "outlook": "Beispielannahme: stabil",
+        "forward_pe": "18",
+        "peers": [
+          {
+            "symbol": "DEMO-P1",
+            "forward_pe": "17"
+          },
+          {
+            "symbol": "DEMO-P2",
+            "forward_pe": "21"
+          }
+        ],
+        "setup_source": null,
+        "setup_known_at": null,
+        "setup_as_of": null,
+        "entry": null,
+        "stop": null,
+        "target1": null,
+        "target2": null,
+        "crv": null,
+        "reasons": [
+          "Aktives Kandidatenmodell fehlt.",
+          "Für das Planungsszenario fehlen belegte Kursmarken."
+        ]
+      }
+    ],
+    "reasons": [
+      "Die Aktienauswahl umfasst nur das ausgewiesene Teiluniversum.",
+      "Zum Stichtag ist kein ausführbares Kandidatenmodell belegt."
+    ]
+  }
+}

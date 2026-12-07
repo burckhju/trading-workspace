@@ -1,0 +1,180 @@
+[
+  {
+    "date": "2026-11-05",
+    "url": "https://etfiq.com/data/flows/daily/2026-11-05.json",
+    "retrieved_at": "2026-12-07T13:46:14+00:00",
+    "http_status": 200,
+    "size": 981189,
+    "sha256": "e842c797be828df8e3f84c7a41e60c9cfb6434e704069d86bb39b9993e6b689f",
+    "funds_observed": 11
+  },
+  {
+    "date": "2026-11-06",
+    "url": "https://etfiq.com/data/flows/daily/2026-11-06.json",
+    "retrieved_at": "2026-12-07T13:46:14+00:00",
+    "http_status": 200,
+    "size": 1263679,
+    "sha256": "97caae3b06d32eac56f84d7f3a3a6590f8b071ba8b5fd17761ae0d48a4c84d65",
+    "funds_observed": 11
+  },
+  {
+    "date": "2026-11-09",
+    "url": "https://etfiq.com/data/flows/daily/2026-11-09.json",
+    "retrieved_at": "2026-12-07T13:46:14+00:00",
+    "http_status": 200,
+    "size": 1312448,
+    "sha256": "d95637e074a09ea301d1fc49ceab19975be94d9ad24987d698a6c7f23803cbba",
+    "funds_observed": 11
+  },
+  {
+    "date": "2026-11-10",
+    "url": "https://etfiq.com/data/flows/daily/2026-11-10.json",
+    "retrieved_at": "2026-12-07T13:46:14+00:00",
+    "http_status": 200,
+    "size": 1340359,
+    "sha256": "8a763ff3c2dae720bc95cd72cb2a53076c53a671ec1cf81c666d4d77e852495f",
+    "funds_observed": 11
+  },
+  {
+    "date": "2026-11-11",
+    "url": "https://etfiq.com/data/flows/daily/2026-11-11.json",
+    "retrieved_at": "2026-12-07T13:46:16+00:00",
+    "http_status": 200,
+    "size": 1363992,
+    "sha256": "571645a176c7b6d4072decb31166a914a313cd24565b6d4b9700bb7df4cf83cd",
+    "funds_observed": 11
+  },
+  {
+    "date": "2026-11-12",
+    "url": "https://etfiq.com/data/flows/daily/2026-11-12.json",
+    "retrieved_at": "2026-12-07T13:46:16+00:00",
+    "http_status": 200,
+    "size": 1289643,
+    "sha256": "f49a6f490705c8906c46fd6d955413847777bd543c18dc7702e392ea275b70e0",
+    "funds_observed": 11
+  },
+  {
+    "date": "2026-11-13",
+    "url": "https://etfiq.com/data/flows/daily/2026-11-13.json",
+    "retrieved_at": "2026-12-07T13:46:16+00:00",
+    "http_status": 200,
+    "size": 1053893,
+    "sha256": "58321d83c2d682d440f81624897e165b562b86bdc983ffc59188817b7509c51f",
+    "funds_observed": 0
+  },
+  {
+    "date": "2026-11-16",
+    "url": "https://etfiq.com/data/flows/daily/2026-11-16.json",
+    "retrieved_at": "2026-12-07T13:46:16+00:00",
+    "http_status": 200,
+    "size": 1256703,
+    "sha256": "f19f8677a9cf8039dea469eea7ce3d8745e461ffeb2aadf5743ac65e23d7fae9",
+    "funds_observed": 11
+  },
+  {
+    "date": "2026-11-17",
+    "url": "https://etfiq.com/data/flows/daily/2026-11-17.json",
+    "retrieved_at": "2026-12-07T13:46:19+00:00",
+    "http_status": 200,
+    "size": 1135936,
+    "sha256": "cf04bdfd9a121054422239342097ff754ddd9ea2dcfa9dc2b62fe8fce2dddcf1",
+    "funds_observed": 11
+  },
+  {
+    "date": "2026-11-18",
+    "url": "https://etfiq.com/data/flows/daily/2026-11-18.json",
+    "retrieved_at": "2026-12-07T13:46:19+00:00",
+    "http_status": 200,
+    "size": 1232013,
+    "sha256": "fcb9597430b62ed54d9631cc9b36f30dd6c4d71eec140524adc8beab8c7f0cb9",
+    "funds_observed": 11
+  },
+  {
+    "date": "2026-11-19",
+    "url": "https://etfiq.com/data/flows/daily/2026-11-19.json",
+    "retrieved_at": "2026-12-07T13:46:19+00:00",
+    "http_status": 200,
+    "size": 1173617,
+    "sha256": "c3c1422edfbf2267522dcef5af7287f6fe6e2c02b8fac5fb6e230263fc6a3810",
+    "funds_observed": 11
+  },
+  {
+    "date": "2026-11-20",
+    "url": "https://etfiq.com/data/flows/daily/2026-11-20.json",
+    "retrieved_at": "2026-12-07T13:46:19+00:00",
+    "http_status": 200,
+    "size": 1281452,
+    "sha256": "b1bcaf68aca6252c9b152be9fd279093d0a7ca21268042184ab3e26243985bf2",
+    "funds_observed": 11
+  },
+  {
+    "date": "2026-11-23",
+    "url": "https://etfiq.com/data/flows/daily/2026-11-23.json",
+    "retrieved_at": "2026-12-07T13:46:22+00:00",
+    "http_status": 200,
+    "size": 1214714,
+    "sha256": "7010ecefd459886591649e42f23be22ddf7acc635e8c17731ee1c9e98f3cee9b",
+    "funds_observed": 11
+  },
+  {
+    "date": "2026-11-24",
+    "url": "https://etfiq.com/data/flows/daily/2026-11-24.json",
+    "retrieved_at": "2026-12-07T13:46:22+00:00",
+    "http_status": 200,
+    "size": 1186669,
+    "sha256": "b4dc284605c84eefbd1244e7a60bf2800e7f59988c3709c8bcab8d82b2bb9cce",
+    "funds_observed": 11
+  },
+  {
+    "date": "2026-11-25",
+    "url": "https://etfiq.com/data/flows/daily/2026-11-25.json",
+    "retrieved_at": "2026-12-07T13:46:22+00:00",
+    "http_status": 200,
+    "size": 1309502,
+    "sha256": "7ec887ef7bc717022c01ca345ef40ffb75dc4a7b0d17278dbc6740c8846b2e66",
+    "funds_observed": 11
+  },
+  {
+    "date": "2026-11-27",
+    "url": "https://etfiq.com/data/flows/daily/2026-11-27.json",
+    "retrieved_at": "2026-12-07T13:46:22+00:00",
+    "http_status": 200,
+    "size": 1287044,
+    "sha256": "7704db7141b4dbf08368cfe195f9182bf354f36aea281c52d399de2f180b60dc",
+    "funds_observed": 11
+  },
+  {
+    "date": "2026-11-30",
+    "url": "https://etfiq.com/data/flows/daily/2026-11-30.json",
+    "retrieved_at": "2026-12-07T13:46:24+00:00",
+    "http_status": 200,
+    "size": 1199039,
+    "sha256": "c6bc6ddb32e7a61ddc1cb1462e74e097310010723fed290494b5054f384b9f17",
+    "funds_observed": 11
+  },
+  {
+    "date": "2026-12-01",
+    "url": "https://etfiq.com/data/flows/daily/2026-12-01.json",
+    "retrieved_at": "2026-12-07T13:46:24+00:00",
+    "http_status": 404,
+    "funds_observed": 0
+  },
+  {
+    "date": "2026-12-02",
+    "url": "https://etfiq.com/data/flows/daily/2026-12-02.json",
+    "retrieved_at": "2026-12-07T13:46:25+00:00",
+    "http_status": 200,
+    "size": 1154511,
+    "sha256": "c9ce6b33ac6f249b7357392bd06ca729fa5a84778403dc0bee7263f41e49ada5",
+    "funds_observed": 11
+  },
+  {
+    "date": "2026-12-03",
+    "url": "https://etfiq.com/data/flows/daily/2026-12-03.json",
+    "retrieved_at": "2026-12-07T13:46:24+00:00",
+    "http_status": 200,
+    "size": 1221028,
+    "sha256": "a26e0e56ff4fa6860fc7337c81e6c9cc55a19aabb8c805d4bc70491a72cfe11b",
+    "funds_observed": 11
+  }
+]

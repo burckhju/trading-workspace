@@ -1,0 +1,12 @@
+Rang,ETF,GICS_Code,Sektor,Nettofluss_20T_USD,Nettofluss_5T_USD,Handelstage,Nullwerte,Ausgewaehlt,Datenstichtag,Quelle
+1,XLK,45,Informationstechnologie,3298937743,808823838,20,0,ja,2026-12-03,ETFIQ · https://etfiq.com/funds/xlk
+2,XLY,25,Zyklischer Konsum,1019833320,946888871,20,0,ja,2026-12-03,ETFIQ · https://etfiq.com/funds/xly
+3,XLP,30,Basiskonsum,807467030,198511193,20,0,ja,2026-12-03,ETFIQ · https://etfiq.com/funds/xlp
+4,XLRE,60,Immobilien,-50210859,4082599,20,4,nein,2026-12-03,ETFIQ · https://etfiq.com/funds/xlre
+5,XLI,20,Industrie,-137783205,-1627868,20,0,nein,2026-12-03,ETFIQ · https://etfiq.com/funds/xli
+6,XLB,15,Grundstoffe,-201563239,126156576,20,2,nein,2026-12-03,ETFIQ · https://etfiq.com/funds/xlb
+7,XLF,40,Finanzen,-251761592,-552515780,20,0,nein,2026-12-03,ETFIQ · https://etfiq.com/funds/xlf
+8,XLC,50,Kommunikationsdienste,-386547037,-152066567,20,0,nein,2026-12-03,ETFIQ · https://etfiq.com/funds/xlc
+9,XLU,55,Versorger,-651033088,44394270,20,1,nein,2026-12-03,ETFIQ · https://etfiq.com/funds/xlu
+10,XLV,35,Gesundheit,-1754366554,-92960238,20,0,nein,2026-12-03,ETFIQ · https://etfiq.com/funds/xlv
+11,XLE,10,Energie,-1830403097,204552906,20,0,nein,2026-12-03,ETFIQ · https://etfiq.com/funds/xle

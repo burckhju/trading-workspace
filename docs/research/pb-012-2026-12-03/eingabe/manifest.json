@@ -1,0 +1,11 @@
+{
+  "schema_version": "1",
+  "data_kind": "MARKET",
+  "universe_scope": "PARTIAL",
+  "expected_member_count": 503,
+  "as_of": "2026-12-03",
+  "known_at": "2026-12-07T13:45:13+00:00",
+  "benchmark_symbol": "SPX",
+  "price_basis": "SPLIT_ADJUSTED_USD_PRICE",
+  "source": "ETFIQ (etfiq.com), Daily Fund Flows, Stand 03.12.2026 · https://etfiq.com/methodology/flows · 11 Sektor-ETFs, nur Nettofondsflüsse. S&P-500-Indexumfang 503 laut State Street, Index Characteristics am 03.12.2026."
+}

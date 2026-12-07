@@ -1,0 +1,296 @@
+{
+  "id": "e8aec0c3-b061-440e-abb3-b7f34c2e0c28",
+  "created_at": "2026-12-07T13:47:11.687084Z",
+  "sha256": "aeee5932617660c24c0e76352ed648f3118c44053911e861c4a178c25a691bb4",
+  "as_of": "2026-12-03",
+  "known_at": "2026-12-07T13:45:13Z",
+  "source": "ETFIQ (etfiq.com), Daily Fund Flows, Stand 03.12.2026 · https://etfiq.com/methodology/flows · 11 Sektor-ETFs, nur Nettofondsflüsse. S&P-500-Indexumfang 503 laut State Street, Index Characteristics am 03.12.2026.",
+  "data_kind": "MARKET",
+  "universe_scope": "PARTIAL",
+  "expected_member_count": 503,
+  "member_count": 0,
+  "dataset_id": "81a1929f-0fee-43f3-a829-71fa5f546ffe",
+  "method_version": "1.0.0",
+  "governance": {
+    "model_key": "TOP_DOWN_CANDIDATE",
+    "status": "UNAVAILABLE",
+    "reason": "governed model not found"
+  },
+  "result": {
+    "model_version": "1.0.0",
+    "trend_model": "EOD_TREND_MOMENTUM",
+    "trend_model_version": "1.0.1",
+    "as_of": "2026-12-03",
+    "known_at": "2026-12-07T13:45:13+00:00",
+    "benchmark_symbol": "SPX",
+    "benchmark_price_source": null,
+    "market_context": "NOT_EVALUABLE",
+    "data_kind": "MARKET",
+    "universe_scope": "PARTIAL",
+    "price_basis": "SPLIT_ADJUSTED_USD_PRICE",
+    "expected_member_count": 503,
+    "member_count": 0,
+    "candidate_model_version": null,
+    "candidate_model_schema": null,
+    "sectors": [
+      {
+        "sector": "45",
+        "etf": "XLK",
+        "rank": 1,
+        "selected": true,
+        "flow_20d_usd": "3298937743",
+        "flow_5d_usd": "808823838",
+        "flow_20d_pct_aum": null,
+        "prior_aum_usd": null,
+        "observed_flow_days_20d": 20,
+        "missing_flow_dates": [],
+        "flow_sources": [
+          "ETFIQ (etfiq.com), XLK daily flows, as of 2026-12-03, https://etfiq.com/data/flows/funds/xlk.json · SHA-256 f3fe9057e2ab7bc79a3e9f4d44c3bad7e8182cb0e7f94c5595be857717fe7ba8"
+        ],
+        "relative_strength_pct_points": null,
+        "long_trend": "NOT_EVALUABLE",
+        "price_source": null,
+        "reasons": [
+          "Für den Sektortrend fehlen 200 vollständige Handelstage.",
+          "Für den Marktvergleich fehlen 61 gemeinsame Kurse.",
+          "Fondsvermögen vor dem ersten Handelstag fehlt."
+        ]
+      },
+      {
+        "sector": "25",
+        "etf": "XLY",
+        "rank": 2,
+        "selected": true,
+        "flow_20d_usd": "1019833320",
+        "flow_5d_usd": "946888871",
+        "flow_20d_pct_aum": null,
+        "prior_aum_usd": null,
+        "observed_flow_days_20d": 20,
+        "missing_flow_dates": [],
+        "flow_sources": [
+          "ETFIQ (etfiq.com), XLY daily flows, as of 2026-12-03, https://etfiq.com/data/flows/funds/xly.json · SHA-256 dc3b6c31948a808d7cc32985c6e1fe2a0eedb7c87e6ceb71dc987ad653ef257c"
+        ],
+        "relative_strength_pct_points": null,
+        "long_trend": "NOT_EVALUABLE",
+        "price_source": null,
+        "reasons": [
+          "Für den Sektortrend fehlen 200 vollständige Handelstage.",
+          "Für den Marktvergleich fehlen 61 gemeinsame Kurse.",
+          "Fondsvermögen vor dem ersten Handelstag fehlt."
+        ]
+      },
+      {
+        "sector": "30",
+        "etf": "XLP",
+        "rank": 3,
+        "selected": true,
+        "flow_20d_usd": "807467030",
+        "flow_5d_usd": "198511193",
+        "flow_20d_pct_aum": null,
+        "prior_aum_usd": null,
+        "observed_flow_days_20d": 20,
+        "missing_flow_dates": [],
+        "flow_sources": [
+          "ETFIQ (etfiq.com), XLP daily flows, as of 2026-12-03, https://etfiq.com/data/flows/funds/xlp.json · SHA-256 f16e94e9d39e2f449c00201b0b37649bce8229df71dead32f88f1cb6f7badc81"
+        ],
+        "relative_strength_pct_points": null,
+        "long_trend": "NOT_EVALUABLE",
+        "price_source": null,
+        "reasons": [
+          "Für den Sektortrend fehlen 200 vollständige Handelstage.",
+          "Für den Marktvergleich fehlen 61 gemeinsame Kurse.",
+          "Fondsvermögen vor dem ersten Handelstag fehlt."
+        ]
+      },
+      {
+        "sector": "60",
+        "etf": "XLRE",
+        "rank": 4,
+        "selected": false,
+        "flow_20d_usd": "-50210859",
+        "flow_5d_usd": "4082599",
+        "flow_20d_pct_aum": null,
+        "prior_aum_usd": null,
+        "observed_flow_days_20d": 20,
+        "missing_flow_dates": [],
+        "flow_sources": [
+          "ETFIQ (etfiq.com), XLRE daily flows, as of 2026-12-03, https://etfiq.com/data/flows/funds/xlre.json · SHA-256 ccafe7c43d50c12786ad37490451057cbd9acd6b8f7c9e1847dc1603f4a627c0"
+        ],
+        "relative_strength_pct_points": null,
+        "long_trend": "NOT_EVALUABLE",
+        "price_source": null,
+        "reasons": [
+          "Für den Sektortrend fehlen 200 vollständige Handelstage.",
+          "Für den Marktvergleich fehlen 61 gemeinsame Kurse.",
+          "Fondsvermögen vor dem ersten Handelstag fehlt."
+        ]
+      },
+      {
+        "sector": "20",
+        "etf": "XLI",
+        "rank": 5,
+        "selected": false,
+        "flow_20d_usd": "-137783205",
+        "flow_5d_usd": "-1627868",
+        "flow_20d_pct_aum": null,
+        "prior_aum_usd": null,
+        "observed_flow_days_20d": 20,
+        "missing_flow_dates": [],
+        "flow_sources": [
+          "ETFIQ (etfiq.com), XLI daily flows, as of 2026-12-03, https://etfiq.com/data/flows/funds/xli.json · SHA-256 1a45723f979c0a3daa5f237926e84b1aeca5c321e1b32c4d47029df358df4bf4"
+        ],
+        "relative_strength_pct_points": null,
+        "long_trend": "NOT_EVALUABLE",
+        "price_source": null,
+        "reasons": [
+          "Für den Sektortrend fehlen 200 vollständige Handelstage.",
+          "Für den Marktvergleich fehlen 61 gemeinsame Kurse.",
+          "Fondsvermögen vor dem ersten Handelstag fehlt."
+        ]
+      },
+      {
+        "sector": "15",
+        "etf": "XLB",
+        "rank": 6,
+        "selected": false,
+        "flow_20d_usd": "-201563239",
+        "flow_5d_usd": "126156576",
+        "flow_20d_pct_aum": null,
+        "prior_aum_usd": null,
+        "observed_flow_days_20d": 20,
+        "missing_flow_dates": [],
+        "flow_sources": [
+          "ETFIQ (etfiq.com), XLB daily flows, as of 2026-12-03, https://etfiq.com/data/flows/funds/xlb.json · SHA-256 a9fb26ca453cdc60af95245410c7da0eacd0045c45cabeb75c7bd024769a2743"
+        ],
+        "relative_strength_pct_points": null,
+        "long_trend": "NOT_EVALUABLE",
+        "price_source": null,
+        "reasons": [
+          "Für den Sektortrend fehlen 200 vollständige Handelstage.",
+          "Für den Marktvergleich fehlen 61 gemeinsame Kurse.",
+          "Fondsvermögen vor dem ersten Handelstag fehlt."
+        ]
+      },
+      {
+        "sector": "40",
+        "etf": "XLF",
+        "rank": 7,
+        "selected": false,
+        "flow_20d_usd": "-251761592",
+        "flow_5d_usd": "-552515780",
+        "flow_20d_pct_aum": null,
+        "prior_aum_usd": null,
+        "observed_flow_days_20d": 20,
+        "missing_flow_dates": [],
+        "flow_sources": [
+          "ETFIQ (etfiq.com), XLF daily flows, as of 2026-12-03, https://etfiq.com/data/flows/funds/xlf.json · SHA-256 8a5784cfe06c8d140f15c4e91b723577da7a47f3287d2330b9f9815e80cb0ab4"
+        ],
+        "relative_strength_pct_points": null,
+        "long_trend": "NOT_EVALUABLE",
+        "price_source": null,
+        "reasons": [
+          "Für den Sektortrend fehlen 200 vollständige Handelstage.",
+          "Für den Marktvergleich fehlen 61 gemeinsame Kurse.",
+          "Fondsvermögen vor dem ersten Handelstag fehlt."
+        ]
+      },
+      {
+        "sector": "50",
+        "etf": "XLC",
+        "rank": 8,
+        "selected": false,
+        "flow_20d_usd": "-386547037",
+        "flow_5d_usd": "-152066567",
+        "flow_20d_pct_aum": null,
+        "prior_aum_usd": null,
+        "observed_flow_days_20d": 20,
+        "missing_flow_dates": [],
+        "flow_sources": [
+          "ETFIQ (etfiq.com), XLC daily flows, as of 2026-12-03, https://etfiq.com/data/flows/funds/xlc.json · SHA-256 b66cfa17e5687ffd066b91c5a731c9d12437a343e3f901ce6d56409660c4499f"
+        ],
+        "relative_strength_pct_points": null,
+        "long_trend": "NOT_EVALUABLE",
+        "price_source": null,
+        "reasons": [
+          "Für den Sektortrend fehlen 200 vollständige Handelstage.",
+          "Für den Marktvergleich fehlen 61 gemeinsame Kurse.",
+          "Fondsvermögen vor dem ersten Handelstag fehlt."
+        ]
+      },
+      {
+        "sector": "55",
+        "etf": "XLU",
+        "rank": 9,
+        "selected": false,
+        "flow_20d_usd": "-651033088",
+        "flow_5d_usd": "44394270",
+        "flow_20d_pct_aum": null,
+        "prior_aum_usd": null,
+        "observed_flow_days_20d": 20,
+        "missing_flow_dates": [],
+        "flow_sources": [
+          "ETFIQ (etfiq.com), XLU daily flows, as of 2026-12-03, https://etfiq.com/data/flows/funds/xlu.json · SHA-256 11f27885b0fce0fb460aecc52a3908424b99b9f1234febbd7ca03e81a170bc35"
+        ],
+        "relative_strength_pct_points": null,
+        "long_trend": "NOT_EVALUABLE",
+        "price_source": null,
+        "reasons": [
+          "Für den Sektortrend fehlen 200 vollständige Handelstage.",
+          "Für den Marktvergleich fehlen 61 gemeinsame Kurse.",
+          "Fondsvermögen vor dem ersten Handelstag fehlt."
+        ]
+      },
+      {
+        "sector": "35",
+        "etf": "XLV",
+        "rank": 10,
+        "selected": false,
+        "flow_20d_usd": "-1754366554",
+        "flow_5d_usd": "-92960238",
+        "flow_20d_pct_aum": null,
+        "prior_aum_usd": null,
+        "observed_flow_days_20d": 20,
+        "missing_flow_dates": [],
+        "flow_sources": [
+          "ETFIQ (etfiq.com), XLV daily flows, as of 2026-12-03, https://etfiq.com/data/flows/funds/xlv.json · SHA-256 80c2ec54a08939a8b4e4ce99462cd8c9bad943d4bf9d19657c907a34865f978b"
+        ],
+        "relative_strength_pct_points": null,
+        "long_trend": "NOT_EVALUABLE",
+        "price_source": null,
+        "reasons": [
+          "Für den Sektortrend fehlen 200 vollständige Handelstage.",
+          "Für den Marktvergleich fehlen 61 gemeinsame Kurse.",
+          "Fondsvermögen vor dem ersten Handelstag fehlt."
+        ]
+      },
+      {
+        "sector": "10",
+        "etf": "XLE",
+        "rank": 11,
+        "selected": false,
+        "flow_20d_usd": "-1830403097",
+        "flow_5d_usd": "204552906",
+        "flow_20d_pct_aum": null,
+        "prior_aum_usd": null,
+        "observed_flow_days_20d": 20,
+        "missing_flow_dates": [],
+        "flow_sources": [
+          "ETFIQ (etfiq.com), XLE daily flows, as of 2026-12-03, https://etfiq.com/data/flows/funds/xle.json · SHA-256 7d0c647b91965e68e8e321296738218554c960fe03ec8862599478017464dbe2"
+        ],
+        "relative_strength_pct_points": null,
+        "long_trend": "NOT_EVALUABLE",
+        "price_source": null,
+        "reasons": [
+          "Für den Sektortrend fehlen 200 vollständige Handelstage.",
+          "Für den Marktvergleich fehlen 61 gemeinsame Kurse.",
+          "Fondsvermögen vor dem ersten Handelstag fehlt."
+        ]
+      }
+    ],
+    "stocks": [],
+    "reasons": [
+      "Die Aktienauswahl umfasst nur das ausgewiesene Teiluniversum.",
+      "Zum Stichtag ist kein ausführbares Kandidatenmodell belegt."
+    ]
+  }
+}

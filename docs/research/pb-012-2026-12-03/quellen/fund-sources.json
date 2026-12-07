@@ -1,0 +1,79 @@
+[
+  {
+    "symbol": "XLB",
+    "url": "https://etfiq.com/data/flows/funds/xlb.json",
+    "retrieved_at": "2026-12-07T13:38:10+00:00",
+    "sha256": "a9fb26ca453cdc60af95245410c7da0eacd0045c45cabeb75c7bd024769a2743",
+    "size": 93408
+  },
+  {
+    "symbol": "XLC",
+    "url": "https://etfiq.com/data/flows/funds/xlc.json",
+    "retrieved_at": "2026-12-07T13:38:10+00:00",
+    "sha256": "b66cfa17e5687ffd066b91c5a731c9d12437a343e3f901ce6d56409660c4499f",
+    "size": 94083
+  },
+  {
+    "symbol": "XLE",
+    "url": "https://etfiq.com/data/flows/funds/xle.json",
+    "retrieved_at": "2026-12-07T13:38:10+00:00",
+    "sha256": "7d0c647b91965e68e8e321296738218554c960fe03ec8862599478017464dbe2",
+    "size": 93903
+  },
+  {
+    "symbol": "XLF",
+    "url": "https://etfiq.com/data/flows/funds/xlf.json",
+    "retrieved_at": "2026-12-07T13:38:10+00:00",
+    "sha256": "8a5784cfe06c8d140f15c4e91b723577da7a47f3287d2330b9f9815e80cb0ab4",
+    "size": 94231
+  },
+  {
+    "symbol": "XLI",
+    "url": "https://etfiq.com/data/flows/funds/xli.json",
+    "retrieved_at": "2026-12-07T13:38:10+00:00",
+    "sha256": "1a45723f979c0a3daa5f237926e84b1aeca5c321e1b32c4d47029df358df4bf4",
+    "size": 93811
+  },
+  {
+    "symbol": "XLK",
+    "url": "https://etfiq.com/data/flows/funds/xlk.json",
+    "retrieved_at": "2026-12-07T13:38:14+00:00",
+    "sha256": "f3fe9057e2ab7bc79a3e9f4d44c3bad7e8182cb0e7f94c5595be857717fe7ba8",
+    "size": 93906
+  },
+  {
+    "symbol": "XLP",
+    "url": "https://etfiq.com/data/flows/funds/xlp.json",
+    "retrieved_at": "2026-12-07T13:38:14+00:00",
+    "sha256": "f16e94e9d39e2f449c00201b0b37649bce8229df71dead32f88f1cb6f7badc81",
+    "size": 94076
+  },
+  {
+    "symbol": "XLRE",
+    "url": "https://etfiq.com/data/flows/funds/xlre.json",
+    "retrieved_at": "2026-12-07T13:38:14+00:00",
+    "sha256": "ccafe7c43d50c12786ad37490451057cbd9acd6b8f7c9e1847dc1603f4a627c0",
+    "size": 92297
+  },
+  {
+    "symbol": "XLU",
+    "url": "https://etfiq.com/data/flows/funds/xlu.json",
+    "retrieved_at": "2026-12-07T13:38:14+00:00",
+    "sha256": "11f27885b0fce0fb460aecc52a3908424b99b9f1234febbd7ca03e81a170bc35",
+    "size": 93501
+  },
+  {
+    "symbol": "XLV",
+    "url": "https://etfiq.com/data/flows/funds/xlv.json",
+    "retrieved_at": "2026-12-07T13:38:14+00:00",
+    "sha256": "80c2ec54a08939a8b4e4ce99462cd8c9bad943d4bf9d19657c907a34865f978b",
+    "size": 93867
+  },
+  {
+    "symbol": "XLY",
+    "url": "https://etfiq.com/data/flows/funds/xly.json",
+    "retrieved_at": "2026-12-07T13:38:17+00:00",
+    "sha256": "dc3b6c31948a808d7cc32985c6e1fe2a0eedb7c87e6ceb71dc987ad653ef257c",
+    "size": 93452
+  }
+]

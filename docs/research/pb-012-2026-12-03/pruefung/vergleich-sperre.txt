@@ -1,0 +1,3 @@
+Release v1.5.61 · scanner-compare.py · Markt-Teillauf mit leerer Kursdatei
+Exitcode 1
+Vergleich fehlgeschlagen: Vergleich benötigt reale Läufe mit vollständigem Mitgliederuniversum.
