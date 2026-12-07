@@ -52,9 +52,9 @@ def test_net_flow_uses_effective_day_prior_assets_and_received_timestamp():
 def test_replay_uses_next_session_after_publication_and_counts_missing():
     api = runpy.run_path(str(ROOT / "scripts" / "scanner-compare.py"))
     start = date(2025, 12, 1)
-    days = [
-        start + timedelta(days=i) for i in range(31) if (start + timedelta(days=i)).weekday() < 5
-    ]
+    month = (start + timedelta(days=i) for i in range(33))
+    holidays = {date(2025, 12, 25), date(2026, 1, 1)}
+    days = [day for day in month if day.weekday() < 5 and day not in holidays]
     rows = [
         {"symbol": ticker, "date": str(day), "close": str(value)}
         for day in days
@@ -92,6 +92,17 @@ def test_replay_uses_next_session_after_publication_and_counts_missing():
         mean_excess_return_20d_pp=20,
         worst_individual_drawdown_pct=-20,
     )
+    truncated = api["compare"]([value], days[:-1], api["prices_from"](rows))
+    assert truncated["runs"][0]["last_session"] is None
+    assert truncated["with_flow"]["missing_outcomes"] == 1
+
+    # A skipped early close must not shift the exit to the next trading day.
+    skipped = [day for day in days if day != date(2025, 12, 24)] + [date(2026, 1, 5)]
+    with pytest.raises(ValueError, match="2025-12-24"):
+        api["compare"]([value], skipped, api["prices_from"](rows))
+    with pytest.raises(ValueError, match="2025-12-25"):
+        api["compare"]([value], sorted([*days, date(2025, 12, 25)]), api["prices_from"](rows))
+
     value["result"]["data_kind"] = "SYNTHETIC"
     with pytest.raises(ValueError, match="reale"):
         api["compare"]([value], days, {})

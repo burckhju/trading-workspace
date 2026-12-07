@@ -4,10 +4,19 @@
 import argparse
 import csv
 import json
-from datetime import date, datetime
+import sys
+from datetime import date, datetime, timedelta
 from decimal import Decimal
 from pathlib import Path
 from zoneinfo import ZoneInfo
+
+# The published date table is shared with the backend and needs only the standard library.
+sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "backend"))
+from app.features.market_data.nyse_trading_days import (
+    NYSE_CLOSED_DATES,
+    NYSE_VALID_FROM,
+    NYSE_VALID_THROUGH,
+)
 
 
 def read_csv(path):
@@ -57,9 +66,23 @@ def summarize(outcomes):
     }
 
 
+def check_session_window(decision_date, window):
+    if not window:
+        return
+    first = max(NYSE_VALID_FROM, decision_date + timedelta(days=1))
+    last = min(NYSE_VALID_THROUGH, window[-1])
+    for offset in range((last - first).days + 1):
+        day = first + timedelta(days=offset)
+        if day.weekday() < 5 and day not in NYSE_CLOSED_DATES and day not in window:
+            raise ValueError(f"Im Handelskalender fehlt die NYSE-Sitzung {day}.")
+
+
 def compare(runs, calendar, prices):
     if calendar != sorted(set(calendar)) or not calendar or any(d.weekday() >= 5 for d in calendar):
         raise ValueError("Handelskalender muss eindeutige, aufsteigende US-Handelstage enthalten.")
+    for day in calendar:
+        if day in NYSE_CLOSED_DATES:
+            raise ValueError(f"Der Handelskalender enthält den NYSE-Schließtag {day}.")
     all_base, all_filtered, details, seen = [], [], [], set()
     for run in runs:
         result = run["result"]
@@ -84,6 +107,7 @@ def compare(runs, calendar, prices):
             raise ValueError("Kenntniszeitpunkt muss eine Zeitzone enthalten.")
         decision_date = max(as_of, known.astimezone(ZoneInfo("America/New_York")).date())
         window = [d for d in calendar if d > decision_date][:21]
+        check_session_window(decision_date, window)
         selected = {row["sector"] for row in result["sectors"] if row["selected"]}
         base, filtered = [], []
         for stock in result["stocks"]:
