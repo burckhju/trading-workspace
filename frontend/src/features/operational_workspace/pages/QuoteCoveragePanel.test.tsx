@@ -473,6 +473,7 @@ it('reads the selected warrant before purchase and separates setup from saved pr
   });
   render(<QuoteCoveragePanel warrantId="warrant" />);
   expect(request).not.toHaveBeenCalled();
+  expect(screen.queryByRole('status')).not.toBeInTheDocument();
   fireEvent.click(screen.getByRole('button', { name: 'Kursversorgung lesen' }));
   expect(
     await screen.findByText(/Kursroute eingerichtet.*kein verifizierter Geldkurs/),

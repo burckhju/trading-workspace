@@ -351,13 +351,11 @@ export function QuoteCoveragePanel({ warrantId }: { warrantId?: string }) {
             ? 'Kursversorgung lesen'
             : 'Kursquellen im Depot prüfen'}
       </button>
-      <p role="status" className="sr-only">
-        {loading
-          ? 'Gespeicherte Kursquellen werden gelesen.'
-          : report
-            ? 'Kursquellen geladen.'
-            : ''}
-      </p>
+      {(loading || report) && (
+        <p role="status" className="sr-only">
+          {loading ? 'Gespeicherte Kursquellen werden gelesen.' : 'Kursquellen geladen.'}
+        </p>
+      )}
       {error && (
         <p role="alert" className="mt-2 text-amber-300">
           Kursquellen konnten nicht geladen werden. Erneut prüfen.

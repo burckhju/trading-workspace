@@ -102,6 +102,8 @@ const positions: OperationalPosition[] = Array.from(
 const selected = positions[31];
 const tradePath = `/trade-position/trades/${selected.trade_id}`;
 const monitoringPath = `/position-monitoring/trades/${selected.trade_id}`;
+const positionCoveragePath = "/market-data/positions/quote-coverage";
+const selectedCoverageRead = `${positionCoveragePath}?position_id=${selected.position_id}`;
 const quoteProblem =
   "Synthetischer Datenbefund: Kursbeleg fehlt. Bewertung und kursabhängige Überwachung sind eingeschränkt.";
 const actions: OperationalAction[] = [
@@ -316,6 +318,31 @@ async function installReadonlyFixture(
             position_id: selected.position_id,
           }),
         );
+      if (
+        path === positionCoveragePath &&
+        query.size === 1 &&
+        query.get("position_id") === selected.position_id
+      )
+        return json(route, {
+          assessed_at: now,
+          assessment_scope: "STORED_OBSERVATIONS_NOT_LIVE_VALUATION",
+          items: [
+            {
+              trade_id: selected.trade_id,
+              position_id: selected.position_id,
+              selected_provider: null,
+              mic: null,
+              currency: null,
+              source_health: "NO_VERIFIED_QUOTE_SOURCE",
+              source_verified: false,
+              bid: null,
+              observed_at: null,
+              retrieved_at: null,
+              max_quote_age_seconds: null,
+              refresh_error: null,
+            },
+          ],
+        });
       if (path === `${tradePath}/price-history` && !url.search)
         return json(route, {
           trade_id: selected.trade_id,
@@ -643,6 +670,7 @@ for (const width of [1440, 390]) {
         `${monitoringPath}/health`,
         "/position-monitoring/runtime/status",
         `${monitoringPath}/indicative-entry${positionQuery}`,
+        selectedCoverageRead,
         `${tradePath}/hebeltrader-evidence${positionQuery}`,
         `${monitoringPath}/hebeltrader-targets${positionQuery}`,
         `${monitoringPath}/hebeltrader-sessions${positionQuery}`,
@@ -659,7 +687,10 @@ for (const width of [1440, 390]) {
         ),
       ];
       const diagnosticReads = () =>
-        audit.reads.filter((path) => path.startsWith("/market-data/")).length;
+        audit.reads.filter(
+          (path) =>
+            path.startsWith("/market-data/") && path !== selectedCoverageRead,
+        ).length;
       const reportReads = () =>
         audit.reads.filter((path) => path.startsWith("/performance/")).length;
 
@@ -756,6 +787,12 @@ for (const width of [1440, 390]) {
           exact: true,
         }),
       ).toBeVisible();
+      await expect(
+        page.getByRole("region", { name: "Kursversorgung der Position" }),
+      ).toContainText("Keine verifizierte Kursroute für diese Position.");
+      await expect(
+        page.getByRole("region", { name: "Letzter indikativer Prüfstand" }),
+      ).toContainText("Noch keine indikative Bewertung gespeichert.");
       await expect(
         page.getByText("Daten fehlen", { exact: true }),
       ).toBeVisible();

@@ -124,9 +124,9 @@ test("document revision and empty observation journal remain explicit at mobile 
     .getByRole("checkbox", { name: /Ich habe die genannten Angaben/ })
     .check();
   await page.getByRole("button", { name: "Belegrevision speichern" }).click();
-  await expect(page.getByRole("status")).toContainText(
-    "Belegrevision 1 gespeichert",
-  );
+  await expect(
+    page.getByRole("status").filter({ hasText: "Belegrevision 1 gespeichert" }),
+  ).toBeVisible();
   const stored = await (
     await request.get(`${root}/warrants/${warrant.id}/valuation-evidence`)
   ).json();
