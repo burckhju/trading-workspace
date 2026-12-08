@@ -91,6 +91,16 @@ class WarrantModel(Base):
     )
 
 
+class GettexSetupRequestModel(Base):
+    """One outstanding discovery request, bound to the saved product identity."""
+
+    __tablename__ = "gettex_setup_requests"
+    warrant_id: Mapped[UUID] = mapped_column(
+        ForeignKey("warrants.id", ondelete="CASCADE"), primary_key=True
+    )
+    isin: Mapped[str] = mapped_column(String(12), nullable=False)
+
+
 class WarrantTermsVersionModel(Base):
     __tablename__ = "warrant_terms_versions"
     __table_args__ = (

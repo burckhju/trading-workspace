@@ -1,4 +1,5 @@
 import { useCallback, useEffect, useLayoutEffect, useRef, useState, type FormEvent } from 'react';
+import { QuoteCoveragePanel } from '../../operational_workspace/pages/QuoteCoveragePanel';
 import { MarketTransportError } from '../../market/services/http';
 import type { TradingVenueResponse } from '../../market/types/api';
 import { DISCARD_PRODUCT_DRAFT, type ProductFormGuard } from '../hooks/useProductNavigationGuard';
@@ -413,6 +414,7 @@ export function WarrantProductDetail({
             <p className="mt-2 break-all">Produkt-ID: {selected.id}</p>
           </details>
         </section>
+        <QuoteCoveragePanel key={`${id}:${selected.version}`} warrantId={id} />
         <section
           data-active-editor={editor === 'terms' ? true : undefined}
           aria-label="Aktuelle Produktbedingungen"

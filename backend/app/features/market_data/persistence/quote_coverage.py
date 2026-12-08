@@ -1,4 +1,4 @@
-"""Batched, workspace-scoped projection of held products and their existing routes."""
+"""Read routes for held products or a single workspace catalog warrant."""
 
 from uuid import UUID
 
@@ -13,7 +13,11 @@ from app.features.market_data.persistence.models import (
 )
 from app.features.market_data.persistence.quote_identity import verified_identity
 from app.features.market_data.service.quote_coverage import ProductRecord, RouteRecord
-from app.features.product.persistence.models import WarrantListingModel, WarrantModel
+from app.features.product.persistence.models import (
+    GettexSetupRequestModel,
+    WarrantListingModel,
+    WarrantModel,
+)
 from app.features.trade_position.persistence.models import PositionModel, TradeModel
 from app.providers.vontobel_markets.issuer import supports_issuer_probe
 
@@ -22,7 +26,9 @@ class QuoteCoverageRepository:
     def __init__(self, database: DatabaseManager) -> None:
         self.database = database
 
-    async def held_products(self, workspace_id: UUID) -> tuple[ProductRecord, ...]:
+    async def products_for_coverage(
+        self, workspace_id: UUID, *, position_id: UUID | None = None, warrant_id: UUID | None = None
+    ) -> tuple[ProductRecord, ...]:
         held = (
             select(PositionModel.product_id)
             .join(TradeModel, TradeModel.id == PositionModel.trade_id)
@@ -34,13 +40,31 @@ class QuoteCoverageRepository:
                 PositionModel.closed_at.is_(None),
             )
         )
+        if position_id is not None:
+            held = held.where(PositionModel.id == position_id)
+        pending = (
+            select(GettexSetupRequestModel.warrant_id)
+            .where(
+                GettexSetupRequestModel.warrant_id == WarrantModel.id,
+                GettexSetupRequestModel.isin == WarrantModel.isin,
+            )
+            .exists()
+        )
+        product_query = (
+            select(WarrantModel, IssuerModel, pending)
+            .join(IssuerModel, IssuerModel.id == WarrantModel.issuer_id)
+            .where(WarrantModel.workspace_id == workspace_id)
+        )
+        if warrant_id is not None:
+            product_query = product_query.where(WarrantModel.id == warrant_id)
+        if warrant_id is None or position_id is not None:
+            product_query = product_query.where(WarrantModel.id.in_(held))
         async with self.database.session_context() as session:
             products = (
                 await session.execute(
-                    select(WarrantModel, IssuerModel)
-                    .join(IssuerModel, IssuerModel.id == WarrantModel.issuer_id)
-                    .where(WarrantModel.workspace_id == workspace_id, WarrantModel.id.in_(held))
-                    .order_by(IssuerModel.legal_name, WarrantModel.display_name, WarrantModel.id)
+                    product_query.order_by(
+                        IssuerModel.legal_name, WarrantModel.display_name, WarrantModel.id
+                    )
                 )
             ).all()
             if not products:
@@ -58,7 +82,7 @@ class QuoteCoverageRepository:
                     )
                     .where(
                         WarrantListingModel.workspace_id == workspace_id,
-                        WarrantListingModel.warrant_id.in_([w.id for w, _ in products]),
+                        WarrantListingModel.warrant_id.in_([w.id for w, _, _ in products]),
                     )
                     .order_by(WarrantListingModel.id)
                 )
@@ -103,7 +127,7 @@ class QuoteCoverageRepository:
                     known_mapping.provider
                 )
             result = []
-            for warrant, issuer in products:
+            for warrant, issuer, setup_pending in products:
                 routes = []
                 for listing, venue, currency_active in listing_index.get(warrant.id, []):
                     names = set(providers_by_listing.get(listing.id, set()))
@@ -177,6 +201,7 @@ class QuoteCoverageRepository:
                         warrant.lifecycle_status == "ACTIVE" and issuer.is_active,
                         supports_issuer_probe(issuer.legal_name),
                         tuple(routes),
+                        setup_pending,
                     )
                 )
             return tuple(result)

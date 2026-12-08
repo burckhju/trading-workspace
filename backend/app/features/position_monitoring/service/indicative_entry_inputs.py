@@ -99,11 +99,22 @@ def session_context(material: dict[str, Any], *, review: bool = False) -> dict[s
     """Disclose the actual calendar provenance and V2's conservative date bound."""
     sessions = material.get("review_sessions" if review else "comparison_sessions") or {}
     calendar = sessions.get("calendar") or {}
+    quality = calendar.get("calendar_quality")
+    verification = calendar.get("verification")
+    # Older V2 assessments also recorded the fallback policy when it found no evidence.
+    if quality == "CURRENT_DOCUMENT_REFERENCE_MARKET_ASSUMED":
+        reasons = (sessions.get("count") or {}).get("reasons") or ()
+        if not calendar.get("product_revision_id") or any(
+            reason.startswith(("PRODUCT_", "REVIEW_REFERENCE_")) for reason in reasons
+        ):
+            quality = None
+        if not calendar.get("calendar_revision_id"):
+            verification = None
     return {
         "session_day_precision": calendar.get("entry_day_precision"),
-        "calendar_quality": calendar.get("calendar_quality")
+        "calendar_quality": quality
         or ("DOCUMENTED" if calendar.get("status") == "AVAILABLE" else None),
-        "calendar_verification": calendar.get("verification"),
+        "calendar_verification": verification,
     }
 
 
@@ -407,6 +418,9 @@ def _expanded_scale(
         return material, hard or evidence.reasons or ("PRODUCT_SCALE_HISTORY_CONFLICT",)
     if current is None:
         return material, ("REVIEW_CURRENT_PRODUCT_UNIT_MISSING",)
+    if "PRODUCT_REVIEW_DOCUMENT_MISSING" in current.reasons and current.binding is None:
+        # No document supplied a binding, unit or currency to contradict the buys.
+        return material, (*current.reasons, "REVIEW_CURRENT_PRODUCT_UNIT_MISSING")
     problems = list(current.reasons)
     if current.status != "AVAILABLE":
         problems.extend(current.reasons or ("REVIEW_CURRENT_PRODUCT_UNIT_MISSING",))

@@ -13,7 +13,7 @@ from time import monotonic
 from typing import TYPE_CHECKING, Any
 from uuid import UUID, uuid4
 
-from sqlalchemy import func, select
+from sqlalchemy import delete, func, select
 
 from app.core.config.frankfurt import FrankfurtSourceMode
 from app.features.market.persistence.chart_watchlist import ChartWatchlistMemberModel
@@ -27,12 +27,14 @@ from app.features.market_data.persistence.models import (
     WarrantProviderMappingModel,
 )
 from app.features.market_data.persistence.quote_identity import QuoteIdentity, read_quote_identity
+from app.features.market_data.service.gettex_discovery import discover_gettex_route
 from app.features.market_data.service.issuer_discovery import discover_issuer_route
 from app.features.market_data.service.reference_market_data import ReferenceMappingExpectation
 from app.features.market_data.service.refresh_catalog import (
     ISSUER_PROVIDERS,
     RefreshInstrument,
     read_catalog,
+    read_gettex_setup_requests,
     read_issuer_route_groups,
 )
 from app.features.market_data.service.refresh_diagnostics import (
@@ -45,7 +47,7 @@ from app.features.market_data.service.source_reconciliation import reconcile_war
 from app.features.market_data.service.types import DailyPriceRequest, WarrantQuoteRequest
 from app.features.position_monitoring.service.quote_runtime import build_warrant_quote_resolver
 from app.features.product.domain.models import WarrantLifecycle
-from app.features.product.persistence.models import WarrantListingModel
+from app.features.product.persistence.models import GettexSetupRequestModel, WarrantListingModel
 from app.providers.frankfurt_quotes.configure import configure_warrant as configure_frankfurt
 from app.providers.frankfurt_quotes.schema import FrankfurtSourceError
 from app.providers.issuer_pages import DiscoveryDeferred, IssuerPageClient, provider_for_issuer
@@ -74,7 +76,7 @@ def _job_lane(key: str) -> RefreshLane:
         return RefreshLane.ISSUER_DISCOVERY
     if key.startswith("ISSUER_QUOTES:"):
         return RefreshLane.ISSUER_QUOTES
-    if key.startswith(("FRANKFURT_MAPPING:", "VONTOBEL_MAPPING:")):
+    if key.startswith(("FRANKFURT_MAPPING:", "VONTOBEL_MAPPING:", "GETTEX_MAPPING:")):
         return RefreshLane.WARRANT_DISCOVERY
     if key.startswith(("EODHD_MAPPING:", "UNDERLYING_EOD:", "REFERENCE_EOD:", "CHART_SETUP:")):
         return RefreshLane.UNDERLYINGS
@@ -139,7 +141,10 @@ class MarketDataRefreshRuntime:
             "running": self.running,
             "leader": self.leader,
             "workspace_id": self.workspace_id,
-            "settings": self.settings.model_dump(mode="json"),
+            "settings": {
+                **self.settings.model_dump(mode="json"),
+                "gettex_setup_enabled": self.settings.gettex_setup_enabled,
+            },
             "last_scan_at": self.last_scan_at,
             "last_error": self.last_error
             or next((error for error in self._lane_errors.values() if error is not None), None),
@@ -216,6 +221,14 @@ class MarketDataRefreshRuntime:
                 self.last_scan_at = datetime.now(UTC)
                 self.last_error = None
                 schedule: list[ScheduledJob] = []
+                # Each file scan can cover all pending targets for its MIC and window.
+                gettex_requests = (
+                    await read_gettex_setup_requests(self.container.database, self.workspace_id)
+                    if self.settings.gettex_setup_enabled
+                    and getattr(self.container, "gettex", None) is not None
+                    else {}
+                )
+                gettex_isins = frozenset(gettex_requests.values())
                 # Refresh all active master data, including products without a position.
                 for item in warrants:
                     issuer_provider = provider_for_issuer(item.issuer)
@@ -242,6 +255,15 @@ class MarketDataRefreshRuntime:
                                     item,
                                     MarketDataProvider(issuer_provider),
                                 ),
+                            )
+                        )
+                    if item.isin and gettex_requests.get(item.id) == item.isin:
+                        schedule.append(
+                            (
+                                f"GETTEX_MAPPING:{item.id}:{item.isin}",
+                                item,
+                                self.settings.discovery_interval_seconds,
+                                partial(self._configure_gettex, item, gettex_isins),
                             )
                         )
                     if self.settings.auto_configure:
@@ -459,6 +481,19 @@ class MarketDataRefreshRuntime:
         try:
             details = dict(await operation())
             status = details.pop("status", "AVAILABLE")
+            if (
+                key.startswith("GETTEX_MAPPING:")
+                and details.get("reason") == "GETTEX_DISCOVERY_WINDOWS_DIFFER"
+                and previous.get("retry_after_seconds") is None
+            ):
+                # A slower MIC can miss the same publication on every hourly pass.
+                # Recheck once after the normal file-miss cooldown, then resume
+                # the regular interval if the publications still differ.
+                gettex = self.container.settings.market_data.gettex_delayed
+                cooldown = gettex.unavailable_retry_seconds
+                if cooldown < interval:
+                    retry_delay = cooldown
+                    details["retry_after_seconds"] = cooldown
             success_at = (
                 datetime.now(UTC) if status == "AVAILABLE" else previous.get("last_success_at")
             )
@@ -575,6 +610,30 @@ class MarketDataRefreshRuntime:
                 self.container, self.workspace_id, item.id
             )
         return result
+
+    async def _configure_gettex(
+        self, item: RefreshInstrument, discovery_isins: frozenset[str]
+    ) -> dict[str, Any]:
+        result = await discover_gettex_route(
+            self.container,
+            self.workspace_id,
+            item.id,
+            expected_isin=item.isin,
+            discovery_isins=discovery_isins,
+        )
+        if result["status"] not in {"CONFIGURED", "EXISTING"}:
+            return {**result, "status": "BLOCKED"}
+        # A concurrent identifier correction owns a new request. A crash before
+        # this acknowledgement only rechecks the already configured route.
+        async with self.container.database.session_context() as session:
+            await session.execute(
+                delete(GettexSetupRequestModel).where(
+                    GettexSetupRequestModel.warrant_id == item.id,
+                    GettexSetupRequestModel.isin == item.isin,
+                )
+            )
+            await session.commit()
+        return {**result, "status": "AVAILABLE"}
 
     async def _configure_frankfurt(self, item: RefreshInstrument) -> dict[str, Any]:
         assert self.container.frankfurt is not None

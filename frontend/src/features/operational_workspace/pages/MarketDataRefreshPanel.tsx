@@ -68,6 +68,7 @@ type RefreshStatus = {
     warrants_interval_seconds: number;
     underlyings_interval_seconds: number;
     discovery_interval_seconds: number;
+    gettex_setup_enabled?: boolean;
     auto_select_position_sources?: boolean;
     auto_discover_issuer_routes?: boolean;
   };
@@ -535,6 +536,13 @@ export function MarketDataRefreshPanel() {
               ? 'Quellenauswahl aktiv: Fehlende Quellenbindungen werden beim Kursabruf erneut geprüft. Eine eindeutige, verifizierte und aktivierte Quelle wird automatisch zugeordnet. Bestehende Auswahlen bleiben erhalten; mehrere passende Quellen erfordern eine Klärung.'
               : 'Automatische Wiederprüfung fehlender Quellenbindungen ist ausgeschaltet.'}
           </p>
+          {value.settings.gettex_setup_enabled !== undefined && (
+            <p className="mt-2 text-slate-400">
+              {value.settings.gettex_setup_enabled
+                ? 'Die automatische Einrichtung belegter gettex-Notierungen ist im Scheduler eingeschaltet.'
+                : 'Die automatische Einrichtung belegter gettex-Notierungen ist im Scheduler ausgeschaltet.'}
+            </p>
+          )}
           <p className="mt-2 text-slate-400">
             {value.settings.auto_discover_issuer_routes
               ? 'Emittentensuche aktiv: Neue Optionsscheine von J.P. Morgan und Morgan Stanley werden auf den offiziellen Produktseiten geprüft. Eine gültige ISIN, ein eindeutiger Produktnachweis und genau eine passende aktive EUR-Notierung sind erforderlich.'

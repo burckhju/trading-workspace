@@ -114,7 +114,7 @@ beforeEach(() => {
   warrants.deactivate.mockResolvedValue({ ...warrant, lifecycle_status: 'INACTIVE', version: 2 });
 });
 
-async function fillCreation() {
+async function fillCreation(withListing = true) {
   await screen.findByText('Aktuelle Produktbedingungen');
   await waitFor(() =>
     expect(screen.getByRole('button', { name: 'Produktbedingungen ändern' })).toBeEnabled(),
@@ -130,6 +130,7 @@ async function fillCreation() {
   fireEvent.change(screen.getByLabelText('Strike *'), { target: { value: '100' } });
   fireEvent.change(screen.getByLabelText('Fälligkeit *'), { target: { value: '2099-12-31' } });
   fireEvent.change(screen.getByLabelText(/^Bezugsverhältnis/), { target: { value: '0.1' } });
+  if (!withListing) return;
   fireEvent.change(screen.getByLabelText('Handelsplatz des Optionsscheins'), {
     target: { value: '00000000-0000-4000-8001-000000000501' },
   });
@@ -159,6 +160,24 @@ it('sends the explicitly entered first listing with the product, never in a seco
   });
   expect(warrants.addListing).not.toHaveBeenCalled();
   expect(await screen.findByText(/Optionsschein und Notierung gespeichert/)).toBeInTheDocument();
+});
+
+it('saves a product with ISIN without asking for route, venue or currency', async () => {
+  warrants.create.mockResolvedValue({ ...warrant, id: 'new-warrant' });
+  render(<WarrantAdminPage />);
+  await fillCreation(false);
+  fireEvent.change(screen.getByLabelText('ISIN'), { target: { value: 'de000syn0013' } });
+  expect(screen.queryByLabelText('Handelsplatz des Optionsscheins')).not.toBeInTheDocument();
+  expect(screen.queryByLabelText('Handelswährung des Optionsscheins')).not.toBeInTheDocument();
+  fireEvent.click(screen.getByRole('button', { name: 'Optionsschein anlegen' }));
+  expect(await screen.findByText(/Optionsschein gespeichert.*Kurseinrichtung/)).toHaveAttribute(
+    'role',
+    'status',
+  );
+  expect(warrants.create).toHaveBeenCalledTimes(1);
+  expect(warrants.create.mock.calls[0][0].isin).toBe('DE000SYN0013');
+  expect(warrants.create.mock.calls[0][0]).not.toHaveProperty('initial_listing');
+  expect(warrants.addListing).not.toHaveBeenCalled();
 });
 
 it('does not infer the product venue or currency from an underlying or the strike', async () => {

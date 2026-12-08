@@ -1,0 +1,5 @@
+# Optional override for gettex route setup. All provider approvals come from the base configuration.
+services:
+  backend:
+    environment:
+      TRADING_WORKSPACE_MARKET_DATA__REFRESH__AUTO_CONFIGURE_GETTEX: ${TRADING_WORKSPACE_MARKET_DATA__REFRESH__AUTO_CONFIGURE_GETTEX:?Set AUTO_CONFIGURE_GETTEX explicitly to true or false}

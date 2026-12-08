@@ -29,6 +29,7 @@ class PositionQuoteSourceHealth(StrEnum):
     SOURCE_DISABLED = "SOURCE_DISABLED"
     MISSING_QUOTE = "MISSING_QUOTE"
     INVALID_QUOTE = "INVALID_QUOTE"
+    REFRESH_FAILED = "REFRESH_FAILED"
     FRESH_QUOTE = "FRESH_QUOTE"
     LAST_AVAILABLE = "LAST_AVAILABLE"
     RETAINED_AFTER_REFRESH_ERROR = "RETAINED_AFTER_REFRESH_ERROR"
@@ -39,7 +40,7 @@ class PositionQuoteSourceHealth(StrEnum):
 
 class PositionCoverageReader(Protocol):
     async def open_positions(
-        self, workspace_id: UUID
+        self, workspace_id: UUID, *, position_id: UUID | None = None
     ) -> tuple[PositionQuoteCoverageRecord, ...]: ...
 
 
@@ -103,6 +104,7 @@ class PositionQuoteCoverageSummary:
     ambiguous_source: int
     invalid_quote: int
     quote_timestamp_unknown: int = 0
+    refresh_failed: int = 0
 
 
 @dataclass(frozen=True)
@@ -133,12 +135,15 @@ class PositionQuoteCoverageService:
         scheduler: dict[str, Any],
         *,
         as_of: datetime | None = None,
+        position_id: UUID | None = None,
     ) -> PositionQuoteCoverageReport:
         now = as_of or datetime.now(UTC)
         if now.tzinfo is None:
             raise ValueError("COVERAGE_AS_OF_MUST_BE_AWARE")
-        positions = await self.reader.open_positions(workspace_id)
-        products = await self.product_coverage.report(workspace_id, scheduler, as_of=now)
+        positions = await self.reader.open_positions(workspace_id, position_id=position_id)
+        products = await self.product_coverage.report(
+            workspace_id, scheduler, as_of=now, position_id=position_id
+        )
         products_by_id = {item.warrant_id: item for item in products.items}
         items = tuple(
             self._position(row, products_by_id.get(row.warrant_id), now) for row in positions
@@ -204,10 +209,10 @@ class PositionQuoteCoverageService:
                 row,
                 product,
                 identity_valid=True,
-                source_verified=True,
+                source_verified=False,
                 health=PositionQuoteSourceHealth.MAPPING_CONFLICT,
             )
-        if not route.configured:
+        if not route.configured or route.observation_status == "ROUTE_UNAVAILABLE":
             return self._result(
                 row,
                 product,
@@ -319,6 +324,8 @@ class PositionQuoteCoverageService:
     def _quote_health(self, route: RouteCoverage, now: datetime) -> PositionQuoteSourceHealth:
         if route.observation_status in {"IDENTITY_CHANGED", "INVALID_STORED_OBSERVATION"}:
             return PositionQuoteSourceHealth.INVALID_QUOTE
+        if route.refresh_error and route.bid is None and route.reference_price is None:
+            return PositionQuoteSourceHealth.REFRESH_FAILED
         if route.observation_status in {"NO_VERIFIED_OBSERVATION", "ROUTE_UNAVAILABLE"}:
             return PositionQuoteSourceHealth.MISSING_QUOTE
         if route.refresh_error:
@@ -333,11 +340,18 @@ class PositionQuoteCoverageService:
         freshness = self.freshness_policy.classify(
             observed_at=route.observed_at,
             retrieved_at=now,
-            max_age_seconds=route.max_quote_age_seconds or 3600,
+            max_age_seconds=(
+                route.max_quote_age_seconds if route.max_quote_age_seconds is not None else 3600
+            ),
             trading_status=route.trading_status,
         )
         if freshness is QuoteFreshness.FRESH:
-            return PositionQuoteSourceHealth.FRESH_QUOTE
+            # Preserve the product owner's qualification (including retained errors).
+            return (
+                PositionQuoteSourceHealth.FRESH_QUOTE
+                if route.observation_status == "BID_WITHIN_AGE_BUDGET" and route.bid is not None
+                else PositionQuoteSourceHealth.STALE
+            )
         if freshness is QuoteFreshness.LAST_AVAILABLE:
             return PositionQuoteSourceHealth.LAST_AVAILABLE
         return PositionQuoteSourceHealth.STALE
@@ -371,5 +385,6 @@ class PositionQuoteCoverageService:
             mapping_conflict=count(PositionQuoteSourceHealth.MAPPING_CONFLICT),
             ambiguous_source=count(PositionQuoteSourceHealth.AMBIGUOUS_SOURCE),
             invalid_quote=count(PositionQuoteSourceHealth.INVALID_QUOTE),
+            refresh_failed=count(PositionQuoteSourceHealth.REFRESH_FAILED),
             quote_timestamp_unknown=count(PositionQuoteSourceHealth.QUOTE_TIMESTAMP_UNKNOWN),
         )

@@ -4,6 +4,8 @@ Trading Workspace unterstützt einen benutzergesteuerten Tradingprozess: Referen
 
 ## Softwarestand und Planung
 
+**gettex-Einrichtung für Optionsscheine in v1.5.62.** Neue Optionsscheine können per ISIN eine geprüfte gettex-Kursroute erhalten. Die Produkt- und Positionsansichten zeigen die Kursversorgung und den Belegstand für den Einstandsvergleich. [Lieferumfang und PC-Abnahme](docs/releases/V1.5.62-GETTEX-WARRANT-SETUP.md)
+
 **US-Sektor- und Aktienscanner v1.5.61:** Unter Marktanalyse führt der Sektor- und Aktienscanner von gemessenen ETF-Zuflüssen über die stichtagsgültigen S&P-500-Mitglieder bis zur begründeten Handelsidee. Bedienung, Quellenimport und historischer Vergleich stehen im [Scanner-Handbuch](docs/features/US_SECTOR_FLOW_SCANNER.md). Der Nutzer hat v1.5.60 auf dem PC am 06.12.2026 mit vier gesunden Diensten, Schema 0061 und erfolgreicher Bereitschaftsprüfung bestätigt. Die nachfolgenden Liefernotizen beschreiben ihre jeweiligen früheren Stände.
 
 **Folgeschnitt v1.5.60 vorbereitet:** Die [Release-Notiz](docs/releases/V1.5.60-HISTORICAL-PERIOD-FIXTURES.md) beschreibt die Korrektur zweier bestehender Zeitzonen-Testdatensätze auf einen historisch mehrdeutigen Zeitpunkt. Der integrierte v1.5.59-Dateievidenzschnitt bestand seine eigene PR-Qualifikation; sein Main-Backendgate scheiterte jedoch an der durch aktuelle IANA-Daten aufgehobenen Havana-Mehrdeutigkeit für November 2026. Produktionscode, Assertions und Dateievidenz bleiben unverändert. Beide neuen Versionstags sind noch nicht veröffentlicht; eigener neuer PR-/Main-/Tagnachweis für v1.5.60 und die spätere PC-Übergabe stehen aus. Der tatsächlich belegte PC bleibt v1.5.58. Aktueller Aufgabenstatus ausschließlich im [Product Backlog](docs/planning/PRODUCT_BACKLOG.md#naechster-schnitt).

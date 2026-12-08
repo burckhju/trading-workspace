@@ -1,6 +1,7 @@
 import { act, render, screen, within } from '@testing-library/react';
 import type { IndicativeEntryReport } from '../indicativeEntry';
 import { readIndicativeEntry } from '../services/indicativeEntry';
+import { readPositionQuoteSupply } from '../services/positionQuoteSupply';
 import {
   indicativeAssessment,
   indicativeEpisode,
@@ -8,9 +9,14 @@ import {
 } from '../test/indicativeEntryFixture';
 import { IndicativeEntryObservation } from './IndicativeEntryObservation';
 
+vi.mock('../services/positionQuoteSupply', () => ({ readPositionQuoteSupply: vi.fn() }));
 vi.mock('../services/indicativeEntry', () => ({ readIndicativeEntry: vi.fn() }));
 
 beforeEach(() => {
+  vi.mocked(readPositionQuoteSupply).mockReset().mockResolvedValue({
+    assessed_at: '2026-11-18T15:30:00Z',
+    item: null,
+  });
   vi.mocked(readIndicativeEntry).mockReset().mockResolvedValue(indicativeReport());
 });
 
@@ -245,4 +251,61 @@ it('guards A to B to A navigation and does not poll or reuse obsolete responses'
   const lastSignal = vi.mocked(readIndicativeEntry).mock.calls[2][2];
   view.unmount();
   expect(lastSignal?.aborted).toBe(true);
+});
+
+it('shows a stored gettex bid independently of the missing issuer document, unit and calendar', async () => {
+  vi.mocked(readPositionQuoteSupply).mockResolvedValue({
+    assessed_at: '2026-11-18T15:30:00Z',
+    item: {
+      trade_id: 'synthetic-trade',
+      position_id: 'synthetic-position',
+      selected_provider: 'GETTEX_DELAYED',
+      mic: 'MUND',
+      currency: 'EUR',
+      source_health: 'FRESH_QUOTE',
+      source_verified: true,
+      bid: '1.51',
+      observed_at: '2026-11-18T15:13:00Z',
+      retrieved_at: '2026-11-18T15:29:00Z',
+      max_quote_age_seconds: 1800,
+      refresh_error: null,
+    },
+  });
+  vi.mocked(readIndicativeEntry).mockResolvedValue(
+    indicativeReport({
+      assessment_count: 1,
+      document_readiness: {
+        outcome: 'REVIEW_READINESS_PARTIAL',
+        attempted_at: '2026-11-18T15:30:00Z',
+        next_attempt_at: '2026-11-18T16:30:00Z',
+        problems: ['PRODUCT:PRODUCT_DOCUMENT_PROVIDER_UNSUPPORTED'],
+      },
+      latest_assessment: indicativeAssessment({
+        outcome: 'UNAVAILABLE',
+        reasons: [
+          'PRODUCT_REVIEW_DOCUMENT_MISSING',
+          'PRODUCT_REVIEW_UNIT_UNPROVEN',
+          'REVIEW_REFERENCE_MARKET_BINDING_MISSING',
+          'REVIEW_REFERENCE_CALENDAR_NOT_COVERED',
+        ],
+        product_scale_quality: 'UNAVAILABLE',
+        history_continuity_assumed: false,
+      }),
+    }),
+  );
+  show();
+  const supply = within(await screen.findByRole('region', { name: 'Kursversorgung der Position' }));
+  expect(
+    await supply.findByText('Gespeicherter Geldkurs innerhalb der Altersgrenze.'),
+  ).toBeInTheDocument();
+  expect(supply.getByText('Gespeicherter Geldkurs: 1.51 EUR')).toBeInTheDocument();
+  const comparison = within(screen.getByRole('region', { name: 'Letzter indikativer Prüfstand' }));
+  expect(comparison.getByText('Einstandsvergleich nicht auswertbar')).toBeInTheDocument();
+  expect(comparison.getByText(/Basisinformationsblatt fehlt/)).toBeInTheDocument();
+  expect(
+    comparison.getByText(/Preiseinheit je Optionsschein ist nicht belegt/),
+  ).toBeInTheDocument();
+  expect(comparison.getByText(/Referenzmarkt des Basiswerts ist nicht belegt/)).toBeInTheDocument();
+  expect(comparison.getByText(/keine passende Kalenderabdeckung/)).toBeInTheDocument();
+  expect(screen.getByText(/fehlt die Emittentenanbindung/)).toBeInTheDocument();
 });

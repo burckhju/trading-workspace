@@ -12,7 +12,9 @@ from tests.unit.backend.features.position_monitoring import (
 from tests.unit.backend.features.position_monitoring import (
     test_hebeltrader_product_price_scale as scales,
 )
-from tests.unit.backend.features.position_monitoring import test_indicative_entry_v2 as v2
+from tests.unit.backend.features.position_monitoring import (
+    test_indicative_entry_v2 as v2,
+)
 from tests.unit.backend.features.position_monitoring.test_indicative_entry import (
     issuer_saved,
 )
@@ -308,3 +310,22 @@ async def test_disclosed_status_point_has_original_and_capture_times_without_val
     assert context["source_status_point"] == "CLOSED"
     assert context["source_status_observed_at"] != context["source_status_captured_at"]
     assert context["status_validity"] == "NOT_ESTABLISHED"
+
+
+async def test_missing_kid_does_not_claim_an_assumed_reference_market_or_verified_calendar():
+    from app.features.position_monitoring.service.indicative_entry_inputs import (
+        session_context,
+    )
+
+    legacy = {
+        "count": {"reasons": ["PRODUCT_REVIEW_DOCUMENT_MISSING"]},
+        "calendar": {
+            "calendar_quality": "CURRENT_DOCUMENT_REFERENCE_MARKET_ASSUMED",
+            "verification": "ENGINEERING_REVIEW_OF_ORIGINAL_CALENDAR_NOT_INDEPENDENT_VERIFICATION",
+            "product_revision_id": None,
+            "calendar_revision_id": None,
+        },
+    }
+    actual = session_context({"comparison_sessions": legacy})
+    assert actual["calendar_quality"] is None
+    assert actual["calendar_verification"] is None

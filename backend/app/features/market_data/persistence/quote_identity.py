@@ -124,6 +124,21 @@ def verified_identity(
             exchange not in {"MUND", "MUNC"} or venue.mic != exchange
         ):
             return None
+        if (
+            name == MarketDataProvider.GETTEX_DELAYED
+            and getattr(mapping, "identity_evidence", None) is not None
+        ):
+            evidence = mapping.identity_evidence
+            if not isinstance(evidence, dict) or any(
+                evidence.get(key) != value
+                for key, value in {
+                    "schema_version": "GETTEX_PRETRADE_ROUTE_V1",
+                    "isin": warrant.isin,
+                    "mic": exchange,
+                    "currency": listing.quotation_currency_code,
+                }.items()
+            ):
+                return None
         fingerprint.extend([str(mapping.id), str(mapping.version), exchange])
     return QuoteIdentity(
         hashlib.sha256("|".join(fingerprint).encode()).hexdigest(),
@@ -182,7 +197,10 @@ async def read_quote_identity(
         if (
             issuer is None
             or not issuer.is_active
-            or provider_for_issuer(issuer.legal_name) != name.value
+            or (
+                name != MarketDataProvider.GETTEX_DELAYED
+                and provider_for_issuer(issuer.legal_name) != name.value
+            )
             or currency is None
             or not currency.is_active
         ):

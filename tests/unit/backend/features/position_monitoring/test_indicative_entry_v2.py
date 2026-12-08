@@ -240,6 +240,22 @@ def test_unusable_optional_listing_source_does_not_defeat_documented_history(
         assert not material["comparison_covered"]
 
 
+def test_missing_document_and_history_do_not_invent_currency_conflicts(case):
+    current = current_unit(
+        status="MISSING",
+        reasons=("PRODUCT_REVIEW_DOCUMENT_MISSING",),
+        revision_id=None,
+        binding=None,
+        unit=None,
+        currency=None,
+    )
+    material, problems = expanded_scale(
+        case, evidence=scales.scale_evidence(missing=True), current=current
+    )
+    assert not material["comparison_covered"]
+    assert problems == ("PRODUCT_REVIEW_DOCUMENT_MISSING", "REVIEW_CURRENT_PRODUCT_UNIT_MISSING")
+
+
 def test_missing_historical_scale_uses_explicit_current_unit_assumption_and_owner_cost(
     case,
 ):

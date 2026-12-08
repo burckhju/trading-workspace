@@ -148,7 +148,7 @@ it('creates a warrant and refreshes selection', async () => {
   render(<WarrantAdminPage />);
   await screen.findByText('Keine Optionsscheine vorhanden.');
   fireEvent.click(screen.getByRole('button', { name: 'Neues Produkt' }));
-  expect(screen.getByText(/technische IDs müssen nicht eingegeben werden/)).toBeInTheDocument();
+  expect(screen.getByText(/freigegebene gettex-Quelle/)).toBeInTheDocument();
 
   fireEvent.change(screen.getByLabelText('Anzeigename *'), { target: { value: 'Neuer Call' } });
   fireEvent.change(screen.getByLabelText('Emittent *'), { target: { value: warrant.issuer_id } });
@@ -160,6 +160,7 @@ it('creates a warrant and refreshes selection', async () => {
   fireEvent.change(screen.getByLabelText('Strike *'), { target: { value: '100' } });
   fireEvent.change(screen.getByLabelText('Fälligkeit *'), { target: { value: '2027-06-18' } });
   fireEvent.change(screen.getByLabelText(/^Bezugsverhältnis/), { target: { value: '0.1' } });
+  fireEvent.click(screen.getByLabelText('Bekannte Notierung selbst angeben'));
   fireEvent.change(screen.getByLabelText('Handelsplatz des Optionsscheins'), {
     target: { value: '00000000-0000-4000-8001-000000000501' },
   });

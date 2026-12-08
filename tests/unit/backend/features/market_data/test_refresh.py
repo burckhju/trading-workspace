@@ -71,6 +71,82 @@ async def test_catalog_schedule_rechecks_new_instruments_and_keeps_independent_i
 
 
 @pytest.mark.asyncio
+@pytest.mark.parametrize(
+    ("general", "gettex_override", "expect_gettex"),
+    [(False, None, False), (True, None, True), (False, True, True), (True, False, False)],
+)
+async def test_gettex_switch_only_changes_gettex_mapping_jobs(
+    monkeypatch, general, gettex_override, expect_gettex
+):
+    value = runtime(auto_configure=general, auto_configure_gettex=gettex_override)
+    warrant = RefreshInstrument(uuid4(), "Synthetic", "DE000SYN0013", issuer="Vontobel")
+    stock = RefreshInstrument(uuid4(), "Underlying", None, listing_id=uuid4())
+    value.container = SimpleNamespace(
+        database=object(),
+        gettex=object(),
+        frankfurt=SimpleNamespace(settings=public_settings()),
+        vontobel=object(),
+    )
+    monkeypatch.setattr(module, "read_catalog", AsyncMock(return_value=([warrant], [stock])))
+    pending = AsyncMock(return_value={warrant.id: warrant.isin})
+    monkeypatch.setattr(module, "read_gettex_setup_requests", pending)
+    value._run_lane = AsyncMock()
+
+    await value.run_once()
+
+    kinds = {key.split(":")[0] for key in value.jobs}
+    assert "WARRANT_QUOTES" in kinds and "UNDERLYING_EOD" in kinds
+    assert ("GETTEX_MAPPING" in kinds) == expect_gettex
+    assert pending.await_count == int(expect_gettex)
+    for kind in ("FRANKFURT_MAPPING", "VONTOBEL_MAPPING", "EODHD_MAPPING"):
+        assert (kind in kinds) == general
+
+
+@pytest.mark.asyncio
+async def test_disabled_gettex_skips_setup_and_preserves_the_request(monkeypatch):
+    value = runtime(auto_configure=False, auto_configure_gettex=True)
+    assert value.container.gettex is None
+    warrant = RefreshInstrument(uuid4(), "Synthetic", "DE000SYN0013")
+    monkeypatch.setattr(module, "read_catalog", AsyncMock(return_value=([warrant], [])))
+    pending = AsyncMock()
+    monkeypatch.setattr(module, "read_gettex_setup_requests", pending)
+    value._warrant = AsyncMock(return_value={"status": "MISSING"})
+    await value.run_once()
+    pending.assert_not_awaited()
+    assert list(value.jobs) == [f"WARRANT_QUOTES:{warrant.id}"]
+
+
+@pytest.mark.asyncio
+async def test_gettex_staggered_publication_rechecks_once_after_the_file_cooldown():
+    value = runtime()
+    item = RefreshInstrument(uuid4(), "Synthetic", "DE000SYN0013")
+    key = f"GETTEX_MAPPING:{item.id}:{item.isin}"
+    interval = value.settings.discovery_interval_seconds
+    cooldown = value.container.settings.market_data.gettex_delayed.unavailable_retry_seconds
+    clock = 1000
+    value.timer = lambda: clock
+    mismatch = {"status": "BLOCKED", "reason": "GETTEX_DISCOVERY_WINDOWS_DIFFER"}
+    operation = AsyncMock(side_effect=[mismatch, mismatch, {"status": "AVAILABLE"}])
+
+    await value._job(key, item, interval, operation)
+    assert value.jobs[key]["status"] == "BLOCKED"
+    assert value.jobs[key]["retry_after_seconds"] == cooldown
+    clock += cooldown - 1
+    await value._job(key, item, interval, operation)
+    assert operation.await_count == 1
+    clock += 1
+    await value._job(key, item, interval, operation)
+    assert operation.await_count == 2
+    assert value._due[key] == clock + interval
+    clock += cooldown
+    await value._job(key, item, interval, operation)
+    assert operation.await_count == 2
+    clock += interval - cooldown
+    await value._job(key, item, interval, operation)
+    assert value.jobs[key]["status"] == "AVAILABLE"
+
+
+@pytest.mark.asyncio
 async def test_item_errors_are_isolated_and_disabled_scheduler_is_inert(monkeypatch):
     value = runtime()
     items = [RefreshInstrument(uuid4(), "One", None), RefreshInstrument(uuid4(), "Two", None)]

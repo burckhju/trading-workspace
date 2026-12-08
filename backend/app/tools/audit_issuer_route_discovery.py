@@ -41,6 +41,9 @@ async def audit(
                 await session.scalars(
                     select(WarrantProviderMappingModel).where(
                         WarrantProviderMappingModel.workspace_id == workspace,
+                        WarrantProviderMappingModel.provider.in_(
+                            (MarketDataProvider.JPMORGAN, MarketDataProvider.MORGAN_STANLEY)
+                        ),
                         WarrantProviderMappingModel.identity_evidence.is_not(None),
                     )
                 )

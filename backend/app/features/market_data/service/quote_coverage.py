@@ -8,6 +8,7 @@ from uuid import UUID
 
 from pydantic import TypeAdapter, ValidationError
 
+from app.features.market.contracts import is_canonical_isin
 from app.features.market_data.domain.enums import MarketDataCapability, QualityStatus
 from app.features.market_data.domain.models import WarrantQuoteSnapshot
 from app.features.market_data.service.types import MarketDataResult
@@ -43,10 +44,13 @@ class ProductRecord:
     active: bool
     issuer_probe_eligible: bool
     routes: tuple[RouteRecord, ...]
+    gettex_setup_pending: bool = False
 
 
 class CoverageReader(Protocol):
-    async def held_products(self, workspace_id: UUID) -> tuple[ProductRecord, ...]: ...
+    async def products_for_coverage(
+        self, workspace_id: UUID, *, position_id: UUID | None = None, warrant_id: UUID | None = None
+    ) -> tuple[ProductRecord, ...]: ...
 
 
 @dataclass(frozen=True)
@@ -132,7 +136,13 @@ class QuoteCoverageService:
         self.sources = sources
 
     async def report(
-        self, workspace_id: UUID, scheduler: dict[str, Any], *, as_of: datetime | None = None
+        self,
+        workspace_id: UUID,
+        scheduler: dict[str, Any],
+        *,
+        as_of: datetime | None = None,
+        position_id: UUID | None = None,
+        warrant_id: UUID | None = None,
     ) -> CoverageReport:
         now = as_of or datetime.now(UTC)
         if now.tzinfo is None:
@@ -144,7 +154,11 @@ class QuoteCoverageService:
         indexed = {str(job["job"]): job for job in jobs}
         running = set((scheduler.get("current_jobs") or {}).values()) if same_workspace else set()
         enabled = bool(scheduler.get("enabled")) and same_workspace
-        products = await self.reader.held_products(workspace_id)
+        settings = scheduler.get("settings", {})
+        gettex_setup_enabled = settings.get("gettex_setup_enabled", settings.get("auto_configure"))
+        products = await self.reader.products_for_coverage(
+            workspace_id, position_id=position_id, warrant_id=warrant_id
+        )
         items = []
         for product in products:
             keys = tuple(
@@ -207,6 +221,21 @@ class QuoteCoverageService:
                 for prefix in ("FRANKFURT_MAPPING", "VONTOBEL_MAPPING")
                 if (code := _code(indexed.get(f"{prefix}:{product.warrant_id}", {}).get("reason")))
             )
+            if product.gettex_setup_pending:
+                job = indexed.get(f"GETTEX_MAPPING:{product.warrant_id}:{product.isin}", {})
+                if "GETTEX_DELAYED" not in configured:
+                    reason = "GETTEX_ROUTE_SETUP_DISABLED"
+                elif not enabled or not gettex_setup_enabled:
+                    reason = "GETTEX_AUTOMATION_DISABLED"
+                elif not job or job.get("status") == "PENDING":
+                    reason = "GETTEX_ROUTE_SETUP_PENDING"
+                elif job.get("status") == "ERROR":
+                    reason = "GETTEX_DISCOVERY_SOURCE_ERROR"
+                else:
+                    reason = _code(job.get("reason")) or "GETTEX_ROUTE_SETUP_PENDING"
+                discovery += (reason,)
+            elif warrant_id is not None and product.isin and not is_canonical_isin(product.isin):
+                discovery += ("GETTEX_DISCOVERY_INVALID_ISIN",)
             job_statuses = {job.status for job in refresh_jobs}
             status = (
                 "DISABLED"

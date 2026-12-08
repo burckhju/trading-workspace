@@ -1,5 +1,43 @@
 # Product Backlog
 
+## Neue Optionsscheine mit ISIN · Arbeitsstand 07.12.2026
+
+Der Schnitt baut auf Main und Softwaretag `v1.5.61` (`1e798dc6`) auf. Er betrifft neu angelegte
+Optionsscheine und nachträglich korrigierte ISINs. Die historischen P01-Abnahmen betreffen das
+damals gebundene Produkt. Die Zuordnung eines neuen Optionsscheins erfordert einen eigenen Beleg.
+
+| Schritt | Verhalten |
+|---|---|
+| Produkt speichern | Die Anlage über `POST /api/v1/warrants` speichert die Produktbedingungen und bei prüfziffergültiger ISIN einen dauerhaften Einrichtungsauftrag in einer Transaktion (Schema `20261207_0063`). Das Formular erlaubt die Anlage mit ISIN ohne Notierungsangaben. Eine bekannte Notierung kann weiterhin mitgespeichert werden. |
+| Import | API-Clients übergeben die vorhandene ISIN direkt im Anlageaufruf. Der Originaldokumentimport ordnet Dokumente bestehenden Produkten zu. Der Hebeltrader-Import erfasst historische Beobachtungen. Beide haben einen eigenen Zweck und erzeugen keine neuen Produktstammsätze. |
+| Notierung einrichten | Der Kataloglauf verarbeitet offene Aufträge bei aktivem Refresh, freigegebener gettex-Einrichtung (`auto_configure_gettex`, ohne eigenen Wert gilt `auto_configure`) und aktiviertem gettex-Adapter mit bestätigter Privatnutzung. Der Adapter scannt MUND und MUNC für die ausstehenden ISINs im selben Viertelstundenfenster. Ein eindeutiger Treffer mit gültigem Geldkurs, MIC und Währung belegt die Route. Produktnotierung und validierte Quellenzuordnung werden gemeinsam gespeichert. Ein widersprüchlicher oder unvollständiger Beleg lässt den Auftrag offen. |
+| Kursversorgung | Der nächste fällige Hintergrundlauf verwendet die vorhandene Quellenwahl und Kursspeicherung. Der Einrichtungsbeleg enthält die Dateinamen, Prüfsummen und die Zeit der gefundenen Kurszeile. Den ersten verwendbaren Geldkurs belegt erst die gespeicherte Beobachtung. Im Produktdetail ist der Stand bereits vor einer Position über „Kursversorgung lesen“ abrufbar. Die Positionsansicht zeigt den gespeicherten Kurs der ausgewählten Route mit Quellen- und Abrufzeit. |
+| Einstandsvergleich | Der gespeicherte indikative Prüfstand nennt fehlende Produktdokumente, Preiseinheiten und Referenzmarkt-/Kalenderbelege. Die aktuelle Stücknotiz benötigt Product-Evidenz aus dem gebundenen Dokument oder dem qualifizierten Listing-Einheitenbeleg. Die gemeinsame Quotezeit, die Abrufzeit und die historische Kontinuität behalten jeweils ihren eigenen Belegstatus. |
+
+Die allgemeine Erkennung kann ausgeschaltet bleiben, während gettex für neue Optionsscheine aktiv ist. [Gettex-Einstellung für den Betrieb](../automatic-market-data.md#set-up-only-gettex-routes-for-new-warrants)
+
+Die Migration lässt den Bestand ohne neuen Auftrag. Vorhandene Mappings und ausdrückliche
+Deaktivierungen werden respektiert. Fehlgeschlagene Versuche werden im konfigurierten
+Discovery-Intervall wiederholt. Bei zeitversetzter Veröffentlichung der beiden Handelsplätze
+prüft der Lauf einmal früher, sobald die kürzere Wartefrist für eine fehlende Datei verstrichen ist.
+Netzwerkzugriffe laufen außerhalb der Produktanlage. Die
+bestehenden Einstellungen für die automatische Positionsquellenauswahl gelten auch für die neue Route.
+
+**HSBC-Folgeschnitt beim Product-Owner.** Den bereits beobachteten KID-Host anhand eines
+Originals und geeigneter Negativproben für die automatische Beschaffung qualifizieren.
+Die Bindung an Produkt-ISIN, Basiswert, Währung und Stücknotiz, die unterschiedlichen
+Terminrollen sowie die Revisionsbildung sind vor der Freigabe zu testen. Der Aktien- und der
+Indexfall benötigen jeweils passende Referenzmarktbelege. Die bekannte öffentliche Probe ist ein
+Ausgangspunkt für die Entwicklung. [HSBC-Originalprobe](../reviews/ISSUER_AUTOMATED_SUPPLY_PROBES_2026-11-28.md#tatsächlich-ausgeführter-hsbc-handabruf)
+· [Qualifiziertes gettex-Regelpaket](../reviews/GETTEX_LISTING_UNIT_ORIGINALS_2026-11-25.md)
+
+**Spätere PC-Abnahme.** Nach freigegebener Auslieferung beim nächsten regulär neu angelegten
+Optionsschein mit ISIN nach einem gewöhnlichen Hintergrundzyklus einmal den gespeicherten Stand
+lesen. Bei eindeutiger Evidenz müssen Route, MIC/Währung und Kurs- oder Abrufstand zum
+Optionsschein passen. Für eine bereits dazu erfasste Position zusätzlich auf den separaten
+Einstandsvergleich und seine konkreten Beleglücken achten. Der Test benötigt weder einen Kauf
+noch eine manuelle Zuordnung. Release, Installation und dieser PC-Nachweis stehen für den Schnitt aus.
+
 ## Dokumentinformationen
 
 | Feld | Wert |

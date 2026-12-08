@@ -39,7 +39,7 @@ export function WarrantCreateForm({
   underlyings: UnderlyingSummaryResponse[];
   venues: TradingVenueResponse[];
   selectionContext?: SelectionRepairContext;
-  onCreated: (value: WarrantResponse) => void;
+  onCreated: (value: WarrantResponse, withListing: boolean) => void;
   onCancel: () => void;
   onGuardChange: (guard: ProductFormGuard) => void;
 }) {
@@ -49,6 +49,8 @@ export function WarrantCreateForm({
   }));
   const [productForm, setProductForm] = useState(initial);
   const [creationListing, setCreationListing] = useState({ ...EMPTY_LISTING });
+  const [manualListing, setManualListing] = useState(false);
+  const withListing = !productForm.isin.trim() || manualListing;
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState('');
   const submitting = useRef(false);
@@ -70,8 +72,9 @@ export function WarrantCreateForm({
     event.preventDefault();
     if (submitting.current) return;
     if (
-      !venues.some((venue) => venue.id === creationListing.trading_venue_id) ||
-      !/^[A-Z]{3}$/.test(creationListing.quotation_currency_code)
+      withListing &&
+      (!venues.some((venue) => venue.id === creationListing.trading_venue_id) ||
+        !/^[A-Z]{3}$/.test(creationListing.quotation_currency_code))
     ) {
       setError('Bitte Handelsplatz und Handelswährung dieses Optionsscheins angeben.');
       return;
@@ -86,10 +89,12 @@ export function WarrantCreateForm({
         isin: productForm.isin || null,
         wkn: productForm.wkn || null,
         strike_currency_code: productForm.strike_currency_code || null,
-        initial_listing: { ...creationListing, symbol: creationListing.symbol.trim() || null },
+        ...(withListing && {
+          initial_listing: { ...creationListing, symbol: creationListing.symbol.trim() || null },
+        }),
       });
       // The confirmed identity moves the owner directly into detail mode. No second POST after a read failure.
-      if (mounted.current) onCreated(created);
+      if (mounted.current) onCreated(created, withListing);
     } catch (cause) {
       if (mounted.current) {
         setError(
@@ -97,7 +102,7 @@ export function WarrantCreateForm({
             ? 'Speichererfolg unklar. Bitte vor einem weiteren Versuch den Katalog prüfen. Die Eingaben bleiben erhalten.'
             : cause instanceof Error
               ? cause.message
-              : 'Optionsschein und Notierung konnten nicht gespeichert werden.',
+              : 'Der Optionsschein konnte nicht gespeichert werden.',
         );
         submitting.current = false;
         setBusy(false);
@@ -115,8 +120,7 @@ export function WarrantCreateForm({
       <fieldset disabled={busy} className="min-w-0">
         <h2 className="text-lg font-medium">Optionsschein anlegen</h2>
         <p className="mt-1 text-sm text-slate-400">
-          Emittent und Basiswert werden aus bestehenden Stammdaten referenziert; technische IDs
-          müssen nicht eingegeben werden. Produkt und erste Notierung werden gemeinsam gespeichert.
+          Mit ISIN kann die freigegebene gettex-Quelle eine passende Notierung automatisch belegen.
         </p>
         <div className="mt-4 grid gap-3">
           <label className="text-sm">
@@ -246,17 +250,33 @@ export function WarrantCreateForm({
           </div>
         </div>
         <section className="mt-5 rounded-lg border border-slate-700 p-3">
-          <h3 className="mb-3 font-medium">Notierung dieses Optionsscheins</h3>
-          <WarrantListingFields
-            value={creationListing}
-            onChange={setCreationListing}
-            venues={venues}
-            creation
-          />
-          <p className="mt-3 text-xs text-slate-400">
-            Diese Angaben nur einmal eintragen. Kein aktueller Kurs erforderlich. Nicht aus der
-            Notierung der Aktie oder der Strike-Währung ableiten.
-          </p>
+          {productForm.isin.trim() && (
+            <label className="flex items-center gap-2 text-sm">
+              <input
+                type="checkbox"
+                checked={manualListing}
+                onChange={(event) => {
+                  setManualListing(event.target.checked);
+                  if (!event.target.checked) setCreationListing({ ...EMPTY_LISTING });
+                }}
+              />
+              Bekannte Notierung selbst angeben
+            </label>
+          )}
+          {withListing && (
+            <>
+              <h3 className="my-3 font-medium">Notierung dieses Optionsscheins</h3>
+              <WarrantListingFields
+                value={creationListing}
+                onChange={(listing) => {
+                  setCreationListing(listing);
+                  setManualListing(true);
+                }}
+                venues={venues}
+                creation
+              />
+            </>
+          )}
         </section>
 
         {error && (
