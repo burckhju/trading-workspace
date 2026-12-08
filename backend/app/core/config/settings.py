@@ -206,9 +206,17 @@ class MarketDataRefreshSettings(BaseModel):
     discovery_interval_seconds: Annotated[int, Field(ge=300, le=604_800)] = 3600
     request_spacing_seconds: Annotated[float, Field(ge=1, le=60)] = 15.0
     auto_configure: bool = False
+    auto_configure_gettex: bool | None = None
     auto_select_position_sources: bool = False
     auto_discover_issuer_routes: bool = False
     issuer_renderer_enabled: bool = False
+
+    @property
+    def gettex_setup_enabled(self) -> bool:
+        """An explicit gettex setting overrides the general discovery switch."""
+        if self.auto_configure_gettex is None:
+            return self.auto_configure
+        return self.auto_configure_gettex
 
 
 class MarketDataSettings(BaseModel):

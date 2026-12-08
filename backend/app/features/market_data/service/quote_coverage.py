@@ -154,6 +154,8 @@ class QuoteCoverageService:
         indexed = {str(job["job"]): job for job in jobs}
         running = set((scheduler.get("current_jobs") or {}).values()) if same_workspace else set()
         enabled = bool(scheduler.get("enabled")) and same_workspace
+        settings = scheduler.get("settings", {})
+        gettex_setup_enabled = settings.get("gettex_setup_enabled", settings.get("auto_configure"))
         products = await self.reader.products_for_coverage(
             workspace_id, position_id=position_id, warrant_id=warrant_id
         )
@@ -223,7 +225,7 @@ class QuoteCoverageService:
                 job = indexed.get(f"GETTEX_MAPPING:{product.warrant_id}:{product.isin}", {})
                 if "GETTEX_DELAYED" not in configured:
                     reason = "GETTEX_ROUTE_SETUP_DISABLED"
-                elif not enabled or not scheduler.get("settings", {}).get("auto_configure"):
+                elif not enabled or not gettex_setup_enabled:
                     reason = "GETTEX_AUTOMATION_DISABLED"
                 elif not job or job.get("status") == "PENDING":
                     reason = "GETTEX_ROUTE_SETUP_PENDING"

@@ -2,14 +2,16 @@
 
 import asyncio
 import gzip
+import hashlib
 from datetime import UTC, datetime, timedelta
 from decimal import Decimal
 from uuid import UUID
 
 import httpx
+import pytest
 from sqlalchemy import func, select
 from tests.integration.backend.database import test_indicative_entry_postgres as indicative
-from tests.integration.backend.test_realized_gross_report_postgres import DECLARATION, _client
+from tests.integration.backend.test_realized_gross_report_postgres import DECLARATION
 from tests.integration.backend.test_trade_capture_safety import BASE, purchase
 from tests.integration.backend.test_usd_chf_currency_references import _migrate, _product_payload
 
@@ -28,7 +30,9 @@ forbid_outbound_http = indicative.forbid_outbound_http
 SYNTHETIC_ISINS = ("DE000SYN0013", "DE000SYN0021")
 
 
-async def create_position(client, product_fields, issuer_name, isin):
+async def create_position(
+    client, product_fields, issuer_name, isin, *, setup_reason="GETTEX_ROUTE_SETUP_DISABLED"
+):
     issuer = await client.post(
         "/api/v1/market-reference-data/issuers",
         json={"legal_name": issuer_name, "display_name": issuer_name},
@@ -51,7 +55,7 @@ async def create_position(client, product_fields, issuer_name, isin):
         "NO_USABLE_ROUTE",
         [],
     )
-    assert "GETTEX_ROUTE_SETUP_DISABLED" in row["discovery_reasons"]
+    assert setup_reason in row["discovery_reasons"]
     captured = await client.post(
         BASE + "/purchases/external",
         json={
@@ -69,25 +73,13 @@ async def coverage(client):
     return {row["isin"]: row for row in response.json()["items"]}
 
 
+@pytest.mark.parametrize("select_position_sources", [False, True], ids=["product", "position"])
 def test_saved_warrants_resume_after_source_failure_and_hsbc_review_stays_blocked(
-    indicative_database, monkeypatch
+    indicative_database, monkeypatch, select_position_sources
 ):
     _migrate(indicative_database, "head")
 
     async def exercise():
-        async with _client(indicative_database) as (client, _database):
-            product_fields = await _product_payload(client)
-            scopes = [
-                await create_position(client, product_fields, issuer, isin)
-                for issuer, isin in zip(
-                    ("BNP Paribas Synthetic", "HSBC Synthetic"), SYNTHETIC_ISINS, strict=True
-                )
-            ]
-            assert {row["source_health"] for row in (await coverage(client)).values()} == {
-                "NO_VERIFIED_QUOTE_SOURCE"
-            }
-
-        # A different app process sees committed requests, even after the creating app stopped.
         settings = Settings(
             environment="test",
             database_url=indicative_database,
@@ -99,16 +91,43 @@ def test_saved_warrants_resume_after_source_failure_and_hsbc_review_stays_blocke
                 },
                 "refresh": {
                     "enabled": True,
-                    "auto_configure": True,
-                    "auto_select_position_sources": True,
+                    "auto_configure": False,
+                    "auto_configure_gettex": True,
+                    "auto_select_position_sources": select_position_sources,
                     "request_spacing_seconds": 1,
                 },
             },
         )
+        creating_app = create_application(settings)
+        try:
+            async with httpx.AsyncClient(
+                transport=httpx.ASGITransport(app=creating_app), base_url="http://test"
+            ) as client:
+                product_fields = await _product_payload(client)
+                scopes = [
+                    await create_position(
+                        client,
+                        product_fields,
+                        issuer,
+                        isin,
+                        setup_reason="GETTEX_ROUTE_SETUP_PENDING",
+                    )
+                    for issuer, isin in zip(
+                        ("BNP Paribas Synthetic", "HSBC Synthetic"), SYNTHETIC_ISINS, strict=True
+                    )
+                ]
+                assert {row["source_health"] for row in (await coverage(client)).values()} == {
+                    "NO_VERIFIED_QUOTE_SOURCE"
+                }
+        finally:
+            await creating_app.state.container.close()
+
+        # A different app process sees committed requests, even after the creating app stopped.
         app = create_application(settings)
         runtime = app.state.market_data_refresh
         container = app.state.container
         requests = []
+        served_files = {}
         available = False
         clock = 1_000.0
         runtime.timer = lambda: clock
@@ -133,7 +152,9 @@ def test_saved_warrants_resume_after_source_failure_and_hsbc_review_stays_blocke
             # A different valid product in the other venue's fully scanned file.
             if window.mic == "MUNC":
                 rows = f"DE000SYN0039,{row_time},EUR,2.00,10,2.05,20\n"
-            return httpx.Response(200, content=gzip.compress(rows.encode()))
+            content = gzip.compress(rows.encode())
+            served_files[window.mic] = (name, hashlib.sha256(content).hexdigest())
+            return httpx.Response(200, content=content)
 
         try:
             async with (
@@ -146,6 +167,12 @@ def test_saved_warrants_resume_after_source_failure_and_hsbc_review_stays_blocke
                     patch.setattr(container.gettex, "_client", feed)
                     await runtime.run_once()
                     assert requests == ["MUND"]
+                    assert not any(
+                        key.startswith(
+                            ("FRANKFURT_MAPPING:", "VONTOBEL_MAPPING:", "EODHD_MAPPING:")
+                        )
+                        for key in runtime.jobs
+                    )
                     detail = await client.get(
                         "/api/v1/market-data/warrants/quote-coverage",
                         params={"warrant_id": scopes[0][0]},
@@ -175,7 +202,53 @@ def test_saved_warrants_resume_after_source_failure_and_hsbc_review_stays_blocke
                     expected_isin=SYNTHETIC_ISINS[0],
                 )
                 assert replay["status"] == "EXISTING"
+                for (product_id, _), isin in zip(scopes, SYNTHETIC_ISINS, strict=True):
+                    detail = await client.get(
+                        "/api/v1/market-data/warrants/quote-coverage",
+                        params={"warrant_id": product_id},
+                    )
+                    assert detail.status_code == 200, detail.text
+                    (product,) = detail.json()["items"]
+                    (route,) = product["routes"]
+                    assert product["coverage"] == "BID_WITHIN_AGE_BUDGET"
+                    assert route["route_reason"] == "ROUTE_IDENTITY_VERIFIED"
+                    assert (route["provider_identity"], route["mic"], route["currency"]) == (
+                        isin,
+                        "MUND",
+                        "EUR",
+                    )
+                    assert Decimal(route["bid"]) == Decimal("1.20")
+                    assert route["observed_at"] and route["retrieved_at"]
+                    if isin == SYNTHETIC_ISINS[0]:
+                        assert route["mapping_id"] == replay["mapping_id"]
+                async with container.database.session_context() as session:
+                    assert (
+                        await session.scalar(select(func.count()).select_from(WarrantListingModel))
+                        == 2
+                    )
+                    mappings = (await session.scalars(select(WarrantProviderMappingModel))).all()
+                    assert len(mappings) == 2
+                    assert {mapping.provider_symbol for mapping in mappings} == set(SYNTHETIC_ISINS)
+                    for mapping in mappings:
+                        evidence = mapping.identity_evidence
+                        assert (evidence["isin"], evidence["mic"], evidence["currency"]) == (
+                            mapping.provider_symbol,
+                            "MUND",
+                            "EUR",
+                        )
+                        assert (evidence["file_name"], evidence["sha256"]) == served_files["MUND"]
+                        assert (
+                            evidence["other_file_name"],
+                            evidence["other_sha256"],
+                        ) == served_files["MUNC"]
+                    assert not await session.scalar(select(GettexSetupRequestModel.warrant_id))
                 report = await coverage(client)
+                if not select_position_sources:
+                    for isin in SYNTHETIC_ISINS:
+                        assert report[isin]["source_health"] == "NO_VERIFIED_QUOTE_SOURCE"
+                        assert report[isin]["mapping_id"] is None
+                    return
+
                 assert replay["mapping_id"] == report[SYNTHETIC_ISINS[0]]["mapping_id"]
                 for isin in SYNTHETIC_ISINS:
                     row = report[isin]
@@ -187,10 +260,6 @@ def test_saved_warrants_resume_after_source_failure_and_hsbc_review_stays_blocke
                     )
                     assert Decimal(row["bid"]) == Decimal("1.20")
                     assert row["observed_at"] and row["retrieved_at"]
-                async with container.database.session_context() as session:
-                    for model in (WarrantListingModel, WarrantProviderMappingModel):
-                        assert await session.scalar(select(func.count()).select_from(model)) == 2
-                    assert not await session.scalar(select(GettexSetupRequestModel.warrant_id))
                 _, hsbc = scopes[1]
                 assert kid_url("HSBC Synthetic", SYNTHETIC_ISINS[1]) is None
                 result = await indicative.evaluate(

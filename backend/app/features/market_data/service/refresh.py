@@ -141,7 +141,10 @@ class MarketDataRefreshRuntime:
             "running": self.running,
             "leader": self.leader,
             "workspace_id": self.workspace_id,
-            "settings": self.settings.model_dump(mode="json"),
+            "settings": {
+                **self.settings.model_dump(mode="json"),
+                "gettex_setup_enabled": self.settings.gettex_setup_enabled,
+            },
             "last_scan_at": self.last_scan_at,
             "last_error": self.last_error
             or next((error for error in self._lane_errors.values() if error is not None), None),
@@ -221,7 +224,7 @@ class MarketDataRefreshRuntime:
                 # Each file scan can cover all pending targets for its MIC and window.
                 gettex_requests = (
                     await read_gettex_setup_requests(self.container.database, self.workspace_id)
-                    if self.settings.auto_configure
+                    if self.settings.gettex_setup_enabled
                     and getattr(self.container, "gettex", None) is not None
                     else {}
                 )
@@ -254,16 +257,16 @@ class MarketDataRefreshRuntime:
                                 ),
                             )
                         )
-                    if self.settings.auto_configure:
-                        if item.isin and gettex_requests.get(item.id) == item.isin:
-                            schedule.append(
-                                (
-                                    f"GETTEX_MAPPING:{item.id}:{item.isin}",
-                                    item,
-                                    self.settings.discovery_interval_seconds,
-                                    partial(self._configure_gettex, item, gettex_isins),
-                                )
+                    if item.isin and gettex_requests.get(item.id) == item.isin:
+                        schedule.append(
+                            (
+                                f"GETTEX_MAPPING:{item.id}:{item.isin}",
+                                item,
+                                self.settings.discovery_interval_seconds,
+                                partial(self._configure_gettex, item, gettex_isins),
                             )
+                        )
+                    if self.settings.auto_configure:
                         if (
                             self.container.frankfurt is not None
                             and self.container.frankfurt.settings.source_mode

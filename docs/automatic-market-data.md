@@ -37,9 +37,31 @@ bash scripts/start-linux.sh --frankfurt
 ```
 
 The startup helper rebuilds the application and applies all current migrations.
-This change itself adds no migration. The existing application workspace is the
+Gettex setup requests use migration `20261207_0063`. The existing application workspace is the
 default scope. Other backend deployments can set
 `TRADING_WORKSPACE_MARKET_DATA__REFRESH__WORKSPACE_ID` explicitly.
+
+### Set up only gettex routes for new warrants
+
+With refresh running and the gettex delayed provider already enabled for confirmed private use,
+these settings enable independent setup for new warrants.
+
+```dotenv
+TRADING_WORKSPACE_MARKET_DATA__REFRESH__AUTO_CONFIGURE=false
+TRADING_WORKSPACE_MARKET_DATA__REFRESH__AUTO_CONFIGURE_GETTEX=true
+```
+
+For unmanaged Compose installations, set these values in `docker/.env` and include
+`docker/compose.gettex-setup.yml` alongside the existing Compose files. The Linux helper
+can check that combination with `bash scripts/start-linux.sh --check --overlay docker/compose.gettex-setup.yml`.
+Keep the existing overlay arguments when adding it. Backend-only installations read the override directly
+from `backend/.env`. For the sealed Linux installation, a configuration change requires its
+managed deployment procedure. [Managed Linux launcher](technical/LINUX_LAUNCHER.md)
+
+Without an override, gettex setup follows `AUTO_CONFIGURE`. An explicit `false` disables
+gettex setup even when general discovery is enabled. Refresh of existing routes and
+automatic selection of a position's quote source use their own settings. To inspect an
+individual warrant, open its product detail and choose **Kursversorgung lesen**.
 
 ## Behavior
 
@@ -92,7 +114,7 @@ identities retain the ordinary 15-second provider pacing. Cached failures perfor
 no network request. Other source errors keep their global backoff, including
 longer `Retry-After` instructions on HTTP 429/503. See the retry diagnostics in
 [Frankfurt quotes](frankfurt-quotes.md#per-instrument-retry-isolation-2026-09-14).
-Set `AUTO_CONFIGURE=false` to refresh only existing configured routes.
+Set `AUTO_CONFIGURE=false` to disable general discovery. A gettex override and explicit issuer-discovery settings are evaluated independently.
 
 The supported deployment remains a single backend process, as for the existing
 provider budget/cache. A PostgreSQL session advisory lock prevents another

@@ -71,8 +71,40 @@ async def test_catalog_schedule_rechecks_new_instruments_and_keeps_independent_i
 
 
 @pytest.mark.asyncio
+@pytest.mark.parametrize(
+    ("general", "gettex_override", "expect_gettex"),
+    [(False, None, False), (True, None, True), (False, True, True), (True, False, False)],
+)
+async def test_gettex_switch_only_changes_gettex_mapping_jobs(
+    monkeypatch, general, gettex_override, expect_gettex
+):
+    value = runtime(auto_configure=general, auto_configure_gettex=gettex_override)
+    warrant = RefreshInstrument(uuid4(), "Synthetic", "DE000SYN0013", issuer="Vontobel")
+    stock = RefreshInstrument(uuid4(), "Underlying", None, listing_id=uuid4())
+    value.container = SimpleNamespace(
+        database=object(),
+        gettex=object(),
+        frankfurt=SimpleNamespace(settings=public_settings()),
+        vontobel=object(),
+    )
+    monkeypatch.setattr(module, "read_catalog", AsyncMock(return_value=([warrant], [stock])))
+    pending = AsyncMock(return_value={warrant.id: warrant.isin})
+    monkeypatch.setattr(module, "read_gettex_setup_requests", pending)
+    value._run_lane = AsyncMock()
+
+    await value.run_once()
+
+    kinds = {key.split(":")[0] for key in value.jobs}
+    assert "WARRANT_QUOTES" in kinds and "UNDERLYING_EOD" in kinds
+    assert ("GETTEX_MAPPING" in kinds) == expect_gettex
+    assert pending.await_count == int(expect_gettex)
+    for kind in ("FRANKFURT_MAPPING", "VONTOBEL_MAPPING", "EODHD_MAPPING"):
+        assert (kind in kinds) == general
+
+
+@pytest.mark.asyncio
 async def test_disabled_gettex_skips_setup_and_preserves_the_request(monkeypatch):
-    value = runtime(auto_configure=True)
+    value = runtime(auto_configure=False, auto_configure_gettex=True)
     assert value.container.gettex is None
     warrant = RefreshInstrument(uuid4(), "Synthetic", "DE000SYN0013")
     monkeypatch.setattr(module, "read_catalog", AsyncMock(return_value=([warrant], [])))

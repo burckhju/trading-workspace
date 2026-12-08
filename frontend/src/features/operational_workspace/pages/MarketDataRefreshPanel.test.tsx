@@ -117,6 +117,23 @@ describe('MarketDataRefreshPanel', () => {
     expect(screen.getAllByText(/^Abruf läuft/)).toHaveLength(2);
     expect(screen.queryByText('Zuordnung oder Zugang fehlt')).not.toBeInTheDocument();
   });
+  it.each([
+    [true, 'eingeschaltet'],
+    [false, 'ausgeschaltet'],
+  ] as const)('shows the effective gettex setup setting %s', async (enabled, expected) => {
+    request.mockResolvedValue({
+      ...sample,
+      settings: { ...sample.settings, auto_configure: !enabled, gettex_setup_enabled: enabled },
+    });
+    render(<MarketDataRefreshPanel />);
+    fireEvent.click(screen.getByText('Automatischer Kursabruf'));
+    fireEvent.click(screen.getByRole('button', { name: 'Abrufstatus laden' }));
+    expect(
+      await screen.findByText(
+        `Die automatische Einrichtung belegter gettex-Notierungen ist im Scheduler ${expected}.`,
+      ),
+    ).toBeInTheDocument();
+  });
   it('distinguishes disabled configuration from failed retrieval', async () => {
     request.mockResolvedValue({ ...sample, enabled: false, jobs: [] });
     render(<MarketDataRefreshPanel />);

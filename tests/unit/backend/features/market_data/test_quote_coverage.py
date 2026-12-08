@@ -397,3 +397,44 @@ async def test_product_read_explains_pending_route_without_reporting_a_quote(
     reader.products_for_coverage.assert_awaited_once_with(
         workspace, position_id=None, warrant_id=product.warrant_id
     )
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize(
+    ("general", "override", "expected"),
+    [
+        (False, None, False),
+        (True, None, True),
+        (False, True, True),
+        (True, False, False),
+    ],
+)
+async def test_gettex_discovery_diagnosis_uses_effective_scheduler_setting(
+    general, override, expected
+):
+    workspace, _, record, reader, _, _ = context()
+    product = replace(record, isin="DE000SYN0013", routes=(), gettex_setup_pending=True)
+    reader.products_for_coverage.return_value = (product,)
+    service = QuoteCoverageService(reader, (("GETTEX_DELAYED", True),))
+    app = create_application(
+        Settings(
+            _env_file=None,
+            environment="test",
+            market_data={
+                "refresh": {
+                    "enabled": True,
+                    "workspace_id": workspace,
+                    "auto_configure": general,
+                    "auto_configure_gettex": override,
+                }
+            },
+        )
+    )
+    status = app.state.market_data_refresh.status()
+    assert status["settings"]["auto_configure"] is general
+    assert status["settings"]["auto_configure_gettex"] is override
+    assert status["settings"]["gettex_setup_enabled"] is expected
+    report = await service.report(workspace, status, as_of=NOW, warrant_id=product.warrant_id)
+    assert report.items[0].discovery_reasons == (
+        "GETTEX_ROUTE_SETUP_PENDING" if expected else "GETTEX_AUTOMATION_DISABLED",
+    )
