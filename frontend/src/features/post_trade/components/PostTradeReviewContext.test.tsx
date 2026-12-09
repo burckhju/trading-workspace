@@ -78,10 +78,22 @@ it('keeps all five booking markers without warrant prices, shares the day range,
   expect(underlying.querySelectorAll('.recharts-reference-area')).toHaveLength(2);
   expect(within(warrant).getByText('Vollausstieg')).toBeVisible();
   expect(within(underlying).getByText('Vollausstieg')).toBeVisible();
+  expect(within(warrant).getByText('Vollausstieg').closest('text')).toHaveAttribute(
+    'text-anchor',
+    'end',
+  );
+  expect(within(underlying).getByText('Vollausstieg').closest('text')).toHaveAttribute(
+    'text-anchor',
+    'end',
+  );
   expect(within(underlying).getByText('Ursprünglicher Stop')).toBeVisible();
   expect(within(underlying).getByText('Ursprüngliches Ziel 1')).toBeVisible();
   expect(within(warrant).queryByText('Ursprünglicher Stop')).not.toBeInTheDocument();
   expect(within(underlying).queryByLabelText('Darstellung')).not.toBeInTheDocument();
+  expect(
+    within(underlying).getByText(/Gespeicherte Tagesschlusskurse, keine ergänzten Zwischenwerte/),
+  ).toBeVisible();
+  expect(within(underlying).queryByText(/TIME_SERIES_COMPARISON/)).not.toBeInTheDocument();
   expect(
     within(screen.getByRole('region', { name: 'Kursverlauf und Buchungen' })).getByText(
       /Historische Optionsscheinkurse fehlen/,

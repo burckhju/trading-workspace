@@ -3899,9 +3899,16 @@ dokumentieren diesen abgegrenzten Auftrag. Genau ein späterer Vergleich
 „erste Teilverkaufsmenge bis zum tatsächlichen Vollausstieg halten“ ist dort
 vorbereitet; fehlende Preis-/Zeit-/Produktstatusbasis bleibt „Nicht belastbar
 berechenbar“. Dieser Branch führt noch keine Szenariorechnung ein. Der allgemeine
-M7-Bewertungsmaßstab und die menschliche Fachabnahme bleiben offen. Qualifikation
-und genaue Commitbindung werden zur Branchübergabe ergänzt; Main, Version und
-PC-Betrieb sind dadurch nicht geändert.
+M7-Bewertungsmaßstab und die menschliche Fachabnahme bleiben offen. Der
+Übergabenachweis liegt in [Entwurfs-PR #392](https://github.com/burckhju/trading-workspace/pull/392)
+auf `feature/post-trade-plan-verlauf-ergebnis`: dort sind der abschließende
+Head und dessen tatsächliche CI-Ergebnisse getrennt gebunden. Die lokale
+Qualifikation umfasst 2.898 Frontendtests mit vollständigem Qualitätsgate,
+882 betroffene Backend-Ownerfälle, zusätzliche Kontextfälle und 16 synthetische
+Browserfälle. Der vollständige Backend-/PostgreSQL-Nachweis bleibt an die
+regulären PR-Gates gebunden; der lokale Volltest wurde wegen der unverändert
+greifenden Grenze für private Ausgaben außerhalb von Git-Checkouts beendet.
+Main, Version und PC-Betrieb sind dadurch nicht geändert.
 
 <details>
 <summary>Historische Nachträge – damaliger Umfang, keine aktuelle Handlungsanweisung</summary>

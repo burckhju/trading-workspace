@@ -330,8 +330,8 @@ test("synthetic context read failure and unknown currency preserve an external t
   await expect(
     overview
       .getByRole("region", { name: "Tatsächliches Ergebnis", exact: true })
-      .getByText("Nicht berechenbar", { exact: true }),
-  ).toHaveCount(3);
+      .getByRole("definition"),
+  ).toHaveText(["Nicht berechenbar", "Nicht berechenbar", "Nicht berechenbar"]);
   await expect(overview.getByTestId("position-price-chart")).toHaveCount(0);
   await expect(rationale).toHaveValue(
     "Mein unveränderter lokaler Bewertungsentwurf.",

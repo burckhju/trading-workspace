@@ -408,7 +408,7 @@ test("a confirmed Lesson remains directly accessible when its reference readback
     .getByRole("button", { name: "Lesson anlegen", exact: true })
     .click();
   await expect(
-    page.getByText("Lesson-Verweise konnten nicht geladen werden.", {
+    page.getByText("Erkenntnis-Verweise konnten nicht geladen werden.", {
       exact: true,
     }),
   ).toBeVisible();
@@ -419,10 +419,13 @@ test("a confirmed Lesson remains directly accessible when its reference readback
     page.getByRole("button", { name: "Lesson anlegen", exact: true }),
   ).toHaveCount(0);
   await page
-    .getByRole("button", { name: "Lesson-Verweise erneut laden", exact: true })
+    .getByRole("button", {
+      name: "Erkenntnis-Verweise erneut laden",
+      exact: true,
+    })
     .click();
   await expect(
-    page.getByText("Lesson-Verweise konnten nicht geladen werden.", {
+    page.getByText("Erkenntnis-Verweise konnten nicht geladen werden.", {
       exact: true,
     }),
   ).toBeVisible();

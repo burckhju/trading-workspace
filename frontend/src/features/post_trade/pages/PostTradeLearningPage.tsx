@@ -258,7 +258,7 @@ function PostTradeLearningContent({
       })
       .catch(() => {
         if (!controller.signal.aborted) {
-          setLessonReadbackError('Lesson-Verweise konnten nicht geladen werden.');
+          setLessonReadbackError('Erkenntnis-Verweise konnten nicht geladen werden.');
         }
       });
 

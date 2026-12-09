@@ -26,6 +26,14 @@ export function priceChartDay(date: string): number {
   return Date.parse(`${date}T00:00:00Z`) / 86_400_000;
 }
 
+/** Keep the exit label towards the centre of either shared plot on narrow screens. */
+export function priceChartExitLabelPosition(
+  window: PriceChartWindow,
+): 'insideTopLeft' | 'insideTopRight' {
+  const centre = (priceChartDay(window.startDate) + priceChartDay(window.endDate)) / 2;
+  return priceChartDay(window.fullExitDate) > centre ? 'insideTopRight' : 'insideTopLeft';
+}
+
 export function priceChartDate(date: string): string {
   const [year, month, day] = date.split('-');
   return `${day}.${month}.${year}`;

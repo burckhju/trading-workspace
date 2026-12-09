@@ -252,14 +252,31 @@ export async function qualifyPostTradeReviewContext({
       );
       expect(sellsResponse.status(), await sellsResponse.text()).toBe(200);
       const sells = (await sellsResponse.json()) as RealizedGrossReport;
-      const january = sells.items.filter((item) => item.trade_id === tradeId);
+      const january = sells.items.filter(
+        (item) =>
+          item.trade_id === tradeId && item.period_status === "IN_PERIOD",
+      );
       expect(january).toHaveLength(2);
+      expect(january.every((item) => item.status === "USABLE")).toBe(true);
       expect(
         january
           .map((item) => Number(item.realized_gross_pnl_delta))
           .sort((a, b) => a - b),
       ).toEqual([-100, 100]);
-      return { full_trade: row, january_sells: january };
+      const december = sells.items.find(
+        (item) => item.execution_id === firstSale.execution.id,
+      );
+      expect(december).toMatchObject({
+        trade_id: tradeId,
+        period_status: "OUTSIDE_PERIOD",
+        status: "EXCLUDED",
+        reasons: expect.arrayContaining(["OUTSIDE_PERIOD"]),
+      });
+      return {
+        full_trade: row,
+        january_sells: january,
+        december_sell: december,
+      };
     },
   );
 

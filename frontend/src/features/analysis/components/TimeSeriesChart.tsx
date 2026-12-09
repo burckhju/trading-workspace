@@ -14,6 +14,7 @@ import {
 } from 'recharts';
 import {
   priceChartDay,
+  priceChartExitLabelPosition,
   type PriceChartLevel,
   type PriceChartWindow,
 } from '../../../shared/price-chart-context';
@@ -243,7 +244,7 @@ export function TimeSeriesChart({
                     label={{
                       value: 'Vollausstieg',
                       fill: '#e2e8f0',
-                      position: 'insideTopLeft',
+                      position: priceChartExitLabelPosition(reviewView.window),
                       fontSize: 11,
                     }}
                   />
@@ -459,8 +460,11 @@ export function TimeSeriesChart({
         </div>
       </details>
       <p className="text-xs text-slate-400">
-        {result.model_version} · volle EOD-Auflösung, keine Interpolation. Historische Ansichten
-        verwenden heute gespeicherte Daten; sie sind kein damaliger Wissensstand.
+        {reviewView
+          ? 'Gespeicherte Tagesschlusskurse, keine ergänzten Zwischenwerte.'
+          : `${result.model_version} · volle EOD-Auflösung, keine Interpolation.`}{' '}
+        Historische Ansichten verwenden heute gespeicherte Daten; sie sind kein damaliger
+        Wissensstand.
       </p>
     </section>
   );

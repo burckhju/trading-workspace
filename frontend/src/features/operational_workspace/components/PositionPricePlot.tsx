@@ -14,6 +14,7 @@ import {
   priceChartAxisDay,
   priceChartDate,
   priceChartDay,
+  priceChartExitLabelPosition,
   priceChartObservedDay,
   type PriceChartBookingDay,
   type PriceChartLevel,
@@ -335,7 +336,7 @@ export function PositionPricePlot({
                     label={{
                       value: 'Vollausstieg',
                       fill: '#e2e8f0',
-                      position: 'insideTopLeft',
+                      position: priceChartExitLabelPosition(dayView.window),
                       fontSize: 11,
                     }}
                   />

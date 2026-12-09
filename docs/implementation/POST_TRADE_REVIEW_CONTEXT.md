@@ -210,9 +210,33 @@ Entwurf, Finalisierung, Quellenkorrektur, Folgeversion und Erkenntnisübergabe.
 Ein Datenbankvergleich vor und nach dem neuen Leseendpunkt belegt dessen
 Nichtmutation.
 
-Die automatischen Ergebnisse und der genaue Branchstand stehen bei der
-Übergabe im PR und im Backlognachtrag. Sie belegen weder eine menschliche
-Fachabnahme noch eine Installation auf dem Linux-PC.
+### Technische Prüfungen und Ergebnisbindung
+
+Die Brancharbeit wird in [Entwurfs-PR #392](https://github.com/burckhju/trading-workspace/pull/392)
+übergeben. Dessen Prüfprotokoll nennt den abschließenden vollständigen Head,
+die tatsächlichen CI-Läufe und deren Ergebnisse. Nur zum jeweiligen Head
+gehörende Prüfungen gelten als Nachweis; ältere grüne Läufe sind kein Ersatz.
+
+Bei der lokalen Qualifikation am 09.12.2026 wurden folgende Prüfungen
+erfolgreich ausgeführt:
+
+| Prüfung | Ergebnis |
+|---|---|
+| Frontend vollständig, Node 22.16 | 216 Testdateien, 2.898 Tests; Zeilen/Statements 96,38 %, Funktionen 92,39 %, Verzweigungen 90,82 %. Typecheck, ESLint, Prettier und Produktionsbuild bestanden. |
+| Backend, betroffene bestehende Owner | 882 Tests für Nachbereitung, Ergebnis und Ausführungen bestanden; zusätzliche neue Kontext-/Reader-/API- und Chartfälle separat bestanden. Ruff, Black und mypy für 700 Anwendungsdateien bestanden. |
+| Browser, synthetischer Produktions-Preview | 16 Fälle ohne Skip/Flake bestanden; neue Kontextfälle plus bestehende Journal-, Übergabe-, Erkenntnis- und Navigationsfälle. Nach der letzten Hinweisübersetzung erneut fünf Übergabefälle bestanden. |
+| Schutzverträge des nativen Runners | 91 Python-Contractfälle und neun API-Guardfälle bestanden; native Testidentitäten unverändert. |
+
+Der lokale vollständige Backendlauf wurde nicht als bestanden gewertet:
+Die Umgebung stellt keinen beschreibbaren temporären Bereich außerhalb eines
+Git-Checkouts bereit; bestehende Tests für private Rechercheausgaben lehnen
+diesen Zielpfad korrekt mit `OUTPUT_IN_GIT_REPOSITORY` ab. Der Lauf wurde
+beendet, die Schutzregel unverändert gelassen. Die vollständige Backend- und
+PostgreSQL-Qualifikation erfolgt deshalb in den unveränderten regulären
+GitHub-Actions-Gates des PRs.
+
+Diese technischen Nachweise ersetzen weder eine menschliche Fachabnahme noch
+eine Installation auf dem Linux-PC.
 
 ## Im Browser prüfen
 

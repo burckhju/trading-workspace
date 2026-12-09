@@ -225,7 +225,7 @@ describe('PostTradeLearningPage confirmed Lesson creation', () => {
     await createLesson();
 
     expect(
-      await screen.findByText('Lesson-Verweise konnten nicht geladen werden.'),
+      await screen.findByText('Erkenntnis-Verweise konnten nicht geladen werden.'),
     ).toBeInTheDocument();
     expectCreatedAction();
     await click(screen.getByRole('button', { name: 'Erkenntnis-Verweise erneut laden' }));
@@ -260,7 +260,7 @@ describe('PostTradeLearningPage confirmed Lesson creation', () => {
       await waitFor(() => expect(list).toHaveBeenCalledTimes(2));
       if (readback === 'resolved') await screen.findByText('Bereits interpretiert');
       else if (readback === 'failed')
-        await screen.findByText('Lesson-Verweise konnten nicht geladen werden.');
+        await screen.findByText('Erkenntnis-Verweise konnten nicht geladen werden.');
       expectCreatedAction();
 
       await click(screen.getByRole('button', { name: 'Review-Eingaben ändern', hidden: true }));

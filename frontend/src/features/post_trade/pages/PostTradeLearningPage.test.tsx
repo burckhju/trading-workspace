@@ -350,7 +350,7 @@ describe('PostTradeLearningPage', () => {
       </MemoryRouter>,
     );
     expect(
-      await screen.findByText('Lesson-Verweise konnten nicht geladen werden.'),
+      await screen.findByText('Erkenntnis-Verweise konnten nicht geladen werden.'),
     ).toBeInTheDocument();
     expect(screen.queryByText('lesson-form')).toBeNull();
     listForEvidence.mockResolvedValue([]);

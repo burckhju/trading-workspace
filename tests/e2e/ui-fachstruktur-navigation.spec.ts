@@ -863,7 +863,7 @@ for (const width of [1440, 390]) {
       await navigateFromMenu(page, narrow, "Lessons Learned", "/learning");
       await expect(
         page.getByRole("heading", {
-          name: "Nachbeobachtung & Ausstiegsbewertung",
+          name: "Nachbeobachtung & Exit Review",
           exact: true,
         }),
       ).toBeVisible();
