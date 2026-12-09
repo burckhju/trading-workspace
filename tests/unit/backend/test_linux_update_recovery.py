@@ -563,6 +563,42 @@ def test_invalid_replacement_identity_is_rejected_before_inspecting_state(
         tool.close_failed_prepare(tmp_path, "v1.5.50", "a" * 40, replacement=replacement)
 
 
+@pytest.mark.parametrize("value", [None, b"false\n", b"true\n", b"true", b"false\n\n", b""])
+def test_preparation_guard_never_discards_a_requested_gettex_activation(
+    failed_update: FailedUpdate, value: bytes | None
+) -> None:
+    fixture = failed_update
+    if value is not None:
+        private(fixture.failed / "gettex-opt-in", value)
+    before = snapshot(fixture.control)
+    support = tool._support(fixture.app)
+    if value in (None, b"false\n"):
+        tool._phase_is_unused(support, fixture.failed)
+    else:
+        with pytest.raises(tool.RecoveryError, match="gettex opt-in requires separate review"):
+            tool._phase_is_unused(support, fixture.failed)
+    assert snapshot(fixture.control) == before
+    assert command(GIT, "rev-parse", "HEAD", cwd=fixture.app) == fixture.target_revision
+
+
+@pytest.mark.parametrize("replacement", [False, True])
+def test_failed_gettex_activation_keeps_pending_and_diagnostics_for_separate_review(
+    failed_update: FailedUpdate, replacement: bool
+) -> None:
+    fixture = failed_update
+    new_release = replacement_release(fixture) if replacement else None
+    private(fixture.failed / "gettex-opt-in", b"true\n")
+    failed_before, old_before = snapshot(fixture.failed), snapshot(fixture.old)
+    pending_before = (fixture.control / "pending").read_bytes()
+    with pytest.raises(tool.RecoveryError, match="gettex opt-in requires separate review"):
+        fixture.close(replacement=new_release)
+    assert snapshot(fixture.failed) == failed_before
+    assert snapshot(fixture.old) == old_before
+    assert (fixture.control / "pending").read_bytes() == pending_before
+    assert command(GIT, "rev-parse", "HEAD", cwd=fixture.app) == fixture.target_revision
+    assert not list(fixture.operation.glob("retry-*"))
+
+
 @pytest.mark.parametrize(
     "marker", ["prepared", "apply-started", "backups-verified", "migration-started", "deployed"]
 )
@@ -845,16 +881,16 @@ def test_clean_target_contract_or_history_drift_is_rejected(
 def test_support_contract_matches_independently_qualified_hashes() -> None:
     expected = {
         "scripts/enable-eodhd-linux.py": (
-            "b650c0bf46397c721a382380b2d2061f6261f943e523f1951c4a5c20733ce90a"
+            "9af21e1bd7c8ebfe8716510d8e8e1d96bd57439099bbd547b89a003a22c0f0ee"
         ),
         "scripts/trading-workspace.sh": (
-            "6d95aec84f6d91df2283b302c379da91eae1d309a59a13eead920ee9afeb36cb"
+            "905336d5f2f1b52e73535325197c1e24cb99cf316ba98b1e90fd3d74bba2b4d9"
         ),
         "scripts/migrate-legacy-issuer.sh": (
-            "98e654752c7da85828d7367d19e3f145c43960634dfc831be17778caae7756d9"
+            "0c61ed3b4ebcdba360a48622d9b44648c0e9528ead19fac6ff43400085ad870c"
         ),
         "backend/app/tools/legacy_issuer_deployment.py": (
-            "a9a158d631359fa26554983589c942a9f5ee973de30ec56b4cb6fad8337ffb55"
+            "a1e85030ad861d4044de12ac3785950e12268bdb94f016412032b77be81a194b"
         ),
     }
     assert expected == tool.PINS

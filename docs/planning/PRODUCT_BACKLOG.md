@@ -3911,13 +3911,23 @@ Die Nachweise bleiben an diesen Head gebunden.
 
 Nach der Nutzerfreigabe „wenn grün mergen und für den pc bereitstellen“ wurde
 PR #392 mit `0d21146549b913fb3cf126c2e143280f3a18ec7e` in Main integriert.
-Der getrennte [Versionsschnitt v1.5.64](../releases/V1.5.64-POST-TRADE-REVIEW-CONTEXT.md)
-synchronisiert die Paketversionen und beschreibt die PC-Abnahme. Seine eigenen
-PR-Gates und die drei erfolgreichen Main-Pushgates sind Voraussetzung für den
-unveränderten Publisher. Erst der zurückgelesene Tag mit vollständigem Commit
-wird an den vorhandenen Linux-Launcher übergeben. Integration, Veröffentlichung
-und tatsächlich bestätigte PC-Installation bleiben getrennte Nachweise; dieser
-Auftrag führt keinen Eingriff auf dem PC aus.
+Der danach integrierte [gemeinsame Versionsschnitt v1.5.64](../releases/V1.5.64-MANAGED-GETTEX-OPT-IN.md)
+aus [PR #390](https://github.com/burckhju/trading-workspace/pull/390) enthält den
+Nachbereitungsschritt vollständig. Sein Main-Commit ist
+`5fda1a7f0f9cda6f3339abeee0d1a8baf074e46c`; seine eigenen drei erfolgreichen
+Main-Pushgates sind Voraussetzung für den unveränderten Publisher. Erst der
+zurückgelesene Tag mit vollständigem Commit wird mit dem dazu qualifizierten
+neuen Linux-Launcher übergeben. Der normale Updateaufruf erhält die Einstellungen;
+eine gettex-Aktivierung folgt nicht aus diesem Nachbereitungsauftrag.
+
+Der verbleibende [PR #393](https://github.com/burckhju/trading-workspace/pull/393)
+beschränkt sich auf die Reflow-Synchronisierung der bestehenden strikten
+Überlaufprüfung im synthetischen Browsertest und diese Statusdokumentation.
+Anwendungscode, Paketversionen, Migrationen und Updatevertrag bleiben dabei
+unverändert. Seine Qualifikation auf dem gemeinsamen Stand und sein Merge
+folgen getrennt; der Merge erfolgt nach Veröffentlichung von v1.5.64.
+Integration, Veröffentlichung und tatsächlich bestätigte PC-Installation
+bleiben getrennte Nachweise; dieser Auftrag führt keinen Eingriff auf dem PC aus.
 
 <details>
 <summary>Historische Nachträge – damaliger Umfang, keine aktuelle Handlungsanweisung</summary>

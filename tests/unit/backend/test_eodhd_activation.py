@@ -41,16 +41,35 @@ def load_tool() -> ModuleType:
 tool = load_tool()
 
 
-def test_support_pins_the_qualified_validator_and_unchanged_migration_shell(tmp_path: Path) -> None:
+def test_support_pins_only_qualified_shell_and_validator_pairs(tmp_path: Path) -> None:
     for relative, checksums in tool.LEGACY_HASHES.items():
         destination = tmp_path / relative
         destination.parent.mkdir(parents=True, exist_ok=True)
         shutil.copyfile(ROOT / relative, destination)
         assert tool._digest(destination.read_bytes()) in checksums
     checked = tool._legacy(tmp_path)
-    assert checked["DEPLOYMENT_CONTRACT_VERSION"] == "legacy-issuer-review-defaults-v2"
-    assert len(tool.LEGACY_HASHES["scripts/migrate-legacy-issuer.sh"]) == 1
-    assert len(tool.LEGACY_HASHES["backend/app/tools/legacy_issuer_deployment.py"]) == 2
+    assert checked["DEPLOYMENT_CONTRACT_VERSION"] == "legacy-issuer-gettex-opt-in-v3"
+    assert len(tool.LEGACY_HASHES["scripts/migrate-legacy-issuer.sh"]) == 2
+    assert len(tool.LEGACY_HASHES["backend/app/tools/legacy_issuer_deployment.py"]) == 3
+
+
+def test_individually_known_but_mixed_deployment_generations_are_rejected(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    for name in tool.LEGACY_HASHES:
+        destination = tmp_path / name
+        destination.parent.mkdir(parents=True, exist_ok=True)
+        destination.write_text(name)
+    mixed = dict(
+        zip(
+            tool.LEGACY_HASHES,
+            (tool.LEGACY_CONTRACTS[0][0], tool.LEGACY_CONTRACTS[2][1]),
+            strict=True,
+        )
+    )
+    monkeypatch.setattr(tool, "_digest", lambda value: mixed[value.decode()])
+    with pytest.raises(tool.ActivationError, match="Pinned legacy deployment tooling differs"):
+        tool._legacy(tmp_path)
 
 
 @pytest.mark.parametrize("relative", sorted(tool.LEGACY_HASHES))
@@ -404,15 +423,22 @@ def test_prepare_preserves_interrupted_operation_markers_before_any_command(
         assert interrupted.read_text() == SECRET
 
 
-def sealed_state(tmp_path: Path, transition: dict[str, Any] | None) -> Path:
+def sealed_state(
+    tmp_path: Path,
+    transition: dict[str, Any] | None,
+    *,
+    gettex_opt_in: bytes | None = None,
+) -> Path:
     state = tmp_path / "synthetic-private-deployment"
     state.mkdir(mode=0o700)
     for name in tool.LEGACY_INPUTS:
         tool._write_private(state / name, b"synthetic-private-input", exclusive=True)
+    if gettex_opt_in is not None:
+        tool._write_private(state / "gettex-opt-in", gettex_opt_in, exclusive=True)
     if transition is None:
         body = "".join(
             tool._digest(tool._read_private(state / name)) + "  " + name + "\n"
-            for name in sorted(tool.LEGACY_INPUTS)
+            for name in sorted(tool._deployment_inputs(state))
         )
         tool._write_private(state / "inputs.sha256", body.encode(), exclusive=True)
     else:
@@ -427,6 +453,48 @@ def test_plain_deployment_remains_an_exact_legacy_seal(tmp_path: Path) -> None:
     before = {path.name: path.read_bytes() for path in state.iterdir()}
     assert tool._previous_activation(state) is False
     assert {path.name: path.read_bytes() for path in state.iterdir()} == before
+
+
+@pytest.mark.parametrize("value", [b"true\n", b"false\n"])
+@pytest.mark.parametrize("activation", [False, True])
+def test_gettex_audit_record_remains_sealed_for_existing_activation_tools(
+    tmp_path: Path, value: bytes, activation: bool
+) -> None:
+    transition = (
+        {
+            "operation": "enable-eodhd",
+            "schema": 2,
+            "old_activation": False,
+            "tool_sha256": tool._digest(SCRIPT.read_bytes()),
+        }
+        if activation
+        else None
+    )
+    state = sealed_state(tmp_path, transition, gettex_opt_in=value)
+    before = {path.name: path.read_bytes() for path in state.iterdir()}
+    for _ in range(2):
+        assert tool._previous_activation(state) is activation
+        assert tool._seal_entries(state, activation=activation)["gettex-opt-in"] == tool._digest(
+            value
+        )
+    assert {path.name: path.read_bytes() for path in state.iterdir()} == before
+
+
+@pytest.mark.parametrize("change", ["unsealed", "tampered", "removed", "invalid", "symlink"])
+def test_gettex_record_cannot_be_added_removed_or_replaced_outside_the_seal(
+    tmp_path: Path, change: str
+) -> None:
+    state = sealed_state(tmp_path, None, gettex_opt_in=None if change == "unsealed" else b"false\n")
+    record = state / "gettex-opt-in"
+    if change == "removed":
+        record.unlink()
+    elif change == "symlink":
+        record.unlink()
+        record.symlink_to(tmp_path / "missing-record")
+    else:
+        tool._write_private(record, b"true\n" if change != "invalid" else b"true\n\n")
+    with pytest.raises(tool.ActivationError):
+        tool._previous_activation(state)
 
 
 @pytest.mark.parametrize(
