@@ -72,6 +72,7 @@ async def test_purchase_status_is_not_plan_approval(rows, status):
     sql = str(statement)
     assert str(WORKSPACE) in sql
     assert "WORKSPACE_SELECTION" in sql
+    assert "WORKSPACE_PLAN" in sql
     assert "trades.trade_plan_id IN" in sql
     assert "execution_records.side = 'BUY'" in sql
     assert "supersedes_execution_id = execution_records.id" in sql

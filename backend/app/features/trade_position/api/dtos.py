@@ -138,6 +138,16 @@ class WorkspacePurchaseRequest(CaptureTimeRequest):
     price_per_unit: Decimal = Field(gt=0)
 
 
+class PlanPurchaseRequest(CaptureTimeRequest):
+    model_config = ConfigDict(extra="forbid")
+    trade_plan_id: UUID
+    trade_plan_version_id: UUID
+    # Expected identity displayed by the form; the owner checks the current binding.
+    product_id: UUID
+    quantity: int = Field(gt=0)
+    price_per_unit: Decimal = Field(gt=0)
+
+
 class ExternalPurchaseRequest(CaptureTimeRequest):
     product_id: UUID
     quantity: int = Field(gt=0)

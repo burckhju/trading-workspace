@@ -1,5 +1,29 @@
 # Product Backlog
 
+## Gebundener Plan bis zum ersten Kauf · Auftrag 09.12.2026
+
+**Aktiver enger Schnitt:** Auf `main` `4a02824d652d97524eae63e5bc9a46a6bf828040`
+(`1.5.63`) den direkten Kaufweg für den gebundenen Optionsschein vervollständigen:
+bekannte Stammdaten anzeigen, nur fehlende tatsächliche Ausführungsangaben
+erfassen und eine eindeutige Notierungswährung als änderbaren Vorschlag erst
+mit der bewussten Buchung übernehmen. Produktbindung und bestehende Herkunft
+für Nachkäufe, Verkäufe und Korrekturen bleiben erhalten. Plan-/Marktpreise
+werden keine Kaufpreise; frühere Buchungen und ungebundene Altpläne bleiben
+unverändert. Kein neuer Brokerimport.
+
+**Abnahme und Stand:** Umsetzung und synthetische Qualifikation auf separatem
+Branch. Zwei Scheine desselben Basiswerts, Währungspriorität/Lücken/Konflikte,
+drei verschiedene Plan-/Markt-/Kaufpreise sowie Herkunft und Wiederholung
+sind im [Abnahmevertrag](../implementation/BOUND_PLAN_INITIAL_PURCHASE.md)
+festgelegt. Testnachweisstellen und die tatsächlichen Laufnachweise sind dort
+sowie im [Entwurfs-PR #391](https://github.com/burckhju/trading-workspace/pull/391)
+mit dem jeweils geprüften Stand verknüpft.
+
+**Freigabegrenze:** Keine echten Buchungen, kein Merge, Release oder Eingriff
+am Linux-PC beauftragt. Die nachfolgenden datierten Betriebs-, Liefer- und
+Quellennachweise bleiben historische Nachweise ihres jeweiligen Umfangs;
+sie erteilen keine zusätzliche Freigabe für diesen Auftrag.
+
 ## Neue Optionsscheine mit ISIN · Arbeitsstand 07.12.2026
 
 Der Schnitt baut auf Main und Softwaretag `v1.5.61` (`1e798dc6`) auf. Er betrifft neu angelegte

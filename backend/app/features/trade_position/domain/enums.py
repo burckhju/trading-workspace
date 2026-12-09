@@ -5,6 +5,7 @@ from enum import StrEnum
 
 class TradeOrigin(StrEnum):
     WORKSPACE_SELECTION = "WORKSPACE_SELECTION"
+    WORKSPACE_PLAN = "WORKSPACE_PLAN"
     EXTERNAL = "EXTERNAL"
 
 

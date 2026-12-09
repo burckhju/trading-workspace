@@ -161,7 +161,7 @@ test("two warrants on one underlying retain independent plans through purchase c
       .getByRole("link", { name: "Tatsächlichen Kauf erfassen", exact: true })
       .click();
     await expect(
-      page.getByText(`Kauf für: ${warrant.display_name}`, { exact: true }),
+      page.getByRole("region", { name: "Optionsschein für diesen Kauf" }).getByText(warrant.display_name, { exact: true }),
     ).toBeVisible();
     await expect(
       page

@@ -507,24 +507,27 @@ class TradeSourceReader:
             if trade.origin is TradeOrigin.EXTERNAL:
                 return SourceSnapshot(None, started, datetime.now(UTC))
             assert trade.trade_plan_id is not None and trade.trade_plan_version_id is not None
-            assert trade.product_selection_id is not None
-            source = await SqlAlchemyWorkspaceSelectionResolver(session).resolve(
-                workspace_id, trade.product_selection_id, for_capture=False
-            )
-            if source is None or (
-                source.product_id,
-                source.trade_plan_id,
-                source.trade_plan_version_id,
-                source.product_evaluation_id,
-            ) != (
-                trade.product_id,
-                trade.trade_plan_id,
-                trade.trade_plan_version_id,
-                trade.product_evaluation_id,
-            ):
-                raise source_error(
-                    "SOURCE_REFERENCE_MISMATCH", "Planherkunft nicht auflösbar.", 409
+            if trade.origin is TradeOrigin.WORKSPACE_SELECTION:
+                assert trade.product_selection_id is not None
+                source = await SqlAlchemyWorkspaceSelectionResolver(session).resolve(
+                    workspace_id, trade.product_selection_id, for_capture=False
                 )
+                if source is None or (
+                    source.product_id,
+                    source.trade_plan_id,
+                    source.trade_plan_version_id,
+                    source.product_evaluation_id,
+                ) != (
+                    trade.product_id,
+                    trade.trade_plan_id,
+                    trade.trade_plan_version_id,
+                    trade.product_evaluation_id,
+                ):
+                    raise source_error(
+                        "SOURCE_REFERENCE_MISMATCH",
+                        "Planherkunft nicht auflösbar.",
+                        409,
+                    )
             for model in (TradePlanEventModel, TradePlanTargetModel):
                 await self._bounded(
                     session,
@@ -560,7 +563,10 @@ class TradeSourceReader:
                     WarrantModel.workspace_id == workspace_id, WarrantModel.id == trade.product_id
                 )
             )
-            if result.plan.underlying_id != underlying_id:
+            if result.plan.underlying_id != underlying_id or (
+                trade.origin is TradeOrigin.WORKSPACE_PLAN
+                and result.plan.warrant_id != trade.product_id
+            ):
                 raise source_error(
                     "SOURCE_REFERENCE_MISMATCH", "Plan und Produkt passen nicht zusammen.", 409
                 )

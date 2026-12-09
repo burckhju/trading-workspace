@@ -227,17 +227,28 @@ export function TradePlanOverviewPage() {
                     </Link>
                   )}
                   {item.status === 'APPROVED' && item.warrant_id && (
-                    <Link
-                      to={withPlanListContext(
-                        `/product-selection?${selectionSearch}`,
-                        searchParams,
-                      )}
-                      className="inline-flex rounded-lg border border-emerald-700 px-4 py-2 text-sm"
-                    >
-                      {item.selected_product === null && item.execution?.status === 'NOT_STARTED'
-                        ? 'Produkt auswählen'
-                        : 'Produktauswahl öffnen'}
-                    </Link>
+                    <>
+                      <Link
+                        to={withPlanListContext(
+                          `/product-selection?${selectionSearch}#purchase`,
+                          searchParams,
+                        )}
+                        className="inline-flex rounded-lg border border-sky-700 px-4 py-2 text-sm"
+                      >
+                        Kauf erfassen
+                      </Link>
+                      <Link
+                        to={withPlanListContext(
+                          `/product-selection?${selectionSearch}`,
+                          searchParams,
+                        )}
+                        className="inline-flex rounded-lg border border-emerald-700 px-4 py-2 text-sm"
+                      >
+                        {item.selected_product === null && item.execution?.status === 'NOT_STARTED'
+                          ? 'Produkt auswählen'
+                          : 'Produktauswahl öffnen'}
+                      </Link>
+                    </>
                   )}
                 </div>
               </article>

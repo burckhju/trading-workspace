@@ -11,12 +11,7 @@ import { planStatusLabel, withPlanListContext } from '../../trade_plan';
 import { PendingNavigationGuard } from '../../../components/PendingNavigationGuard';
 
 import { ExecutionDateInput } from '../../trade/components/ExecutionDateInput';
-import { InitialPurchaseCurrencyPreview } from '../../trade';
-import {
-  emptyExecutionCurrency,
-  executionCurrencyDeclaration,
-  executionCurrencyText,
-} from '../../trade/services/executionCurrency';
+import { executionCurrencyText } from '../../trade/services/executionCurrency';
 import {
   captureRequest,
   executionTime,
@@ -28,6 +23,9 @@ import { tradeManagementApiClient } from '../../trade/services/client';
 import type { InitialPurchaseResponse } from '../../trade/types/api';
 import { selectionRepairUrl } from '../../product/services/selectionRepairContext';
 import { SelectionProductIdentity } from '../components/SelectionProductIdentity';
+import { PurchaseProductDetails } from '../components/PurchaseProductDetails';
+import { InitialPurchaseCurrencyField } from '../components/InitialPurchaseCurrencyField';
+import { useInitialPurchaseCurrency } from '../services/useInitialPurchaseCurrency';
 import { useSelectionReferenceData } from '../services/useSelectionReferenceData';
 import { productSelectionApiClient } from '../services/client';
 import {
@@ -297,14 +295,9 @@ export function ProductSelectionPage() {
   const initialPurchaseDate = useRef(localToday());
   const [purchaseDate, setPurchaseDate] = useState(initialPurchaseDate.current);
   const [purchaseTime, setPurchaseTime] = useState('');
-  const [purchaseCurrency, setPurchaseCurrency] = useState(emptyExecutionCurrency);
   const [existingTradeId, setExistingTradeId] = useState<string | null>(null);
   const purchaseLock = useRef(false);
   const [purchase, setPurchase] = useState<InitialPurchaseResponse | null>(null);
-
-  useEffect(() => {
-    setPurchaseCurrency(emptyExecutionCurrency());
-  }, [detail?.selection?.id]);
 
   const counts = useMemo(() => {
     const evaluations = detail?.evaluations ?? [];
@@ -329,6 +322,23 @@ export function ProductSelectionPage() {
     boundWarrantId && selectedEvaluation?.warrant_id === boundWarrantId,
   );
 
+  const canPurchase = Boolean(
+    context &&
+      boundWarrantId &&
+      (detail?.selection ? selectionMatchesPlan : context.version.status === 'APPROVED'),
+  );
+  const purchaseContextKey = `${contextKey}:${contextRevision}`;
+  const openedPurchaseContext = useRef<string | null>(null);
+  if (purchaseView) openedPurchaseContext.current = purchaseContextKey;
+  const currency = useInitialPurchaseCurrency({
+    productId:
+      canPurchase && openedPurchaseContext.current === purchaseContextKey ? boundWarrantId! : null,
+    listingId: selectionMatchesPlan ? selectedEvaluation?.warrant_listing_id : null,
+    date: purchaseDate,
+    time: purchaseTime,
+    contextKey: purchaseContextKey,
+  });
+
   useEffect(() => {
     mounted.current = true;
     return () => {
@@ -344,8 +354,7 @@ export function ProductSelectionPage() {
           purchasePrice ||
           purchaseDate !== initialPurchaseDate.current ||
           purchaseTime ||
-          purchaseCurrency.code ||
-          purchaseCurrency.note)),
+          currency.hasUserEdits)),
   );
 
   useEffect(() => {
@@ -369,7 +378,6 @@ export function ProductSelectionPage() {
     setPurchaseTime('');
     initialPurchaseDate.current = localToday();
     setPurchaseDate(initialPurchaseDate.current);
-    setPurchaseCurrency(emptyExecutionCurrency());
     setExistingTradeId(null);
     interactionLock.current = false;
     purchaseLock.current = false;
@@ -561,7 +569,6 @@ export function ProductSelectionPage() {
       setPurchaseTime('');
       initialPurchaseDate.current = localToday();
       setPurchaseDate(initialPurchaseDate.current);
-      setPurchaseCurrency(emptyExecutionCurrency());
       setExistingTradeId(null);
       setMessage('Produktsuche wurde als neuer historischer Bewertungslauf durchgeführt.');
       const runSearch = runSearchParams(created.run.id);
@@ -665,8 +672,9 @@ export function ProductSelectionPage() {
   async function recordPurchase(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
     if (
-      !detail?.selection ||
-      !selectionMatchesPlan ||
+      !context ||
+      !boundWarrantId ||
+      !canPurchase ||
       busy ||
       contextLoading ||
       contextError ||
@@ -684,22 +692,39 @@ export function ProductSelectionPage() {
     setBusy(true);
     setMessage(null);
     try {
-      const scope = `selection:${detail.selection.id}`;
-      const payload = {
-        product_selection_id: detail.selection.id,
+      const scope = detail?.selection
+        ? `selection:${detail.selection.id}`
+        : `plan:${tradePlanId}:${tradePlanVersionId}:${boundWarrantId}`;
+      const facts = {
         quantity,
         price_per_unit: purchasePrice.trim().replace(',', '.'),
         ...executionTime(purchaseDate, purchaseTime),
-        ...executionCurrencyDeclaration(purchaseCurrency),
+        ...currency.declaration(),
       };
-      const created = await tradeManagementApiClient.purchaseFromSelection({
-        ...payload,
-        request_id: captureRequest(scope, payload),
-      });
+      // A saved explicit selection keeps its exact provenance. A bound plan needs
+      // no invented evaluation or repeated product choice to document a real BUY.
+      let created: InitialPurchaseResponse;
+      if (detail?.selection) {
+        const payload = { ...facts, product_selection_id: detail.selection.id };
+        created = await tradeManagementApiClient.purchaseFromSelection({
+          ...payload,
+          request_id: captureRequest(scope, payload),
+        });
+      } else {
+        const payload = {
+          ...facts,
+          trade_plan_id: tradePlanId,
+          trade_plan_version_id: tradePlanVersionId,
+          product_id: boundWarrantId,
+        };
+        created = await tradeManagementApiClient.purchaseFromPlan({
+          ...payload,
+          request_id: captureRequest(scope, payload),
+        });
+      }
       finishCapture(scope);
       if (!isCurrent(key)) return;
       setPurchase(created);
-      setPurchaseCurrency(emptyExecutionCurrency());
       setMessage(
         `Kauf wurde erfasst. Trade ${tradeReference(created.trade.id)} und offene Position wurden erstellt.`,
       );
@@ -827,15 +852,168 @@ export function ProductSelectionPage() {
           {contextError}
         </p>
       )}
-      {purchaseView && context && boundWarrantId && !detail?.selection && (
-        <section className="rounded-xl border border-slate-800 p-5">
-          <h2 className="font-semibold">Noch kein Produkt ausgewählt</h2>
-          <p className="mt-2 text-sm text-slate-400">
-            Öffne Vergleich und Auswahl und bestätige ein Produkt im bestehenden Bewertungslauf. Ein
-            Kauf wird dadurch noch nicht erfasst.
-          </p>
-        </section>
+      {purchaseView && context && boundWarrantId && !canPurchase && !detail?.selection && (
+        <p role="alert">Für die Kauferfassung ist eine freigegebene Planversion erforderlich.</p>
       )}
+      {canPurchase &&
+        context &&
+        boundWarrantId &&
+        openedPurchaseContext.current === purchaseContextKey && (
+          <section
+            hidden={!purchaseView}
+            className="space-y-4 rounded-xl border border-emerald-800 p-5"
+          >
+            <PurchaseProductDetails
+              key={`${contextKey}:${contextRevision}:${boundWarrantId}`}
+              productId={boundWarrantId}
+              product={references.products[boundWarrantId]}
+              underlyingName={references.plans[tradePlanId]?.underlying_name}
+              termsVersionId={
+                selectionMatchesPlan ? selectedEvaluation?.warrant_terms_version_id : undefined
+              }
+              loading={references.loading}
+            />
+            <p className="text-sm">
+              Planversion {context.version.version} · {planStatusLabel(context.version.status)}
+              {detail?.selection
+                ? ' · gespeicherte Produktauswahl wird übernommen'
+                : ' · Kauf direkt aus diesem Plan'}
+            </p>
+            <Link
+              to={withPlanListContext(
+                `/trade-plans?trade_plan_id=${encodeURIComponent(tradePlanId)}&trade_plan_version_id=${encodeURIComponent(tradePlanVersionId)}`,
+                searchParams,
+              )}
+              className="text-sm text-sky-300 underline"
+            >
+              Gebundene Planversion ansehen
+            </Link>
+            <div id="purchase">
+              {!purchase ? (
+                <form
+                  onSubmit={(event) => void recordPurchase(event)}
+                  className="mt-5 rounded-lg border border-slate-700 bg-slate-950/50 p-4"
+                >
+                  <fieldset disabled={busy || contextLoading || Boolean(contextError)}>
+                    <h3 className="font-medium">Ausgeführten Kauf dokumentieren</h3>
+                    {existingTradeId && (
+                      <p role="alert">
+                        Offener Trade vorhanden.{' '}
+                        <Link
+                          className="underline"
+                          to={`/trade-management?trade_id=${encodeURIComponent(existingTradeId)}`}
+                        >
+                          Bestehenden Trade öffnen und Nachkauf erfassen
+                        </Link>
+                        . Es wurde nichts zusätzlich gebucht.
+                      </p>
+                    )}
+                    <ExecutionDateInput
+                      label="Kaufdatum"
+                      date={purchaseDate}
+                      time={purchaseTime}
+                      onDate={setPurchaseDate}
+                      onTime={setPurchaseTime}
+                    />
+                    <p className="mt-1 text-xs text-slate-400">
+                      Erst die Kaufbuchung erzeugt den Trade und die offene Position. Die
+                      Produktauswahl allein ist noch keine Ausführung.
+                    </p>
+                    <div className="mt-4 grid gap-3 sm:grid-cols-2">
+                      <label className="text-sm">
+                        <span className="text-slate-400">Kaufmenge</span>
+                        <input
+                          aria-label="Kaufmenge"
+                          type="number"
+                          min="1"
+                          step="1"
+                          required
+                          value={purchaseQuantity}
+                          onChange={(event) => setPurchaseQuantity(event.target.value)}
+                          className="mt-1 w-full rounded-lg border border-slate-700 bg-slate-950 p-2"
+                        />
+                      </label>
+                      <label className="text-sm">
+                        <span className="text-slate-400">Tatsächlicher Kaufpreis je Einheit</span>
+                        <input
+                          aria-label="Kaufpreis"
+                          inputMode="decimal"
+                          required
+                          value={purchasePrice}
+                          onChange={(event) => setPurchasePrice(event.target.value)}
+                          placeholder="z. B. 2,35"
+                          className="mt-1 w-full rounded-lg border border-slate-700 bg-slate-950 p-2"
+                        />
+                      </label>
+                    </div>
+                    <InitialPurchaseCurrencyField currency={currency} disabled={busy} />
+                    <button
+                      type="submit"
+                      disabled={
+                        busy || purchaseQuantity.trim() === '' || purchasePrice.trim() === ''
+                      }
+                      className="mt-4 rounded-lg border border-sky-700 px-4 py-2 text-sm disabled:opacity-40"
+                    >
+                      Kauf erfassen und Position eröffnen
+                    </button>
+                  </fieldset>
+                </form>
+              ) : (
+                <div className="mt-5 rounded-lg border border-sky-800 bg-sky-950/30 p-4">
+                  <p className="text-xs uppercase tracking-wide text-sky-400">Offene Position</p>
+                  <h3 className="mt-1 text-lg font-semibold">
+                    {tradeReference(purchase.trade.id)}
+                  </h3>
+                  <dl className="mt-4 grid gap-3 text-sm sm:grid-cols-2 lg:grid-cols-4">
+                    <div>
+                      <dt className="text-slate-500">Kaufmenge</dt>
+                      <dd>{purchase.execution.quantity}</dd>
+                    </div>
+                    <div>
+                      <dt className="text-slate-500">Kaufpreis</dt>
+                      <dd>{purchase.execution.price_per_unit}</dd>
+                    </div>
+                    <div>
+                      <dt className="text-slate-500">Ausführungswährung</dt>
+                      <dd>
+                        {executionCurrencyText(
+                          purchase.execution.currency_resolution,
+                          purchase.execution.currency_confirmation,
+                        )}
+                      </dd>
+                    </div>
+                    <div>
+                      <dt className="text-slate-500">Einstandswert</dt>
+                      <dd>{purchase.position.cost_basis}</dd>
+                    </div>
+                    <div>
+                      <dt className="text-slate-500">Offen</dt>
+                      <dd>{purchase.position.open_quantity}</dd>
+                    </div>
+                  </dl>
+                  <p className="mt-4 text-sm text-slate-300">
+                    Die erfasste Position findest du jetzt im Depot. Dort bearbeitest du Stop und
+                    Ziel, erfasst weitere Käufe oder Verkäufe und prüfst Hinweise sowie den
+                    aktuellen Überwachungszustand.
+                  </p>
+                  <Link
+                    to={{
+                      pathname: '/trade-management',
+                      search: new URLSearchParams({ trade_id: purchase.trade.id }).toString(),
+                    }}
+                    className="mt-4 inline-block rounded-lg border border-violet-700 px-4 py-2 text-sm"
+                  >
+                    Position und Überwachung öffnen
+                  </Link>
+                  <details className="mt-4 text-xs text-slate-500">
+                    <summary className="cursor-pointer">Technische Trade-ID anzeigen</summary>
+                    <p className="mt-2 break-all">{purchase.trade.id}</p>
+                  </details>
+                </div>
+              )}
+            </div>
+          </section>
+        )}
       <div
         className={
           purchaseView ? 'min-w-0' : 'grid min-w-0 gap-6 xl:grid-cols-[19rem_minmax(0,1fr)]'
@@ -1018,7 +1196,7 @@ export function ProductSelectionPage() {
                 </dl>
               </section>
 
-              {detail.selection && (!purchaseView || selectionMatchesPlan) && (
+              {detail.selection && !purchaseView && (
                 <section className="rounded-xl border border-emerald-800 bg-emerald-950/20 p-5">
                   <p className="text-xs uppercase tracking-wide text-emerald-400">
                     Benutzerentscheidung
@@ -1076,150 +1254,6 @@ export function ProductSelectionPage() {
                       Tatsächlichen Kauf erfassen
                     </Link>
                   )}
-                  <div hidden={!purchaseView} id="purchase">
-                    {!purchase ? (
-                      <form
-                        onSubmit={(event) => void recordPurchase(event)}
-                        className="mt-5 rounded-lg border border-slate-700 bg-slate-950/50 p-4"
-                      >
-                        <fieldset disabled={busy || contextLoading || Boolean(contextError)}>
-                          <h3 className="font-medium">Ausgeführten Kauf dokumentieren</h3>
-                          {selectedEvaluation && (
-                            <p className="mt-2 break-words text-sm font-medium">
-                              Kauf für:{' '}
-                              {references.products[selectedEvaluation.warrant_id]?.display_name ||
-                                'Produktname nicht verfügbar'}
-                            </p>
-                          )}
-                          {existingTradeId && (
-                            <p role="alert">
-                              Offener Trade vorhanden.{' '}
-                              <Link
-                                className="underline"
-                                to={`/trade-management?trade_id=${encodeURIComponent(existingTradeId)}`}
-                              >
-                                Bestehenden Trade öffnen und Nachkauf erfassen
-                              </Link>
-                              . Es wurde nichts zusätzlich gebucht.
-                            </p>
-                          )}
-                          <ExecutionDateInput
-                            label="Kaufdatum"
-                            date={purchaseDate}
-                            time={purchaseTime}
-                            onDate={setPurchaseDate}
-                            onTime={setPurchaseTime}
-                          />
-                          <p className="mt-1 text-xs text-slate-400">
-                            Erst die Kaufbuchung erzeugt den Trade und die offene Position. Die
-                            Produktauswahl allein ist noch keine Ausführung.
-                          </p>
-                          <div className="mt-4 grid gap-3 sm:grid-cols-2">
-                            <label className="text-sm">
-                              <span className="text-slate-400">Kaufmenge</span>
-                              <input
-                                aria-label="Kaufmenge"
-                                type="number"
-                                min="1"
-                                step="1"
-                                required
-                                value={purchaseQuantity}
-                                onChange={(event) => setPurchaseQuantity(event.target.value)}
-                                className="mt-1 w-full rounded-lg border border-slate-700 bg-slate-950 p-2"
-                              />
-                            </label>
-                            <label className="text-sm">
-                              <span className="text-slate-400">
-                                Tatsächlicher Kaufpreis je Einheit
-                              </span>
-                              <input
-                                aria-label="Kaufpreis"
-                                inputMode="decimal"
-                                required
-                                value={purchasePrice}
-                                onChange={(event) => setPurchasePrice(event.target.value)}
-                                placeholder="z. B. 2,35"
-                                className="mt-1 w-full rounded-lg border border-slate-700 bg-slate-950 p-2"
-                              />
-                            </label>
-                          </div>
-                          {selectionMatchesPlan && selectedEvaluation && (
-                            <InitialPurchaseCurrencyPreview
-                              productId={selectedEvaluation.warrant_id}
-                              date={purchaseDate}
-                              time={purchaseTime}
-                              value={purchaseCurrency}
-                              onChange={setPurchaseCurrency}
-                              disabled={busy}
-                            />
-                          )}
-                          <button
-                            type="submit"
-                            disabled={
-                              busy || purchaseQuantity.trim() === '' || purchasePrice.trim() === ''
-                            }
-                            className="mt-4 rounded-lg border border-sky-700 px-4 py-2 text-sm disabled:opacity-40"
-                          >
-                            Kauf erfassen und Position eröffnen
-                          </button>
-                        </fieldset>
-                      </form>
-                    ) : (
-                      <div className="mt-5 rounded-lg border border-sky-800 bg-sky-950/30 p-4">
-                        <p className="text-xs uppercase tracking-wide text-sky-400">
-                          Offene Position
-                        </p>
-                        <h3 className="mt-1 text-lg font-semibold">
-                          {tradeReference(purchase.trade.id)}
-                        </h3>
-                        <dl className="mt-4 grid gap-3 text-sm sm:grid-cols-2 lg:grid-cols-4">
-                          <div>
-                            <dt className="text-slate-500">Kaufmenge</dt>
-                            <dd>{purchase.execution.quantity}</dd>
-                          </div>
-                          <div>
-                            <dt className="text-slate-500">Kaufpreis</dt>
-                            <dd>{purchase.execution.price_per_unit}</dd>
-                          </div>
-                          <div>
-                            <dt className="text-slate-500">Ausführungswährung</dt>
-                            <dd>
-                              {executionCurrencyText(
-                                purchase.execution.currency_resolution,
-                                purchase.execution.currency_confirmation,
-                              )}
-                            </dd>
-                          </div>
-                          <div>
-                            <dt className="text-slate-500">Einstandswert</dt>
-                            <dd>{purchase.position.cost_basis}</dd>
-                          </div>
-                          <div>
-                            <dt className="text-slate-500">Offen</dt>
-                            <dd>{purchase.position.open_quantity}</dd>
-                          </div>
-                        </dl>
-                        <p className="mt-4 text-sm text-slate-300">
-                          Die erfasste Position findest du jetzt im Depot. Dort bearbeitest du Stop
-                          und Ziel, erfasst weitere Käufe oder Verkäufe und prüfst Hinweise sowie
-                          den aktuellen Überwachungszustand.
-                        </p>
-                        <Link
-                          to={{
-                            pathname: '/trade-management',
-                            search: new URLSearchParams({ trade_id: purchase.trade.id }).toString(),
-                          }}
-                          className="mt-4 inline-block rounded-lg border border-violet-700 px-4 py-2 text-sm"
-                        >
-                          Position und Überwachung öffnen
-                        </Link>
-                        <details className="mt-4 text-xs text-slate-500">
-                          <summary className="cursor-pointer">Technische Trade-ID anzeigen</summary>
-                          <p className="mt-2 break-all">{purchase.trade.id}</p>
-                        </details>
-                      </div>
-                    )}
-                  </div>
                 </section>
               )}
 
@@ -1322,12 +1356,12 @@ export function ProductSelectionPage() {
                 )}
               </section>
             </div>
-          ) : (
+          ) : !purchaseView ? (
             <p className="rounded-xl border border-slate-800 p-5 text-sm text-slate-400">
               Starte einen Bewertungslauf oder lade einen historischen Run. Ergebnisse, fehlende
               Daten und Ausschlussgründe erscheinen anschließend hier.
             </p>
-          )}
+          ) : null}
         </div>
       </div>
 

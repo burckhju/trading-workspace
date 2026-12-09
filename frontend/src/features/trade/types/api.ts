@@ -2,7 +2,7 @@ export type Uuid = string;
 export type IsoDateTime = string;
 
 export type ExecutionSide = 'BUY' | 'SELL';
-export type TradeOrigin = 'WORKSPACE_SELECTION' | 'EXTERNAL';
+export type TradeOrigin = 'WORKSPACE_SELECTION' | 'WORKSPACE_PLAN' | 'EXTERNAL';
 export interface ExecutionCurrencyEvidenceSource {
   id: Uuid;
   kind: string;
@@ -231,6 +231,13 @@ export interface InitialPurchaseRequest {
   executed_on?: string | null;
   execution_timezone?: string | null;
   request_id?: Uuid;
+}
+
+export interface PlanPurchaseRequest extends Omit<InitialPurchaseRequest, 'product_selection_id'> {
+  trade_plan_id: Uuid;
+  trade_plan_version_id: Uuid;
+  /** Expected binding; the execution owner resolves and checks the actual product. */
+  product_id: Uuid;
 }
 
 export interface InitialPurchaseResponse {

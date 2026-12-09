@@ -1,8 +1,10 @@
 """HTTP and read boundaries. These tests do not claim PostgreSQL qualification."""
 
 import asyncio
+from contextlib import asynccontextmanager
 from datetime import UTC, date, datetime
 from decimal import Decimal
+from types import SimpleNamespace
 from unittest.mock import AsyncMock, Mock
 from uuid import uuid4
 
@@ -29,6 +31,7 @@ from app.features.trade_position.persistence.repositories import (
     SqlAlchemyReadOnlyTradeRepository,
     SqlAlchemyTradeRepository,
 )
+from app.features.trade_position.service import source_view
 from app.features.trade_position.service.source_view import (
     JournalSources,
     ReviewSources,
@@ -238,3 +241,53 @@ def test_optional_inspector_uses_injected_read_port_instead_of_locking_trade_rep
     asyncio.run(adapter(session, trades=trades).get(workspace_id=WORKSPACE_ID, trade_id=TRADE))
     trades.get.assert_awaited_once_with(WORKSPACE_ID, TRADE)
     session.scalar.assert_not_awaited()
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize("binding_matches", [True, False])
+async def test_bound_plan_source_preserves_exact_version_without_fabricated_selection(
+    monkeypatch, binding_matches
+):
+    trade = Trade(
+        TRADE,
+        WORKSPACE_ID,
+        uuid4(),
+        TradeOrigin.WORKSPACE_PLAN,
+        NOW,
+        uuid4(),
+        trade_plan_id=uuid4(),
+        trade_plan_version_id=uuid4(),
+    )
+    underlying_id = uuid4()
+    result = SimpleNamespace(
+        plan=SimpleNamespace(
+            underlying_id=underlying_id,
+            warrant_id=trade.product_id if binding_matches else uuid4(),
+        )
+    )
+    session = AsyncMock(spec=AsyncSession)
+    session.scalar.return_value = underlying_id
+
+    @asynccontextmanager
+    async def snapshot():
+        yield session
+
+    reader = TradeSourceReader(Mock())
+    monkeypatch.setattr(reader, "_session", snapshot)
+    monkeypatch.setattr(reader, "_trade", AsyncMock(return_value=trade))
+    monkeypatch.setattr(reader, "_bounded", AsyncMock())
+    query = SimpleNamespace(get_version=AsyncMock(return_value=result))
+    monkeypatch.setattr(source_view, "TradePlanQueryService", Mock(return_value=query))
+    selection = Mock(side_effect=AssertionError("No selection exists for direct plan purchase"))
+    monkeypatch.setattr(source_view, "SqlAlchemyWorkspaceSelectionResolver", selection)
+    if binding_matches:
+        assert (await reader.plan(WORKSPACE_ID, TRADE)).data is result
+    else:
+        with pytest.raises(ApplicationError) as error:
+            await reader.plan(WORKSPACE_ID, TRADE)
+        assert error.value.code == "SOURCE_REFERENCE_MISMATCH"
+    query.get_version.assert_awaited_once_with(
+        WORKSPACE_ID, trade.trade_plan_id, trade.trade_plan_version_id
+    )
+    selection.assert_not_called()
+    session.commit.assert_not_awaited()

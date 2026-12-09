@@ -235,15 +235,26 @@ export function ProductSelectionWorkflowPage() {
                   </Link>
                 )}
                 {plan.warrant_id && (
-                  <Link
-                    to={withPlanListContext(
-                      `/product-selection?${target.toString()}`,
-                      searchParams,
-                    )}
-                    className="rounded-lg border border-emerald-700 px-4 py-2 text-sm"
-                  >
-                    Produktauswahl für diesen Tradeplan öffnen
-                  </Link>
+                  <>
+                    <Link
+                      to={withPlanListContext(
+                        `/product-selection?${target}#purchase`,
+                        searchParams,
+                      )}
+                      className="rounded-lg border border-sky-700 px-4 py-2 text-sm"
+                    >
+                      Kauf für diesen Optionsschein erfassen
+                    </Link>
+                    <Link
+                      to={withPlanListContext(
+                        `/product-selection?${target.toString()}`,
+                        searchParams,
+                      )}
+                      className="rounded-lg border border-emerald-700 px-4 py-2 text-sm"
+                    >
+                      Produktauswahl für diesen Tradeplan öffnen
+                    </Link>
+                  </>
                 )}
                 <Link
                   to={withPlanListContext(`/trade-plans?${target.toString()}`, searchParams)}
