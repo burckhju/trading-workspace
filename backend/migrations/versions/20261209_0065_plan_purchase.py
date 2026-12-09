@@ -14,6 +14,10 @@ down_revision = "20261209_0064"
 branch_labels = None
 depends_on = None
 
+# Revision 0014 passed a prefixed name through the naming convention. Preserve
+# the resulting persisted name on upgrade and downgrade, without renaming it.
+_ORIGIN_CONSTRAINT = "ck_trades_ck_trades_origin_provenance"
+
 _EXISTING_ORIGINS = """
     (origin = 'WORKSPACE_SELECTION'
      AND trade_plan_id IS NOT NULL AND trade_plan_version_id IS NOT NULL
@@ -31,19 +35,17 @@ _PLAN_ORIGIN = """
 
 
 def upgrade() -> None:
-    op.drop_constraint(op.f("ck_trades_origin_provenance"), "trades", type_="check")
+    op.drop_constraint(op.f(_ORIGIN_CONSTRAINT), "trades", type_="check")
     op.create_check_constraint(
-        op.f("ck_trades_origin_provenance"), "trades", f"{_EXISTING_ORIGINS} OR {_PLAN_ORIGIN}"
+        op.f(_ORIGIN_CONSTRAINT), "trades", f"{_EXISTING_ORIGINS} OR {_PLAN_ORIGIN}"
     )
 
 
 def downgrade() -> None:
-    op.execute(
-        """DO $$ BEGIN
+    op.execute("""DO $$ BEGIN
         IF EXISTS (SELECT 1 FROM trades WHERE origin = 'WORKSPACE_PLAN') THEN
             RAISE EXCEPTION 'Refusing downgrade: bound-plan purchase provenance exists';
         END IF;
-        END $$"""
-    )
-    op.drop_constraint(op.f("ck_trades_origin_provenance"), "trades", type_="check")
-    op.create_check_constraint(op.f("ck_trades_origin_provenance"), "trades", _EXISTING_ORIGINS)
+        END $$""")
+    op.drop_constraint(op.f(_ORIGIN_CONSTRAINT), "trades", type_="check")
+    op.create_check_constraint(op.f(_ORIGIN_CONSTRAINT), "trades", _EXISTING_ORIGINS)

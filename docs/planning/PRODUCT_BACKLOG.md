@@ -15,8 +15,9 @@ unverändert. Kein neuer Brokerimport.
 Branch. Zwei Scheine desselben Basiswerts, Währungspriorität/Lücken/Konflikte,
 drei verschiedene Plan-/Markt-/Kaufpreise sowie Herkunft und Wiederholung
 sind im [Abnahmevertrag](../implementation/BOUND_PLAN_INITIAL_PURCHASE.md)
-festgelegt. Die tatsächlichen Laufnachweise werden dort festgehalten; derzeit
-ist kein vollständiger bestandener Abnahmelauf dokumentiert.
+festgelegt. Testnachweisstellen und die tatsächlichen Laufnachweise sind dort
+sowie im [Entwurfs-PR #391](https://github.com/burckhju/trading-workspace/pull/391)
+mit dem jeweils geprüften Stand verknüpft.
 
 **Freigabegrenze:** Keine echten Buchungen, kein Merge, Release oder Eingriff
 am Linux-PC beauftragt. Die nachfolgenden datierten Betriebs-, Liefer- und

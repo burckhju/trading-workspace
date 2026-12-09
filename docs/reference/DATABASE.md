@@ -31,7 +31,8 @@ Der zusätzliche Herkunftswert `WORKSPACE_PLAN` verwendet die vorhandenen
 Spalten `trades.trade_plan_id` und `trades.trade_plan_version_id`.
 `product_selection_id` und `product_evaluation_id` bleiben für diesen Einstieg
 leer. Migration `20261209_0065` nach `20261209_0064` erweitert
-`ck_trades_origin_provenance`; sie
+den unter dem historischen Namen `ck_trades_ck_trades_origin_provenance`
+gespeicherten Check; sie
 schreibt vorhandene Trades, Ausführungen und ungebundene Pläne nicht um.
 Ihr Downgrade verweigert den Rückbau, wenn bereits `WORKSPACE_PLAN`-Trades
 existieren, statt ihre Herkunft zu löschen oder umzudeuten.

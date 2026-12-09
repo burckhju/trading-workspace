@@ -70,7 +70,10 @@ keine historische Herkunft. Trade, erste Execution, Position und eine
 gegebenenfalls übernommene Kaufwährung werden gemeinsam gebucht.
 
 Die Migration `20261209_0065` folgt auf `20261209_0064` und erweitert nur
-`ck_trades_origin_provenance` um diesen Herkunftswert. Sie aktualisiert keine
+die historische Provenienzbedingung
+`ck_trades_ck_trades_origin_provenance` um diesen Herkunftswert. Der doppelte
+Namenspräfix stammt aus Migration `20260817_0014` und bleibt erhalten.
+Sie aktualisiert keine
 vorhandenen fachlichen Zeilen. Ein Downgrade verweigert den Rückbau, sobald
 ein `WORKSPACE_PLAN`-Trade existiert; die neue Herkunft wird nicht gelöscht
 oder in eine andere Herkunft umgedeutet.
@@ -124,10 +127,25 @@ ihre Auflistung behauptet keinen bestandenen Testlauf.
 
 ## Prüfstand und Grenzen
 
-Die konkreten ausgeführten Prüfungen, ihre Ergebnisse und der geprüfte
-Commit werden nach der Qualifikation hier ergänzt. Das Quelleninventar ist
-ein Repositorybefund; es behauptet keinen Zugriff auf Nutzerbestände oder
-einen vorhandenen Brokerbeleg. Ein Mock-Test belegt keine PostgreSQL-
-Persistenz und eine Testsammlung keine Ausführung. Docker-/PostgreSQL- oder
-Browsergates werden nur dann als bestanden bezeichnet, wenn sie auf diesem
-Stand tatsächlich gelaufen sind.
+Der getrennte Branch ist `fix/bound-plan-initial-purchase-20261209`. Der
+[Entwurfs-PR #391](https://github.com/burckhju/trading-workspace/pull/391)
+führt die tatsächlich ausgeführten Ergebnisse mit dem jeweils geprüften
+Commit; seine Checks verlinken die vollständigen Laufprotokolle. Ein Ergebnis
+gilt nur für seinen geprüften Stand. Eine Testsammlung oder ein gestarteter
+Job ist noch kein bestandener Lauf.
+
+| Nachweisstelle | Gegenstand |
+|---|---|
+| `ProductSelectionPage.purchase.test.tsx`, `ProductSelectionPage.purchase-context.test.tsx`, `useInitialPurchaseCurrency.test.tsx` | Exakte Identität beider Scheine, fehlende/widersprüchliche Evidenz, bewusst übernommener Vorschlag, tatsächliche abweichende Währung, Preis- und Entwurfserhalt sowie verspätete Antworten. |
+| `test_purchase_context.py`, `test_plan_purchase.py`, `test_plan_purchase_api.py`, `test_plan_purchase_migration.py` | Planfreigabe, Versions-/Produktprüfung, Request- und Provenienzvertrag sowie der tatsächliche Constraintname aus der Migrationshistorie. |
+| `tests/integration/backend/test_bound_plan_purchase_postgres.py` | Wirklich gespeicherter Marktpreis `7.77`, Planpreis `100.11` und Kaufpreise `2.35`/`3.45`; persistierte Identität, Kostenbasis, paralleles Replay, Herkunft der Folgeausführungen und Downgradegrenze. |
+| `tests/e2e/bound-plan-initial-purchase-postgres.spec.ts` | Vollständiger Browserweg aus Plan und Übersicht ohne FT-008-Run, beide Scheine, Währungslücke/-konflikt, Vorschlag ohne erneutes Tippen sowie tatsächliche Request-, Response- und Timeline-Persistenz. |
+| `tests/e2e/execution-currency-reuse.spec.ts`, `tests/e2e/trade-plan-warrant-binding-postgres.spec.ts` | Erhalt des bisherigen Auswahlwegs, bewusste Erstkaufbestätigung und unveränderte Herkunft für Nachkauf/SELL. |
+| Vorhandene Backend-, Frontend- und vier End-to-End-CI-Jobs | Unveränderte Qualitäts- und Coveragegrenzen, Migration in einer frischen PostgreSQL-Datenbank sowie bestehende Berichts-, Governance- und Lernwege. |
+
+Das Quelleninventar ist ein Repositorybefund; es behauptet keinen Zugriff
+auf Nutzerbestände oder einen vorhandenen Brokerbeleg. Ein Mock-Test belegt
+keine PostgreSQL-Persistenz. Docker-/PostgreSQL- oder Browsergates werden nur
+dann als bestanden bezeichnet, wenn sie auf dem angegebenen Stand tatsächlich
+gelaufen sind. Der Versionsschutz eines Entwurfs-PRs veröffentlicht keinen
+Tag; Merge, Release und Linux-PC bleiben außerhalb dieses Auftrags.
