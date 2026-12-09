@@ -84,6 +84,195 @@ Er prüft die unveränderte alte Installation, bewahrt den gescheiterten Vorgang
 und verwendet anschließend erneut diesen unveränderten Starter. Andere
 Fehlerphasen bleiben außerhalb dieses begrenzten Wiederaufnahmewegs.
 
+## gettex-Einrichtung einmal ausdrücklich aktivieren
+
+Dieser Weg ergänzt die bereits vorhandene ISIN-Einrichtung aus PR #388. Er ist
+für eine verwaltete Installation mit laufendem Refresh und bereits für
+Privatnutzung aktiviertem gettex-Provider bestimmt. Bereits wartende gültige
+Einrichtungsaufträge bleiben erhalten und werden vom normalen Hintergrundlauf
+aufgenommen; Produkte und ISINs werden dafür nicht erneut erfasst.
+
+**Auslieferungsgrenze:** Der neue Aktivierungsweg ist auf dem Arbeitsbranch
+vorbereitet. Der veröffentlichte Tag `v1.5.63` enthält ihn noch nicht. Erst nach
+gesondert freigegebener Veröffentlichung den dazu qualifizierten Launcher aus
+dem exakt geprüften Tag außerhalb des Programmordners speichern und mit
+`bash /pfad/zum/geprueften/trading-workspace.sh install` installieren. Die
+Release-Übergabe muss Tag und vollständigen Commit liefern; die folgende Zeile
+ist ausschließlich die Syntax, kein heute ausführbarer Releasebefehl:
+
+```text
+trading-workspace update TAG VOLLSTAENDIGER_GEPRUEFTER_COMMIT_SHA --enable-gettex
+```
+
+Das Flag ist die ausdrückliche Zustimmung zu genau
+`TRADING_WORKSPACE_MARKET_DATA__REFRESH__AUTO_CONFIGURE_GETTEX=true`. Es ändert
+den allgemeinen Schalter `AUTO_CONFIGURE` nicht; gettex wird auch bei dessen
+Wert `false` eingerichtet. Provideraktivierung und Privatnutzungsbestätigung,
+andere Automatik- und Benachrichtigungseinstellungen, Depotdaten, Volumes und
+manuelle Zuordnungen behalten ihren bisherigen Zustand. Stopps, Ziele,
+Ausstiegshandelsplätze und Buchungen sind nicht Teil dieses Schritts.
+
+Der Launcher verwendet seine bestehende Vorbereitung, Sicherung und Anwendung.
+Der neue Zustand bindet das Opt-in und die effektiv gerenderte Konfiguration;
+der Konfigurationsvergleich erlaubt nur diese ausdrücklich angeforderte
+Änderung. Helper-Prüfsummen und die übrigen Vergleiche bleiben verbindlich.
+Deshalb gehören weder ein zusätzliches Compose-Overlay außerhalb des Launchers
+noch eine nur beim Start gesetzte Shellvariable zu diesem Verfahren.
+
+Ein normales `update TAG COMMIT` erhält einen fehlenden, ausgeschalteten oder
+eingeschalteten gettex-Schalter unverändert. Nach dem Opt-in reicht für spätere
+Releases wieder dieser normale Updatebefehl. Wiederholtes `--enable-gettex`
+ändert keine weitere Einstellung und erzeugt keinen zweiten Produktauftrag;
+bei identischem bereits installiertem Release und geladenem `true` entfällt
+auch eine weitere Bereitstellung. Der versiegelte Datensatz `gettex-opt-in`
+zeichnet die Zustimmung zum jeweiligen Vorgang auf. Bei einem normalen
+Folgeupdate steht er auf `false`, während die wirksame Einstellung in
+`preserve.json` weiterhin `true` bleibt.
+
+Ein fehlgeschlagener Opt-in-Vorgang behält `pending` und seine Diagnose und
+benötigt eine gezielte Prüfung. Der bisherige begrenzte Recoveryhelfer
+verweigert dessen automatische Wiederholung: Er darf die ausdrückliche
+Aktivierungsabsicht nicht durch ein Update ohne Flag verlieren. Auch eine
+Aktivierung bei gleicher Programmversion und ein Wechsel des Helpervertrags
+liegen außerhalb seines bisherigen Wiederaufnahmeumfangs. Keine Marker oder
+versiegelten Dateien manuell ändern.
+
+### Die drei vorhandenen Scheine vor und nach dem Opt-in lesen
+
+Die folgenden beiden Befehle verwenden ausschließlich die vorhandenen lokalen
+GET-Endpunkte. Sie lösen keinen Kursabruf und keinen Einrichtungsauftrag aus.
+Der erste hält die Identität der drei bereits betroffenen Scheine lokal fest;
+der zweite liest später genau diese drei erneut. Auch Produkte ohne Position
+werden berücksichtigt. Der ungefilterte Depot-Coverage-Endpunkt allein würde
+solche Produkte nicht liefern.
+
+**Vor der Aktivierung**, bei laufendem Backend ausführen. Nur bei genau drei
+Treffern mit dem bestätigten Befund wird eine neue private Nachweisdatei unter
+`~/Boerse/gettex-setup-three.json` angelegt, außerhalb des Programmcheckouts.
+Die ausgegebenen Namen müssen die drei bereits erfassten Scheine sein. Eine
+abweichende Anzahl wird nicht durch Auswahl der ersten drei verdeckt; eine
+vorhandene Nachweisdatei wird nicht überschrieben. Bei abweichendem Backend-Port
+in beiden Blöcken nur `api` anpassen.
+
+```bash
+umask 077
+python3 - <<'PY'
+import json
+from datetime import datetime, timezone
+from pathlib import Path
+from urllib.request import urlopen
+from uuid import UUID
+
+api = "http://localhost:8000/api/v1"
+
+def get(path):
+    with urlopen(api + path, timeout=30) as response:
+        return json.load(response)
+
+targets = []
+for product in get("/warrants"):
+    warrant_id = str(UUID(product["id"]))
+    report = get("/market-data/warrants/quote-coverage?warrant_id=" + warrant_id)
+    for item in report["items"]:
+        if (item["coverage"] == "NO_USABLE_ROUTE"
+                and "GETTEX_AUTOMATION_DISABLED" in item["discovery_reasons"]):
+            if item["warrant_id"] != warrant_id:
+                raise SystemExit("Abbruch: Produktidentitaet stimmt nicht ueberein.")
+            targets.append({key: item[key] for key in ("warrant_id", "isin", "name")})
+if len(targets) != 3 or len({item["warrant_id"] for item in targets}) != 3:
+    raise SystemExit(f"Abbruch: {len(targets)} Treffer statt genau drei; Bestand lokal pruefen.")
+path = Path.home() / "Boerse" / "gettex-setup-three.json"
+snapshot = {"captured_at": datetime.now(timezone.utc).isoformat(), "targets": targets}
+with path.open("x", encoding="utf-8") as output:
+    json.dump(snapshot, output, ensure_ascii=False, indent=2)
+    output.write("\n")
+print(json.dumps(snapshot, ensure_ascii=False, indent=2))
+print("Privater Nachweis:", path)
+PY
+```
+
+Nach dem freigegebenen Update mit Opt-in und anschließend
+`trading-workspace status` diesen zweiten Befehl ausführen. Er lässt sich während
+der normalen Wartezeit wiederholen; die Nachweisdatei und Produktdaten bleiben
+unverändert. Die Ausgabe enthält private Produktidentitäten und bleibt lokal.
+
+```bash
+python3 - <<'PY'
+import json
+from pathlib import Path
+from urllib.request import urlopen
+from uuid import UUID
+
+api = "http://localhost:8000/api/v1"
+
+def get(path):
+    with urlopen(api + path, timeout=30) as response:
+        return json.load(response)
+
+snapshot = json.loads((Path.home() / "Boerse" / "gettex-setup-three.json").read_text())
+targets = snapshot["targets"]
+if len(targets) != 3 or len({item["warrant_id"] for item in targets}) != 3:
+    raise SystemExit("Abbruch: Nachweis enthaelt nicht genau drei verschiedene Scheine.")
+status = get("/market-data/refresh/status")
+settings = status["settings"]
+result = {
+    "captured_before_activation_at": snapshot["captured_at"],
+    "automation": {key: status.get(key) for key in ("enabled", "leader", "last_scan_at", "last_error")},
+    "settings": {key: settings.get(key) for key in ("auto_configure", "auto_configure_gettex", "gettex_setup_enabled")},
+    "warrants": [],
+}
+for target in targets:
+    warrant_id = str(UUID(target["warrant_id"]))
+    report = get("/market-data/warrants/quote-coverage?warrant_id=" + warrant_id)
+    items = report["items"]
+    if len(items) != 1 or any(items[0][key] != target[key] for key in ("warrant_id", "isin")):
+        raise SystemExit("Abbruch: gespeicherte Produktidentitaet hat sich geaendert.")
+    item = items[0]
+    key = "GETTEX_MAPPING:" + warrant_id + ":" + target["isin"]
+    job = next((job for job in status["jobs"] if job["job"] == key), None)
+    result["warrants"].append({
+        **target,
+        "assessed_at": report["assessed_at"],
+        "gettex_provider_configured": "GETTEX_DELAYED" in report["configured_sources"],
+        "coverage": item["coverage"],
+        "discovery_reasons": item["discovery_reasons"],
+        "gettex_mapping_job": None if job is None else {
+            field: job.get(field) for field in
+            ("job", "lane", "status", "reason", "checked_at", "next_run_at", "execution")
+        },
+        "gettex_routes": [route for route in item["routes"] if route["provider"] == "GETTEX_DELAYED"],
+    })
+print(json.dumps(result, ensure_ascii=False, indent=2))
+PY
+```
+
+Die Abnahme besteht aus **drei getrennten Nachweisen**:
+
+| Nachweis | Erwarteter Befund |
+|---|---|
+| Automatik an | `enabled=true`, `leader=true`, `auto_configure_gettex=true`, `gettex_setup_enabled=true`, laufend erneuerte `last_scan_at` und `gettex_provider_configured=true`. `auto_configure=false` darf dabei unverändert bleiben. |
+| Belegte Kursroute eingerichtet | Für jeden der drei Scheine eine gettex-Route mit `configured=true`, `mapping_status=ACTIVE`, `mapping_id`, `validated_at` und `route_reason=ROUTE_IDENTITY_VERIFIED`. `provider_identity` entspricht seiner gespeicherten ISIN; `mic`, `provider_exchange_code` und Währung passen zusammen. Der bestehende Einrichtungsowner speichert den verifizierten Dateibeleg; dieser Coverage-GET zeigt dessen qualifiziertes Routenergebnis, nicht die Rohdatei oder deren Hashes. |
+| Frischer Geldkurs gespeichert | Auf genau dieser Route `observation_status=BID_WITHIN_AGE_BUDGET`, ein vorhandener `bid`, originale `observed_at` und `retrieved_at` sowie `age_seconds`, `max_quote_age_seconds` und `feed_delay_seconds`. Der Befund gilt zum ausgegebenen `assessed_at` innerhalb der bestehenden Altersgrenze. |
+
+`running=false` im allgemeinen Refreshstatus bedeutet nur, dass gerade keine
+Queue arbeitet. Es beweist keinen gestoppten Dienst. Bei Wartezeit ist der genaue
+`GETTEX_MAPPING:<warrant_id>:<isin>`-Job in `WARRANT_DISCOVERY` maßgeblich:
+`PENDING`, `execution.running`, `reason`, `checked_at` und `next_run_at` erklären
+seinen Stand. Die Terminangabe ist kein garantierter Startzeitpunkt. Ein
+`NOT_SCHEDULED` des separaten Kursabrufs sagt nichts über diesen Auftrag aus.
+
+Nach erfolgreicher Einrichtung wird der dauerhafte Auftrag quittiert; sein
+prozesslokaler Mappingjob kann beim nächsten Katalogscan verschwinden. Dann sind
+die gespeicherte Route und anschließend der gespeicherte Bid die Nachweise. Eine
+fehlende Route mit `GETTEX_ROUTE_SETUP_PENDING` kann vor dem ersten Scan normal
+sein. Widerspruchs- oder Mehrdeutigkeitsgründe bleiben sichtbar und dürfen nicht
+durch eine neue Zuordnung oder Produkterfassung umgangen werden.
+
+Ein erfolgreicher Mappingjob beweist noch keinen Bid. Ein gespeicherter Bid
+beweist keine ununterbrochene Versorgung und keinen neuen Netzabruf durch diese
+Diagnose. gettex bleibt eine verzögerte Quelle; weder dieser Nachweis noch die
+Einrichtung ändern die Positionsquellenwahl oder erteilen eine Handelsfreigabe.
+
 ## Warum nicht einfach start-linux.sh?
 
 `start-linux.sh` ist der bestehende Compose-Build-/Deployment-Einstieg. Ein nackter

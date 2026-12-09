@@ -36,7 +36,7 @@ OPERATION = "activate-indicative-monitoring"
 OPERATION_VERSION = "indicative-review-linux-operation-v2"
 SCRIPT_PATH = "scripts/activate-indicative-monitoring.py"
 SUPPORT_PATH = "scripts/enable-eodhd-linux.py"
-SUPPORT_SHA256 = "b650c0bf46397c721a382380b2d2061f6261f943e523f1951c4a5c20733ce90a"
+SUPPORT_SHA256 = "24b76e317c6dc5e3226974962ebaafbcaae2bcfaf34fe9cc41ae15bcd3aa3a34"
 TARGETS = {SCOPE_KEY: SCOPE, RUNNER_KEY: "true", NOTIFICATIONS_KEY: "false"}
 COUNTERS = (
     "review_positions_evaluated",
@@ -317,7 +317,7 @@ def prepare(base: Path) -> Path:
             environment.get(NOTIFICATIONS_KEY) == "false",
             "Review notifications are not disabled.",
         )
-        for name in h.LEGACY_INPUTS - {
+        for name in h._deployment_inputs(old) - {
             "environment.env",
             "baseline.json",
             "candidate.json",

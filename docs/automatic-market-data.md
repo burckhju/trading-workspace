@@ -41,10 +41,10 @@ Gettex setup requests use migration `20261207_0063`. The existing application wo
 default scope. Other backend deployments can set
 `TRADING_WORKSPACE_MARKET_DATA__REFRESH__WORKSPACE_ID` explicitly.
 
-### Set up only gettex routes for new warrants
+### Set up only gettex routes for new or already queued warrants
 
 With refresh running and the gettex delayed provider already enabled for confirmed private use,
-these settings enable independent setup for new warrants.
+these settings enable independent setup, including valid requests already waiting from product entry.
 
 ```dotenv
 TRADING_WORKSPACE_MARKET_DATA__REFRESH__AUTO_CONFIGURE=false
@@ -55,8 +55,17 @@ For unmanaged Compose installations, set these values in `docker/.env` and inclu
 `docker/compose.gettex-setup.yml` alongside the existing Compose files. The Linux helper
 can check that combination with `bash scripts/start-linux.sh --check --overlay docker/compose.gettex-setup.yml`.
 Keep the existing overlay arguments when adding it. Backend-only installations read the override directly
-from `backend/.env`. For the sealed Linux installation, a configuration change requires its
-managed deployment procedure. [Managed Linux launcher](technical/LINUX_LAUNCHER.md)
+from `backend/.env`.
+
+For the sealed Linux installation, use the
+[managed gettex opt-in and read-only verification](technical/LINUX_LAUNCHER.md#gettex-einrichtung-einmal-ausdrücklich-aktivieren).
+After a separately approved release containing that path, the qualified launcher accepts
+`update TAG FULL_SHA --enable-gettex`. It persists only the gettex override through the
+existing prepare/apply, backup, helper-hash and configuration checks. Ordinary follow-up
+updates preserve it without another opt-in. An ordinary update preserves an absent or
+explicitly disabled override as well. The published `v1.5.63` does not yet contain this
+managed opt-in; do not add an unmanaged overlay or edit its sealed state to imitate it.
+Neither new product entry nor a manual mapping is required for an already queued request.
 
 Without an override, gettex setup follows `AUTO_CONFIGURE`. An explicit `false` disables
 gettex setup even when general discovery is enabled. Refresh of existing routes and

@@ -29,6 +29,14 @@ revision = subprocess.check_output(
     ["git", "-C", str(fixture / "release checkout"), "rev-parse", "HEAD"], text=True
 ).strip()
 failed = os.environ.get("TEST_FAIL", "")
+def rendered():
+    value = json.loads((fixture / "candidate.json").read_text())
+    if os.environ.get("TEST_RENDER_OVERLAY") == "1":
+        overlay_path = [args[i+1] for i, arg in enumerate(args) if arg == "-f"][-1]
+        overlay = json.loads(pathlib.Path(overlay_path).read_text())
+        value["services"]["backend"]["environment"].update(
+            overlay["services"]["backend"]["environment"])
+    return value
 if args[0] == "run":
     code_index = args.index("-c") + 1
     command = [sys.executable, "-c", args[code_index], *args[code_index+1:]]
@@ -51,13 +59,19 @@ elif args[:2] == ["volume", "inspect"]:
 elif args[0] == "compose":
     if "config" in args:
         base = args.count("-f") == 1
-        print((fixture / ("base.json" if base else "candidate.json")).read_text())
+        print((fixture / "base.json").read_text() if base else json.dumps(rendered()))
     if "build" in args and failed == "build": sys.exit(1)
     if "up" in args:
         if args[-1] == "issuer-renderer" and failed == "renderer": sys.exit(1)
         if args[-1] == "frontend":
             if failed == "application": sys.exit(1)
             (fixture / "replaced").touch()
+            if os.environ.get("TEST_RENDER_OVERLAY") == "1":
+                items = json.loads((fixture / "inspect.json").read_text())
+                environment = rendered()["services"]["backend"]["environment"]
+                items[0]["Config"]["Env"] = [
+                    key + "=" + value.replace("$$", "$") for key, value in environment.items()]
+                (fixture / "inspect.json").write_text(json.dumps(items))
     if "alembic" in args and "upgrade" in args and failed == "migration": sys.exit(1)
 elif args[0] == "exec":
     if "pg_dump" in args[-1]:
@@ -123,18 +137,137 @@ def migration_checkout(tmp_path: Path) -> tuple[Path, Path, dict[str, str]]:
     return root, tmp_path / "private state", env
 
 
-def run(fixture: tuple[Path, Path, dict[str, str]], mode: str) -> subprocess.CompletedProcess[str]:
+def run(
+    fixture: tuple[Path, Path, dict[str, str]], mode: str, *options: str
+) -> subprocess.CompletedProcess[str]:
     root, state, env = fixture
     args = ["bash", str(root / "scripts/migrate-legacy-issuer.sh"), mode]
     if mode == "prepare":
         args.append(str(root.parent / "legacy checkout"))
     args.append(str(state))
+    args.extend(options)
     return subprocess.run(args, capture_output=True, text=True, env=env)
 
 
 def calls(root: Path) -> list[list[str]]:
     path = root.parent / "calls.jsonl"
     return [json.loads(line) for line in path.read_text().splitlines()] if path.exists() else []
+
+
+@pytest.mark.parametrize("existing", [None, "false", "true"])
+def test_managed_gettex_opt_in_and_regular_updates_keep_the_sealed_choice(
+    migration_checkout: tuple[Path, Path, dict[str, str]], existing: str | None
+) -> None:
+    root, state, env = migration_checkout
+    key = "TRADING_WORKSPACE_MARKET_DATA__REFRESH__AUTO_CONFIGURE_GETTEX"
+    general = "TRADING_WORKSPACE_MARKET_DATA__REFRESH__AUTO_CONFIGURE"
+    env.update(TEST_RENDER_OVERLAY="1", **{key: "true"})
+    items = json.loads((root.parent / "inspect.json").read_text())
+    items[0]["Config"]["Env"].append(f"{general}=false")
+    if existing is not None:
+        items[0]["Config"]["Env"].append(f"{key}={existing}")
+    (root.parent / "inspect.json").write_text(json.dumps(items))
+    for name in ("base.json", "candidate.json"):
+        model = json.loads((root.parent / name).read_text())
+        model["services"]["backend"]["environment"][general] = "false"
+        assert key not in model["services"]["backend"]["environment"]
+        (root.parent / name).write_text(json.dumps(model))
+    original_env = (root.parent / "legacy checkout/docker/.env").read_bytes()
+
+    assert run(migration_checkout, "prepare").returncode == 0
+    assert (state / "gettex-opt-in").read_text() == "false\n"
+    candidate = json.loads((state / "candidate.json").read_text())
+    assert candidate["services"]["backend"]["environment"].get(key) == existing
+    result = run(migration_checkout, "apply")
+    assert result.returncode == 0, result.stderr
+
+    active = root.parent / "explicit opt-in"
+    result = run((root, active, env), "prepare", "--enable-gettex")
+    assert result.returncode == 0, result.stderr
+    assert (active / "gettex-opt-in").read_text() == "true\n"
+    assert "  gettex-opt-in\n" in (active / "inputs.sha256").read_text()
+    proposed = json.loads((active / "candidate.json").read_text())
+    candidate["services"]["backend"]["environment"][key] = "true"
+    assert proposed == candidate
+    result = run((root, active, env), "apply")
+    assert result.returncode == 0, result.stderr
+    assert (active / "deployed").exists()
+
+    # A subsequent ordinary prepare gets its base from canonical Compose, which
+    # still lacks the optional key; the running value must survive via preserve.
+    followup = root.parent / "regular followup"
+    result = run((root, followup, env), "prepare")
+    assert result.returncode == 0, result.stderr
+    assert json.loads((followup / "candidate.json").read_text()) == proposed
+    assert (followup / "gettex-opt-in").read_text() == "false\n"
+    result = run((root, followup, env), "apply")
+    assert result.returncode == 0, result.stderr
+    result = run((root, followup, env), "compose", "ps")
+    assert result.returncode == 0, result.stderr
+    assert (followup / "environment.env").read_bytes() == original_env
+    assert (root.parent / "legacy checkout/docker/.env").read_bytes() == original_env
+    assert proposed["services"]["backend"]["environment"][general] == "false"
+
+
+@pytest.mark.parametrize("tamper", ["change", "unseal", "remove"])
+def test_gettex_opt_in_cannot_be_injected_or_changed_after_prepare(
+    migration_checkout: tuple[Path, Path, dict[str, str]], tamper: str
+) -> None:
+    root, state, _ = migration_checkout
+    assert run(migration_checkout, "prepare").returncode == 0
+    marker = state / "gettex-opt-in"
+    if tamper == "remove":
+        marker.unlink()
+    else:
+        marker.write_text("true\n")
+        if tamper == "unseal":
+            seal = state / "inputs.sha256"
+            seal.write_text(
+                "".join(
+                    line
+                    for line in seal.read_text().splitlines(keepends=True)
+                    if not line.endswith("  gettex-opt-in\n")
+                )
+            )
+    start = len(calls(root))
+    result = run(migration_checkout, "apply")
+    assert result.returncode != 0
+    assert not any(args[0] == "stop" for args in calls(root)[start:])
+    assert not (state / "apply-started").exists()
+
+
+def test_old_sealed_state_without_gettex_marker_remains_usable(
+    migration_checkout: tuple[Path, Path, dict[str, str]],
+) -> None:
+    _, state, _ = migration_checkout
+    assert run(migration_checkout, "prepare").returncode == 0
+    seal = state / "inputs.sha256"
+    seal.write_text(
+        "".join(
+            line
+            for line in seal.read_text().splitlines(keepends=True)
+            if not line.endswith("  gettex-opt-in\n")
+        )
+    )
+    (state / "gettex-opt-in").unlink()
+    assert run(migration_checkout, "apply").returncode == 0
+    assert run(migration_checkout, "compose", "ps").returncode == 0
+
+
+@pytest.mark.parametrize("options,expected", [((), "false\n"), (("--enable-gettex",), "true\n")])
+def test_preparation_records_opt_in_even_if_the_first_preflight_gate_fails(
+    migration_checkout: tuple[Path, Path, dict[str, str]],
+    options: tuple[str, ...],
+    expected: str,
+) -> None:
+    root, state, _ = migration_checkout
+    (root / "unexpected-local-file").write_text("synthetic drift")
+    result = run(migration_checkout, "prepare", *options)
+    assert result.returncode != 0
+    assert "Tool checkout must be clean" in result.stderr
+    assert (state / "gettex-opt-in").read_text() == expected
+    assert not (state / "prepared").exists()
+    assert not calls(root)
 
 
 def test_equal_rendered_json_does_not_block_apply_or_diagnostics(

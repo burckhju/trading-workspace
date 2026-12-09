@@ -14,7 +14,8 @@ from typing import Any
 PROJECT = "trading-workspace"
 SERVICES = ("backend", "issuer-renderer", "database", "frontend")
 PREFIX = "TRADING_WORKSPACE_"
-DEPLOYMENT_CONTRACT_VERSION = "legacy-issuer-review-defaults-v2"
+DEPLOYMENT_CONTRACT_VERSION = "legacy-issuer-gettex-opt-in-v3"
+GETTEX_AUTO_CONFIGURE = f"{PREFIX}MARKET_DATA__REFRESH__AUTO_CONFIGURE_GETTEX"
 # The only additive configuration transition admitted by this version. Existing
 # values still require exact equality; deployment cannot activate either scope.
 ADDITIVE_BACKEND_DEFAULTS = {
@@ -157,7 +158,11 @@ def compose_runtime(value: Any) -> Any:
 
 
 def make_overlay(
-    items: list[dict[str, Any]], base: dict[str, Any], revision: str
+    items: list[dict[str, Any]],
+    base: dict[str, Any],
+    revision: str,
+    *,
+    enable_gettex: bool = False,
 ) -> dict[str, Any]:
     containers = containers_by_service(items)
     validate_runtime(containers)
@@ -169,7 +174,12 @@ def make_overlay(
     differences = {
         key for key in current.keys() | configured.keys() if current.get(key) != configured.get(key)
     }
-    allowed = PRESERVED_KEYS | additive_backend_defaults(current, configured)
+    # Unlike the legacy keys, this setting is optional. Its absence retains the
+    # backend's existing inheritance from auto_configure; never add a default.
+    preserved = PRESERVED_KEYS | ({GETTEX_AUTO_CONFIGURE} & current.keys())
+    allowed = preserved | additive_backend_defaults(current, configured)
+    if enable_gettex:
+        allowed.add(GETTEX_AUTO_CONFIGURE)
     require(
         differences <= allowed,
         "Unreviewed backend settings differ from base: " + ", ".join(sorted(differences - allowed)),
@@ -186,7 +196,7 @@ def make_overlay(
     }
     services["backend"].update(
         {
-            "environment": {key: current[key] for key in sorted(PRESERVED_KEYS)},
+            "environment": {key: current[key] for key in sorted(preserved)},
             "volumes": [
                 {
                     "type": "bind",
@@ -198,6 +208,8 @@ def make_overlay(
             ],
         }
     )
+    if enable_gettex:
+        services["backend"]["environment"][GETTEX_AUTO_CONFIGURE] = "true"
     overlay = {
         "services": services,
         "volumes": {
@@ -208,7 +220,9 @@ def make_overlay(
     return {key: compose_literal(value) for key, value in overlay.items()}
 
 
-def validate_candidate(items: list[dict[str, Any]], candidate: dict[str, Any]) -> None:
+def validate_candidate(
+    items: list[dict[str, Any]], candidate: dict[str, Any], *, enable_gettex: bool = False
+) -> None:
     candidate = compose_runtime(candidate)
     containers = containers_by_service(items)
     validate_runtime(containers)
@@ -250,6 +264,9 @@ def validate_candidate(items: list[dict[str, Any]], candidate: dict[str, Any]) -
         }
         if service == "backend":
             changed -= additive_backend_defaults(current, proposed)
+            if enable_gettex:
+                require(proposed.get(GETTEX_AUTO_CONFIGURE) == "true", "gettex opt-in is missing")
+                changed.discard(GETTEX_AUTO_CONFIGURE)
         require(not changed, f"Target environment differs: {service}/" + ", ".join(sorted(changed)))
         current_ports = {
             (port, binding.get("HostIp") or "", binding["HostPort"])
@@ -341,10 +358,19 @@ def main() -> int:
     try:
         payload = json.load(sys.stdin, object_pairs_hook=unique_object)
         mode = sys.argv[1]
+        arguments = sys.argv[2:]
         if mode == "overlay":
-            print(json.dumps(make_overlay(payload[0], payload[1], sys.argv[2]), indent=2))
+            revision, *options = arguments
+            require(options in ([], ["--enable-gettex"]), "Unknown overlay option")
+            print(
+                json.dumps(
+                    make_overlay(payload[0], payload[1], revision, enable_gettex=bool(options)),
+                    indent=2,
+                )
+            )
         elif mode == "validate":
-            validate_candidate(payload[0], payload[1])
+            require(arguments in ([], ["--enable-gettex"]), "Unknown validation option")
+            validate_candidate(payload[0], payload[1], enable_gettex=bool(arguments))
         elif mode == "identity":
             verify_identity(payload[0], payload[1])
         elif mode == "config":
