@@ -210,7 +210,7 @@ update_release() {
   TW_VALIDATOR_SHA="$(git -C "$TW_OLD_ROOT" show "$TW_TARGET:backend/app/tools/legacy_issuer_deployment.py" | sha256sum | cut -d ' ' -f 1)"
   case "$TW_MIGRATION_SHA:$TW_VALIDATOR_SHA" in
     98e654752c7da85828d7367d19e3f145c43960634dfc831be17778caae7756d9:37319d79a373f3f4fe0a7f7d416164cde165787be30714731d61d538f70de4f4|98e654752c7da85828d7367d19e3f145c43960634dfc831be17778caae7756d9:a9a158d631359fa26554983589c942a9f5ee973de30ec56b4cb6fad8337ffb55) ;;
-    565ba857da50ee7ebbcbb9a32134983434bda4e1e3d6184f99dac37d3522e293:a1e85030ad861d4044de12ac3785950e12268bdb94f016412032b77be81a194b) TW_GETTEX_SUPPORTED=true ;;
+    d298aeba95a1c1299d118b133c29a2dbb12dd6e19cd7812db1fc6a2034dd8e68:a1e85030ad861d4044de12ac3785950e12268bdb94f016412032b77be81a194b) TW_GETTEX_SUPPORTED=true ;;
     *) fail 'Deployment-Helfer oder Validierung wurde verändert; Updateweg muss neu geprüft werden.' ;;
   esac
   if (( ${#TW_GETTEX_OPTIONS[@]} )); then

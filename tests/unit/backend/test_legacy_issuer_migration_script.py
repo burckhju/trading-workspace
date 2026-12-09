@@ -47,13 +47,20 @@ elif args[0] == "inspect":
     if "--format" in args:
         pattern = args[args.index("--format")+1]
         service = args[-1].removeprefix("trading-workspace-").removesuffix("-1")
-        image = f"sha256:{'new' if (fixture / 'replaced').exists() else 'old'}-{service}"
-        print("id-database" if pattern == "{{.Id}}" else image)
+        same = os.environ.get("TEST_SAME_REVISION") == "1"
+        image = f"sha256:{'new' if same or (fixture / 'replaced').exists() else 'old'}-{service}"
+        if "org.opencontainers.image.revision" in pattern:
+            print(revision if same else "previous-revision")
+        else:
+            print("id-database" if pattern == "{{.Id}}" else image)
     else:
         print((fixture / "inspect.json").read_text())
 elif args[:2] == ["image", "inspect"]:
     service = args[-1].removeprefix("trading-workspace-").split(":")[0]
-    print(revision if "revision" in args[3] else f"sha256:new-{service}")
+    if failed == "reused-image" and "revision" not in args[3]:
+        print("sha256:changed-image")
+    else:
+        print(revision if "revision" in args[3] else f"sha256:new-{service}")
 elif args[:2] == ["volume", "inspect"]:
     print("[]")
 elif args[0] == "compose":
@@ -268,6 +275,30 @@ def test_preparation_records_opt_in_even_if_the_first_preflight_gate_fails(
     assert (state / "gettex-opt-in").read_text() == expected
     assert not (state / "prepared").exists()
     assert not calls(root)
+
+
+@pytest.mark.parametrize("drift", [False, True])
+def test_same_release_gettex_opt_in_reuses_only_exact_installed_images(
+    migration_checkout: tuple[Path, Path, dict[str, str]], drift: bool
+) -> None:
+    root, state, env = migration_checkout
+    env.update(TEST_RENDER_OVERLAY="1", TEST_SAME_REVISION="1")
+    if drift:
+        env["TEST_FAIL"] = "reused-image"
+    result = run(migration_checkout, "prepare", "--enable-gettex")
+    assert not any("build" in args for args in calls(root))
+    assert not any(args[0] in ("stop", "cp", "exec") or "up" in args for args in calls(root))
+    if drift:
+        assert result.returncode != 0
+        assert "Existing release image differs" in result.stderr
+        assert not (state / "prepared").exists()
+    else:
+        assert result.returncode == 0, result.stderr
+        assert "Reusing the exact installed release images" in result.stdout
+        assert (state / "helper-image").read_bytes() == (state / "backend.image").read_bytes()
+        result = run(migration_checkout, "apply")
+        assert result.returncode == 0, result.stderr
+        assert not any("build" in args for args in calls(root))
 
 
 def test_equal_rendered_json_does_not_block_apply_or_diagnostics(

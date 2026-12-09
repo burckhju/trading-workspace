@@ -90,8 +90,19 @@ if [[ "$MODE" == prepare ]]; then
   pair "$STATE/baseline.json" "$STATE/candidate.json" | helper validate "${GETTEX_OPTIONS[@]}" >> "$LOG" 2>&1
   docker volume inspect trading-workspace_postgres-data trading-workspace_issuer-consent-state > "$STATE/volumes.json" 2>> "$LOG"
   PHASE=build
-  echo 'Configuration and data bindings verified. Building isolated release image tags; services stay running.'
-  compose build backend frontend issuer-renderer >> "$LOG" 2>&1
+  if (( ${#GETTEX_OPTIONS[@]} )) && [[ "$(docker inspect --format '{{ index .Config.Labels "org.opencontainers.image.revision" }}' trading-workspace-backend-1)" == "$REVISION" ]]; then
+    # Rebuilding an installed tag can replace its manifest-list ID (provenance
+    # alone can change it) and invalidate the pinned helper while it is in use.
+    # A same-release opt-in uses only the exact existing, revision-bound images.
+    for service in backend frontend issuer-renderer; do
+      image="trading-workspace-$service:migration-$REVISION"
+      [[ "$(docker image inspect --format '{{.Id}}' "$image")" == "$(docker inspect --format '{{.Image}}' "trading-workspace-$service-1")" ]] || fail 'Existing release image differs from running service; refusing reuse or rebuild'
+    done
+    echo 'Configuration and data bindings verified. Reusing the exact installed release images for gettex opt-in.' | tee -a "$LOG"
+  else
+    echo 'Configuration and data bindings verified. Building isolated release image tags; services stay running.'
+    compose build backend frontend issuer-renderer >> "$LOG" 2>&1
+  fi
   for service in backend frontend issuer-renderer; do
     image="trading-workspace-$service:migration-$REVISION"
     [[ "$(docker image inspect --format '{{ index .Config.Labels "org.opencontainers.image.revision" }}' "$image")" == "$REVISION" ]] || fail 'Built image revision differs'

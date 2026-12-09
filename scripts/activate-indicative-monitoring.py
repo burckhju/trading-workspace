@@ -36,7 +36,7 @@ OPERATION = "activate-indicative-monitoring"
 OPERATION_VERSION = "indicative-review-linux-operation-v2"
 SCRIPT_PATH = "scripts/activate-indicative-monitoring.py"
 SUPPORT_PATH = "scripts/enable-eodhd-linux.py"
-SUPPORT_SHA256 = "24b76e317c6dc5e3226974962ebaafbcaae2bcfaf34fe9cc41ae15bcd3aa3a34"
+SUPPORT_SHA256 = "b925a6af4008e47b3bd11663176c9dcccb4b775ebd4ea8582a2c6711e0b160cb"
 TARGETS = {SCOPE_KEY: SCOPE, RUNNER_KEY: "true", NOTIFICATIONS_KEY: "false"}
 COUNTERS = (
     "review_positions_evaluated",

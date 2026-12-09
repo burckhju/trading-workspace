@@ -499,7 +499,12 @@ gettex_revision="$(cat "$gettex_old_state/revision")"
 managed_effective_config "$gettex_old_state" > "$fixture/gettex-before-config.json"
 docker inspect trading-workspace-database-1 trading-workspace-issuer-renderer-1 \
   trading-workspace-backend-1 trading-workspace-frontend-1 > "$fixture/gettex-before.json"
-activation_launcher update v0.0.490 "$gettex_revision" --enable-gettex
+TW_RETRY_BUILD_TRACE="$fixture/gettex-build-trace" \
+  TW_FAIL_NEXT_COMPOSE_BUILD="$fixture/no-gettex-build-failure" \
+  activation_launcher update v0.0.490 "$gettex_revision" --enable-gettex \
+  | tee "$fixture/gettex-opt-in.log"
+grep -Fq 'Reusing' "$fixture/gettex-opt-in.log"
+test "$(cat "$fixture/gettex-build-trace")" = real-migration
 activation_state="$(cat "$fixture/trading-workspace-state/current-state")"
 test "$activation_state" != "$gettex_old_state"
 test "$(cat "$activation_state/gettex-opt-in")" = true
@@ -549,7 +554,10 @@ test "$(docker exec trading-workspace-issuer-renderer-1 cat /state/ci-marker)" =
 docker inspect --format '{{.Id}} {{.Image}}' trading-workspace-database-1 \
   trading-workspace-issuer-renderer-1 trading-workspace-backend-1 trading-workspace-frontend-1 > "$fixture/gettex-repeat-before"
 gettex_generations="$(find "$fixture/trading-workspace-state/runs" -mindepth 1 -maxdepth 1 -type d | wc -l)"
-activation_launcher update v0.0.490 "$gettex_revision" --enable-gettex
+TW_RETRY_BUILD_TRACE="$fixture/gettex-build-trace" \
+  TW_FAIL_NEXT_COMPOSE_BUILD="$fixture/no-gettex-build-failure" \
+  activation_launcher update v0.0.490 "$gettex_revision" --enable-gettex
+test "$(cat "$fixture/gettex-build-trace")" = real-migration
 test "$(cat "$fixture/trading-workspace-state/current-state")" = "$activation_state"
 test "$gettex_generations" = "$(find "$fixture/trading-workspace-state/runs" -mindepth 1 -maxdepth 1 -type d | wc -l)"
 docker inspect --format '{{.Id}} {{.Image}}' trading-workspace-database-1 \

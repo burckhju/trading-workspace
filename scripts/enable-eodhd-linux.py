@@ -48,7 +48,7 @@ LEGACY_CONTRACTS = (
         "a9a158d631359fa26554983589c942a9f5ee973de30ec56b4cb6fad8337ffb55",
     ),
     (
-        "565ba857da50ee7ebbcbb9a32134983434bda4e1e3d6184f99dac37d3522e293",
+        "d298aeba95a1c1299d118b133c29a2dbb12dd6e19cd7812db1fc6a2034dd8e68",
         "a1e85030ad861d4044de12ac3785950e12268bdb94f016412032b77be81a194b",
     ),
 )

@@ -881,13 +881,13 @@ def test_clean_target_contract_or_history_drift_is_rejected(
 def test_support_contract_matches_independently_qualified_hashes() -> None:
     expected = {
         "scripts/enable-eodhd-linux.py": (
-            "24b76e317c6dc5e3226974962ebaafbcaae2bcfaf34fe9cc41ae15bcd3aa3a34"
+            "b925a6af4008e47b3bd11663176c9dcccb4b775ebd4ea8582a2c6711e0b160cb"
         ),
         "scripts/trading-workspace.sh": (
-            "a6cb2c18533a4199871898a9bfad4aa9cd504e6c838da8b8ef63fe79a47e5e7d"
+            "16076fec223b4d54fa1c5eec4a0988386e3da3b00aad7679b37fc8ed6b7f9597"
         ),
         "scripts/migrate-legacy-issuer.sh": (
-            "565ba857da50ee7ebbcbb9a32134983434bda4e1e3d6184f99dac37d3522e293"
+            "d298aeba95a1c1299d118b133c29a2dbb12dd6e19cd7812db1fc6a2034dd8e68"
         ),
         "backend/app/tools/legacy_issuer_deployment.py": (
             "a1e85030ad861d4044de12ac3785950e12268bdb94f016412032b77be81a194b"
