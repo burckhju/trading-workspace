@@ -4,6 +4,8 @@ Trading Workspace unterstützt einen benutzergesteuerten Tradingprozess: Referen
 
 ## Softwarestand und Planung
 
+**Nachbereitung mit Originalplan, Buchungen und Gesamtergebnis in v1.5.64.** Vor der Bewertung stehen die gebundene ursprüngliche Planversion, getrennte Kursdiagramme mit tatsächlichen Ausführungen und das Bruttoergebnis des gesamten abgeschlossenen Trades. [Lieferumfang und PC-Abnahme](docs/releases/V1.5.64-POST-TRADE-REVIEW-CONTEXT.md)
+
 **Tradepläne für Optionsscheine in v1.5.63.** Jeder neue Plan speichert den gewählten Schein. Planübersicht und Kauferfassung zeigen seinen Namen und seine ISIN. [Altpläne und PC-Abnahme](docs/releases/V1.5.63-TRADEPLAN-OPTIONSSCHEIN.md)
 
 **gettex-Einrichtung für Optionsscheine in v1.5.62.** Neue Optionsscheine können per ISIN eine geprüfte gettex-Kursroute erhalten. Die Produkt- und Positionsansichten zeigen die Kursversorgung und den Belegstand für den Einstandsvergleich. [Lieferumfang und PC-Abnahme](docs/releases/V1.5.62-GETTEX-WARRANT-SETUP.md)

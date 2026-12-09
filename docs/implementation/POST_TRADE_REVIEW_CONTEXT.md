@@ -10,6 +10,13 @@ aus PR #389. Der separate Branch heißt
 `feature/post-trade-plan-verlauf-ergebnis`. Arbeits- und Abnahmestatus bleiben
 im [Product Backlog, PB-019](../planning/PRODUCT_BACKLOG.md#pb-019-review-context).
 
+Der anschließende Nutzerauftrag gibt den Merge bei grünen Prüfungen und die
+PC-Bereitstellung frei. PR #392 wurde mit
+`0d21146549b913fb3cf126c2e143280f3a18ec7e` integriert. Der getrennte
+[Versionsschnitt v1.5.64](../releases/V1.5.64-POST-TRADE-REVIEW-CONTEXT.md)
+beschreibt die Veröffentlichung über die bestehenden Gates und die spätere
+PC-Abnahme. Er belegt keine bereits ausgeführte Installation.
+
 Die Erweiterung verwendet bestehende Quellen und Berechnungen. Sie ergänzt
 keine Handelsentscheidung und keinen Bewertungsmaßstab. Die spätere
 Kursentwicklung dient dem Lernen; die vier Bewertungen werden weiterhin nur
@@ -212,8 +219,8 @@ Nichtmutation.
 
 ### Technische Prüfungen und Ergebnisbindung
 
-Die Brancharbeit wird in [Entwurfs-PR #392](https://github.com/burckhju/trading-workspace/pull/392)
-übergeben. Dessen Prüfprotokoll nennt den abschließenden vollständigen Head,
+Die Umsetzung ist in [PR #392](https://github.com/burckhju/trading-workspace/pull/392)
+integriert. Dessen Prüfprotokoll nennt den abschließenden vollständigen Head,
 die tatsächlichen CI-Läufe und deren Ergebnisse. Nur zum jeweiligen Head
 gehörende Prüfungen gelten als Nachweis; ältere grüne Läufe sind kein Ersatz.
 
