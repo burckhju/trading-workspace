@@ -72,8 +72,11 @@ beforeEach(() => {
   read.mockResolvedValue(historical);
 });
 
-it('exports only the initial-purchase adapter with the existing controlled draft contract', () => {
-  expect(Object.keys(tradePublic)).toEqual(['InitialPurchaseCurrencyPreview']);
+it('exports the initial-purchase adapters with the existing controlled draft contract', () => {
+  expect(Object.keys(tradePublic)).toEqual([
+    'InitialPurchaseCurrencyPreview',
+    'readInitialPurchaseCurrency',
+  ]);
   expectTypeOf<keyof InitialPurchaseCurrencyPreviewProps>().toEqualTypeOf<
     'productId' | 'date' | 'time' | 'value' | 'onChange' | 'disabled'
   >();

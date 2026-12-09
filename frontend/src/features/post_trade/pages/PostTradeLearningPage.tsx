@@ -356,7 +356,11 @@ function PostTradeLearningContent({
             <div>
               <dt className="text-slate-500">Ursprung</dt>
               <dd className="mt-1 font-medium">
-                {trade.origin === 'WORKSPACE_SELECTION' ? 'Produktauswahl im Workspace' : 'Extern'}
+                {trade.origin === 'WORKSPACE_SELECTION'
+                  ? 'Produktauswahl im Workspace'
+                  : trade.origin === 'WORKSPACE_PLAN'
+                    ? 'Gebundener Tradeplan'
+                    : 'Extern'}
               </dd>
             </div>
             <div>
