@@ -1,14 +1,13 @@
 import { useEffect, useState } from 'react';
 
-import { warrantApiClient } from '../../product/services/client';
-import type { WarrantListingResponse } from '../../product/types/api';
-import { readInitialPurchaseCurrency } from '../../trade';
+import { readWarrantListings, type WarrantListingResponse } from '../../product';
 import {
   executionCurrencyDeclaration,
   executionCurrencyReason,
+  readInitialPurchaseCurrency,
   type ExecutionCurrencyDraft,
-} from '../../trade/services/executionCurrency';
-import type { ExecutionCurrencyResolution } from '../../trade/types/api';
+  type ExecutionCurrencyResolution,
+} from '../../trade';
 
 interface Context {
   productId: string | null;
@@ -148,7 +147,7 @@ export function useInitialPurchaseCurrency({
         const preview = readInitialPurchaseCurrency(productId!, date, time, controller.signal);
         const [ownerRead, listingRead] = await Promise.allSettled([
           preview,
-          warrantApiClient.listings(productId!, controller.signal),
+          readWarrantListings(productId!, controller.signal),
         ]);
         if (controller.signal.aborted) return;
         if (ownerRead.status === 'rejected') throw ownerRead.reason;

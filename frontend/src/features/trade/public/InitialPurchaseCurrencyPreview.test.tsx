@@ -76,6 +76,8 @@ it('exports the initial-purchase adapters with the existing controlled draft con
   expect(Object.keys(tradePublic)).toEqual([
     'InitialPurchaseCurrencyPreview',
     'readInitialPurchaseCurrency',
+    'executionCurrencyDeclaration',
+    'executionCurrencyReason',
   ]);
   expectTypeOf<keyof InitialPurchaseCurrencyPreviewProps>().toEqualTypeOf<
     'productId' | 'date' | 'time' | 'value' | 'onChange' | 'disabled'

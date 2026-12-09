@@ -1,8 +1,7 @@
 import { useEffect, useState } from 'react';
 
-import { marketApiClient } from '../../market/services/client';
-import { warrantApiClient } from '../../product/services/client';
-import type { WarrantResponse, WarrantTermsResponse } from '../../product/types/api';
+import { marketApiClient } from '../../market';
+import { readWarrantTerms, type WarrantResponse, type WarrantTermsResponse } from '../../product';
 import { SelectionProductIdentity } from './SelectionProductIdentity';
 
 /** Display existing product facts; missing master data never becomes a purchase input. */
@@ -32,7 +31,7 @@ export function PurchaseProductDetails({
   useEffect(() => {
     const controller = new AbortController();
     void Promise.allSettled([
-      warrantApiClient.terms(productId, controller.signal),
+      readWarrantTerms(productId, controller.signal),
       marketApiClient.listIssuers(controller.signal),
     ]).then(([terms, issuers]) => {
       if (controller.signal.aborted) return;
