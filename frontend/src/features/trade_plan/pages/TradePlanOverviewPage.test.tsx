@@ -141,6 +141,7 @@ describe('TradePlanOverviewPage', () => {
     overviewApi.list.mockResolvedValue([
       {
         id: 'plan-1',
+        warrant_id: 'product-1',
         underlying_id: 'u',
         underlying_name: 'Apple Inc.',
         origin_type: 'MANUAL',
@@ -172,7 +173,7 @@ describe('TradePlanOverviewPage', () => {
     );
     expect(screen.getByRole('link', { name: 'Ausgewählten Optionsschein prüfen' })).toHaveAttribute(
       'href',
-      '/product-selection?run_id=saved-run&plan_filter=OPEN',
+      '/product-selection?run_id=saved-run&trade_plan_id=plan-1&trade_plan_version_id=version-1&plan_filter=OPEN',
     );
     await user.selectOptions(screen.getByRole('combobox'), 'CLOSED');
     expect(router.state.location.search).toBe('?purchase_status=CLOSED');

@@ -49,6 +49,7 @@ from app.features.trade_plan.domain.models import (
 NOW = datetime(2026, 8, 16, 8, 15, tzinfo=UTC)
 WORKSPACE = uuid4()
 UNDERLYING = uuid4()
+WARRANT = uuid4()
 PLAN_ID = uuid4()
 VERSION_ID = uuid4()
 ACTOR = uuid4()
@@ -59,6 +60,7 @@ MODELS = ProductSelectionModels(MODEL, MODEL, MODEL)
 def _plan() -> TradePlan:
     return TradePlan(
         id=PLAN_ID,
+        warrant_id=WARRANT,
         workspace_id=WORKSPACE,
         underlying_id=UNDERLYING,
         origin_type=TradePlanOriginType.MANUAL,
@@ -86,7 +88,7 @@ def _version(status: TradePlanStatus = TradePlanStatus.APPROVED) -> TradePlanVer
 
 def _reference_data():
     warrant = Warrant(
-        id=uuid4(),
+        id=WARRANT,
         workspace_id=WORKSPACE,
         issuer_id=uuid4(),
         underlying_id=UNDERLYING,
@@ -131,7 +133,7 @@ def _service(plan=None, version=None, refs=None, market_data=None):
     trade_plans.get_plan.return_value = plan if plan is not None else _plan()
     trade_plans.get_version.return_value = version if version is not None else _version()
     warrant, terms, listing = refs if refs is not None else _reference_data()
-    products.warrants_for_underlying.return_value = (warrant,)
+    products.plan_warrants.return_value = (warrant,)
     products.terms_for_warrants.return_value = (terms,)
     products.listings_for_warrants.return_value = (listing,)
     return (
@@ -161,7 +163,7 @@ async def test_start_run_uses_exact_approved_trade_plan_and_underlying() -> None
     assert result.run.evaluated_at == NOW
     trade_plans.get_plan.assert_awaited_once_with(WORKSPACE, PLAN_ID)
     trade_plans.get_version.assert_awaited_once_with(PLAN_ID, VERSION_ID)
-    products.warrants_for_underlying.assert_awaited_once_with(WORKSPACE, UNDERLYING)
+    products.plan_warrants.assert_awaited_once_with(WORKSPACE, UNDERLYING, WARRANT)
 
 
 @pytest.mark.asyncio
@@ -178,7 +180,7 @@ async def test_start_run_rejects_non_approved_version_before_loading_products() 
             evaluated_at=NOW,
         )
 
-    products.warrants_for_underlying.assert_not_awaited()
+    products.plan_warrants.assert_not_awaited()
 
 
 @pytest.mark.asyncio
@@ -246,7 +248,7 @@ async def test_universe_omission_is_preserved_in_application_result() -> None:
     products = AsyncMock()
     trade_plans.get_plan.return_value = _plan()
     trade_plans.get_version.return_value = _version()
-    products.warrants_for_underlying.return_value = (warrant,)
+    products.plan_warrants.return_value = (warrant,)
     products.terms_for_warrants.return_value = ()
     products.listings_for_warrants.return_value = ()
     service = ProductSelectionService(trade_plans=trade_plans, products=products)

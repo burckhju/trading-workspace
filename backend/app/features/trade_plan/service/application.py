@@ -16,6 +16,7 @@ from app.features.candidate.persistence.models import (
 )
 from app.features.market.domain.enums import LifecycleStatus
 from app.features.market.persistence.models import UnderlyingModel
+from app.features.product.persistence.models import WarrantModel
 from app.features.trade_plan.domain.enums import (
     TradeDirection,
     TradePlanOriginType,
@@ -41,6 +42,10 @@ from app.features.trade_plan.service.unit_of_work import (
 
 
 class TradePlanOriginGateway(Protocol):
+    async def require_warrant(
+        self, workspace_id: UUID, underlying_id: UUID, warrant_id: UUID
+    ) -> None: ...
+
     async def manual_underlying(self, workspace_id: UUID, underlying_id: UUID) -> UUID: ...
     async def candidate_origin(
         self, workspace_id: UUID, candidate_id: UUID, evaluation_id: UUID
@@ -48,10 +53,23 @@ class TradePlanOriginGateway(Protocol):
 
 
 class SqlAlchemyTradePlanOriginGateway:
-    """Read-only validation gateway into FT-001/FT-005 ownership boundaries."""
+    """Read-only validation gateway into market, product and candidate ownership boundaries."""
 
     def __init__(self, session: AsyncSession) -> None:
         self._session = session
+
+    async def require_warrant(
+        self, workspace_id: UUID, underlying_id: UUID, warrant_id: UUID
+    ) -> None:
+        registered_underlying = await self._session.scalar(
+            select(WarrantModel.underlying_id).where(
+                WarrantModel.id == warrant_id, WarrantModel.workspace_id == workspace_id
+            )
+        )
+        if registered_underlying is None:
+            raise ValueError("warrant does not exist in workspace")
+        if registered_underlying != underlying_id:
+            raise ValueError("warrant does not belong to trade plan underlying")
 
     async def manual_underlying(self, workspace_id: UUID, underlying_id: UUID) -> UUID:
         model = await self._session.scalar(
@@ -117,6 +135,7 @@ class TradePlanService:
         *,
         workspace_id: UUID,
         underlying_id: UUID,
+        warrant_id: UUID,
         actor: UUID,
         thesis: str,
         entry: EntryPlan,
@@ -129,6 +148,7 @@ class TradePlanService:
         return await self._create(
             workspace_id=workspace_id,
             underlying_id=underlying_id,
+            warrant_id=warrant_id,
             actor=actor,
             thesis=thesis,
             entry=entry,
@@ -147,6 +167,7 @@ class TradePlanService:
         workspace_id: UUID,
         candidate_id: UUID,
         candidate_evaluation_id: UUID,
+        warrant_id: UUID,
         actor: UUID,
         thesis: str,
         entry: EntryPlan,
@@ -161,6 +182,7 @@ class TradePlanService:
         return await self._create(
             workspace_id=workspace_id,
             underlying_id=underlying_id,
+            warrant_id=warrant_id,
             actor=actor,
             thesis=thesis,
             entry=entry,
@@ -178,6 +200,7 @@ class TradePlanService:
         *,
         workspace_id: UUID,
         underlying_id: UUID,
+        warrant_id: UUID,
         actor: UUID,
         thesis: str,
         entry: EntryPlan,
@@ -189,11 +212,13 @@ class TradePlanService:
         candidate_evaluation_id: UUID | None,
         correlation_id: str | None,
     ) -> tuple[TradePlan, TradePlanVersion]:
+        await self._origins.require_warrant(workspace_id, underlying_id, warrant_id)
         now = datetime.now(UTC)
         plan = TradePlan(
             id=uuid4(),
             workspace_id=workspace_id,
             underlying_id=underlying_id,
+            warrant_id=warrant_id,
             origin_type=origin_type,
             candidate_id=candidate_id,
             candidate_evaluation_id=candidate_evaluation_id,

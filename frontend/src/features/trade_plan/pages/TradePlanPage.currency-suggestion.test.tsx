@@ -4,6 +4,8 @@ import { createMemoryRouter, RouterProvider } from 'react-router-dom';
 
 import { candidateApiClient } from '../../candidate/services/client';
 import type { CandidateEvaluation } from '../../candidate/types/api';
+import { warrantApiClient } from '../../product/services/client';
+import { warrantFixture } from '../test/warrantFixture';
 import { marketApiClient } from '../../market/services/client';
 import { MarketTransportError } from '../../market/services/http';
 import type { UnderlyingDetailResponse } from '../../market/types/api';
@@ -28,6 +30,9 @@ vi.mock('../services/client', () => ({
     abandon: vi.fn(),
     delete: vi.fn(),
   },
+}));
+vi.mock('../../product/services/client', () => ({
+  warrantApiClient: { list: vi.fn(), get: vi.fn() },
 }));
 vi.mock('../../market/services/client', () => ({
   marketApiClient: { getUnderlying: vi.fn(), searchUnderlyings: vi.fn() },
@@ -103,6 +108,7 @@ function savedPlan(currency: string): TradePlanDetailResponse {
     plan: {
       id: 'plan-a',
       underlying_id: 'underlying-a',
+      warrant_id: 'warrant-a',
       origin_type: 'CANDIDATE_EVALUATION',
       candidate_id: 'candidate-a',
       candidate_evaluation_id: 'evaluation-a',
@@ -189,6 +195,11 @@ function fillAssumptions() {
 let stored: TradePlanDetailResponse;
 beforeEach(() => {
   vi.resetAllMocks();
+  vi.mocked(warrantApiClient.list).mockResolvedValue([
+    warrantFixture('underlying-a'),
+    warrantFixture('underlying-b', 'warrant-b'),
+  ]);
+  vi.mocked(warrantApiClient.get).mockResolvedValue(warrantFixture('underlying-a'));
   stored = savedPlan('CHF');
   candidateApi.list.mockResolvedValue(
     ['a', 'b'].map((key) => ({
@@ -228,6 +239,7 @@ describe('new Candidate TradePlan currency suggestion', () => {
         candidateId: 'candidate-a',
         evaluation: evaluation('a'),
         underlying: underlying('a'),
+        warrants: [warrantFixture('underlying-a')],
       },
       expect.any(AbortSignal),
     );
@@ -249,6 +261,7 @@ describe('new Candidate TradePlan currency suggestion', () => {
     fireEvent.click(screen.getByRole('button', { name: 'Tradeplan als Entwurf speichern' }));
     await screen.findByRole('heading', { name: 'Version 1 · Entwurf' });
     expect(planApi.create).toHaveBeenCalledExactlyOnceWith({
+      warrant_id: 'warrant-a',
       origin_type: 'CANDIDATE_EVALUATION',
       candidate_id: 'candidate-a',
       candidate_evaluation_id: 'evaluation-a',

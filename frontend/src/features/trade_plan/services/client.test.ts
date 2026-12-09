@@ -8,6 +8,7 @@ vi.mock('../../market/services/http', () => ({ requestJson: vi.fn() }));
 
 const requestJsonMock = vi.mocked(requestJson);
 const PLAN_ID = '11111111-1111-4111-8111-111111111111';
+const WARRANT_ID = '33333333-3333-4333-8333-333333333333';
 const VERSION_ID = '22222222-2222-4222-8222-222222222222';
 
 const content = {
@@ -33,7 +34,12 @@ describe('tradePlanApiClient', () => {
   });
 
   it('creates manual plans without candidate provenance', async () => {
-    const request = { origin_type: 'MANUAL' as const, underlying_id: PLAN_ID, ...content };
+    const request = {
+      origin_type: 'MANUAL' as const,
+      underlying_id: PLAN_ID,
+      warrant_id: WARRANT_ID,
+      ...content,
+    };
     await tradePlanApiClient.create(request, { correlationId: 'corr-create' });
 
     expect(requestJsonMock).toHaveBeenCalledWith('http://localhost:8000/api/v1/trade-plans', {
@@ -46,6 +52,7 @@ describe('tradePlanApiClient', () => {
   it('creates candidate plans without a client supplied underlying', async () => {
     const request = {
       origin_type: 'CANDIDATE_EVALUATION' as const,
+      warrant_id: WARRANT_ID,
       candidate_id: PLAN_ID,
       candidate_evaluation_id: VERSION_ID,
       ...content,
@@ -63,6 +70,7 @@ describe('tradePlanApiClient', () => {
   it('normalizes localized decimal price fields before create', async () => {
     await tradePlanApiClient.create({
       origin_type: 'MANUAL',
+      warrant_id: WARRANT_ID,
       underlying_id: PLAN_ID,
       thesis: 'Localized decimals',
       entry: {

@@ -6,7 +6,7 @@ import { PendingNavigationGuard } from '../../../components/PendingNavigationGua
 import { TradePlanContentForm } from '../forms/TradePlanContentForm';
 import { createEmptyTradePlanContent } from '../forms/content';
 import { tradePlanApiClient } from '../services/client';
-import { loadTradePlanOrigin, type TradePlanOriginContext } from '../services/originContext';
+import { loadTradePlanOrigin, type TradePlanCreationContext } from '../services/originContext';
 import { loadCandidatePlanCurrencySuggestion } from '../services/planCurrencySuggestion';
 import { isTradePlanDetailResponse } from '../services/responseContext';
 import type { CreateTradePlanRequest, TradePlanContentRequest } from '../types/api';
@@ -17,7 +17,8 @@ function CreateTradePlanForm() {
   const navigate = useNavigate();
   const dataRouter = useContext(UNSAFE_DataRouterContext);
   const contextKey = searchParams.toString();
-  const [origin, setOrigin] = useState<TradePlanOriginContext | null>(null);
+  const [origin, setOrigin] = useState<TradePlanCreationContext | null>(null);
+  const [warrantId, setWarrantId] = useState('');
   const [content, setContent] = useState<TradePlanContentRequest>(createEmptyTradePlanContent);
   const [loading, setLoading] = useState(true);
   const [contextError, setContextError] = useState<string | null>(null);
@@ -41,7 +42,9 @@ function CreateTradePlanForm() {
     setOrigin(null);
     void loadTradePlanOrigin(new URLSearchParams(contextKey), controller.signal)
       .then((resolved) => {
-        if (!controller.signal.aborted) setOrigin(resolved);
+        if (controller.signal.aborted) return;
+        setOrigin(resolved);
+        setWarrantId(resolved?.warrants.length === 1 ? resolved.warrants[0].id : '');
       })
       .catch((error: unknown) => {
         if (!controller.signal.aborted) {
@@ -113,15 +116,28 @@ function CreateTradePlanForm() {
 
   async function createPlan(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
-    if (!origin || loading || mutation.current || uncertain) return;
+    if (
+      !origin ||
+      !origin.warrants.some((warrant) => warrant.id === warrantId) ||
+      loading ||
+      mutation.current ||
+      uncertain
+    )
+      return;
     mutation.current = true;
     setBusy(true);
     setMessage(null);
     const request: CreateTradePlanRequest =
       origin.type === 'MANUAL'
-        ? { ...content, origin_type: 'MANUAL', underlying_id: origin.underlying.id }
+        ? {
+            ...content,
+            origin_type: 'MANUAL',
+            underlying_id: origin.underlying.id,
+            warrant_id: warrantId,
+          }
         : {
             ...content,
+            warrant_id: warrantId,
             origin_type: 'CANDIDATE_EVALUATION',
             candidate_id: origin.candidateId,
             candidate_evaluation_id: origin.evaluation.id,
@@ -134,6 +150,7 @@ function CreateTradePlanForm() {
         !created.plan.id ||
         !created.latest_version.id ||
         created.latest_version.status !== 'DRAFT' ||
+        created.plan.warrant_id !== warrantId ||
         created.plan.underlying_id !== origin.underlying.id ||
         created.plan.origin_type !== origin.type ||
         created.latest_version.trade_plan_id !== created.plan.id ||
@@ -262,6 +279,34 @@ function CreateTradePlanForm() {
                 ausdrücklich für diese Version.
               </p>
             </div>
+            <label className="block text-sm">
+              <span className="mb-1 block">Optionsschein für diesen Tradeplan</span>
+              <select
+                required
+                disabled={busy || origin.warrants.length < 2}
+                value={warrantId}
+                onChange={(event) => {
+                  dirty.current = true;
+                  setWarrantId(event.target.value);
+                }}
+                className="w-full rounded-lg border border-slate-700 bg-slate-950 px-3 py-2"
+              >
+                {origin.warrants.length !== 1 && (
+                  <option value="">
+                    {origin.warrants.length
+                      ? 'Bitte Optionsschein wählen'
+                      : 'Kein Optionsschein für diesen Basiswert'}
+                  </option>
+                )}
+                {origin.warrants.map((warrant) => (
+                  <option key={warrant.id} value={warrant.id}>
+                    {warrant.display_name} · ISIN {warrant.isin ?? 'nicht hinterlegt'}
+                    {warrant.wkn ? ` · WKN ${warrant.wkn}` : ''}
+                    {warrant.lifecycle_status === 'INACTIVE' ? ' · Inaktiv' : ''}
+                  </option>
+                ))}
+              </select>
+            </label>
             <TradePlanContentForm
               value={content}
               disabled={busy}
@@ -292,7 +337,7 @@ function CreateTradePlanForm() {
             )}
             <div className="flex flex-wrap gap-3">
               <button
-                disabled={busy || uncertain}
+                disabled={busy || uncertain || !warrantId}
                 type="submit"
                 className="rounded-lg border border-sky-700 px-4 py-2 text-sm disabled:opacity-40"
               >

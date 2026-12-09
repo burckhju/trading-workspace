@@ -36,6 +36,10 @@ export interface SelectedProductOverview {
 }
 
 export interface TradePlanOverviewItem {
+  warrant_id?: string | null;
+  warrant_name?: string | null;
+  warrant_isin?: string | null;
+  warrant_wkn?: string | null;
   id: string;
   underlying_id: string;
   origin_type: TradePlanOriginType;

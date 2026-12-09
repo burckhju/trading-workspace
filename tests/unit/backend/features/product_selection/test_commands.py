@@ -20,11 +20,12 @@ from app.features.trade_plan.domain.enums import TradePlanStatus
 
 NOW = datetime(2026, 8, 16, 10, 0, tzinfo=UTC)
 MODEL = ModelReference("model", "1.0.0")
+WARRANT = uuid4()
 
 
 class FakeUow:
     def __init__(self):
-        self.runs = Mock(get=AsyncMock())
+        self.runs = Mock(get=AsyncMock(), bound_warrant_id=AsyncMock(return_value=WARRANT))
         self.evaluations = Mock(get=AsyncMock())
         self.selections = Mock(get_for_run=AsyncMock(), add=AsyncMock())
         self.flush = AsyncMock()
@@ -72,7 +73,7 @@ def evaluation(run_id, status=EligibilityStatus.ELIGIBLE):
     return ProductEvaluation(
         id=uuid4(),
         run_id=run_id,
-        warrant_id=uuid4(),
+        warrant_id=WARRANT,
         warrant_terms_version_id=uuid4(),
         warrant_listing_id=uuid4(),
         evaluated_at=NOW,
@@ -229,3 +230,25 @@ async def test_select_product_rejects_missing_evaluation():
             workspace_id=r.workspace_id, run_id=r.id, evaluation_id=uuid4(), actor=uuid4()
         )
     uow.selections.add.assert_not_awaited()
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize("plan_warrant", [None, uuid4()])
+async def test_historical_evaluation_cannot_override_plan_warrant(plan_warrant):
+    uow = FakeUow()
+    saved_run = run()
+    choice = evaluation(saved_run.id)
+    uow.runs.get.return_value = saved_run
+    uow.runs.bound_warrant_id.return_value = plan_warrant
+    uow.selections.get_for_run.return_value = None
+    uow.evaluations.get.return_value = choice
+
+    with pytest.raises(ValueError, match="bound warrant"):
+        await ProductSelectionCommandService(uow).select_product(
+            workspace_id=saved_run.workspace_id,
+            run_id=saved_run.id,
+            evaluation_id=choice.id,
+            actor=uuid4(),
+        )
+    uow.selections.add.assert_not_awaited()
+    uow.commit.assert_not_awaited()

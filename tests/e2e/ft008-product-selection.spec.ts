@@ -10,7 +10,10 @@ const now = "2026-08-16T10:00:00Z";
 const productSelectionRoute =
   /\/api\/api\/v1\/product-selection-runs(?:\/.*)?(?:\?.*)?$/;
 
+const warrantId = "20000000-0000-4000-8000-00000000000a";
 const approvedPlan = planContextFixture(tradePlanId, versionId, underlyingId);
+
+approvedPlan.plan.warrant_id = warrantId;
 
 test.beforeEach(async ({ page }) => {
   await page.route(
@@ -26,6 +29,8 @@ test.beforeEach(async ({ page }) => {
         {
           id: tradePlanId,
           underlying_id: underlyingId,
+          warrant_id: warrantId,
+          warrant_name: "Synthetischer Planschein",
           underlying_name: "Synthetischer Planbasiswert",
           origin_type: "MANUAL",
           created_at: now,
@@ -66,7 +71,7 @@ function evaluation(
   return {
     id,
     run_id: runId,
-    warrant_id: `${id.slice(0, -1)}a`,
+    warrant_id: warrantId,
     warrant_terms_version_id: `${id.slice(0, -1)}b`,
     warrant_listing_id: `${id.slice(0, -1)}c`,
     evaluated_at: now,
@@ -205,7 +210,9 @@ test("approved TradePlan handoff keeps missing quote visible and allows an expli
     page.getByText("Version 1 · Freigegeben", { exact: true }),
   ).toBeVisible();
   await page.getByRole("button", { name: "Produkte neu bewerten" }).click();
-  await expect(page).toHaveURL(`/product-selection?run_id=${runId}`);
+  await expect(page).toHaveURL(
+    `/product-selection?run_id=${runId}&trade_plan_id=${tradePlanId}&trade_plan_version_id=${versionId}`,
+  );
 
   await expect(
     page.getByText("Nicht bewertbar", { exact: true }).first(),
@@ -372,7 +379,9 @@ test("fixture-backed eligible quote requires explicit confirmation before one us
     `/product-selection?trade_plan_id=${tradePlanId}&trade_plan_version_id=${versionId}`,
   );
   await page.getByRole("button", { name: "Produkte neu bewerten" }).click();
-  await expect(page).toHaveURL(`/product-selection?run_id=${runId}`);
+  await expect(page).toHaveURL(
+    `/product-selection?run_id=${runId}&trade_plan_id=${tradePlanId}&trade_plan_version_id=${versionId}`,
+  );
 
   await expect(
     page.getByText("Geeignet", { exact: true }).last(),
@@ -429,6 +438,8 @@ test("explicit picker retains an approved version when the latest plan version i
         {
           id: tradePlanId,
           underlying_id: underlyingId,
+          warrant_id: warrantId,
+          warrant_name: "Synthetischer Planschein",
           underlying_name: "Plan mit neuem Entwurf",
           origin_type: "MANUAL",
           created_at: now,

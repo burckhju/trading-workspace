@@ -9,6 +9,13 @@ const planId = "11111111-1111-4111-8111-111111111111";
 const version1Id = "22222222-2222-4222-8222-222222222222";
 const version2Id = "33333333-3333-4333-8333-333333333333";
 const underlyingId = "99999999-9999-4999-8999-999999999999";
+const warrant = {
+  id: "88888888-0000-4000-8000-000000000001",
+  underlying_id: underlyingId,
+  display_name: "Synthetischer Call",
+  isin: "DE000SYN0001",
+  lifecycle_status: "ACTIVE",
+};
 const candidateId = "44444444-4444-4444-8444-444444444444";
 const evaluationId = "55555555-5555-4555-8555-555555555555";
 const actorId = "00000000-0000-4000-8000-000000000002";
@@ -50,7 +57,10 @@ function version(overrides: Partial<TradePlanVersionResponse> = {}) {
   }).latest_version;
 }
 
-const plan = planContextFixture(planId, version1Id, underlyingId).plan;
+const plan = {
+  ...planContextFixture(planId, version1Id, underlyingId).plan,
+  warrant_id: warrant.id,
+};
 
 async function json(route: Route, body: unknown, status = 200) {
   await route.fulfill({
@@ -61,6 +71,10 @@ async function json(route: Route, body: unknown, status = 200) {
 }
 
 async function mockUnderlying(page: Page) {
+  await page.route("**/api/v1/warrants", (route) => json(route, [warrant]));
+  await page.route(`**/api/v1/warrants/${warrant.id}`, (route) =>
+    json(route, warrant),
+  );
   await page.route(
     /\/api\/api\/v1\/underlyings(?:\/.*)?(?:\?.*)?$/,
     async (route) => {
@@ -114,13 +128,14 @@ test("manual TradePlan flows from DRAFT through explicit approval with append-on
       expect(body).toMatchObject({
         origin_type: "MANUAL",
         underlying_id: underlyingId,
+        warrant_id: warrant.id,
         thesis: "Continuation thesis",
         entry: { type: "PRICE", currency: "EUR", price: "100" },
       });
       expect(body).not.toHaveProperty("candidate_id");
       expect(body).not.toHaveProperty("candidate_evaluation_id");
       expect(JSON.stringify(body)).not.toMatch(
-        /warrant|issuer|leverage|order_quantity/i,
+        /issuer|leverage|order_quantity/i,
       );
       return json(route, { plan, latest_version: current }, 201);
     }
@@ -344,6 +359,7 @@ test("CandidateEvaluation origin preserves exact evaluation provenance and never
       expect(body.origin_type).toBe("CANDIDATE_EVALUATION");
       expect(body.candidate_id).toBe(candidateId);
       expect(body.candidate_evaluation_id).toBe(evaluationId);
+      expect(body.warrant_id).toBe(warrant.id);
       expect(body).not.toHaveProperty("underlying_id");
       return json(
         route,

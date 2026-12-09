@@ -1,4 +1,5 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
+import { Link } from 'react-router-dom';
 import { marketApiClient } from '../../market/services/client';
 import type {
   IssuerResponse,
@@ -306,6 +307,14 @@ export function WarrantAdminPage({
             Bedingungen sind beim geöffneten Produkt erreichbar.
           </p>
         </div>
+        {catalogueNavigation && !selectionContext && view.kind === 'product' && !guard.busy && (
+          <Link
+            className="rounded border border-sky-700 px-4 py-2 text-sm"
+            to={`/trade-plans?${new URLSearchParams({ warrant_id: view.product.id })}`}
+          >
+            Tradeplan für diesen Optionsschein anlegen
+          </Link>
+        )}
         {!selectionContext?.warrantId && view.kind !== 'create' && (
           <button
             type="button"

@@ -171,12 +171,12 @@ export function ProductSelectionWorkflowPage() {
                     {tradePlanReference(plan.id)}
                   </p>
                   <h2 className="mt-1 break-words text-lg font-semibold">
-                    {selectedProduct
-                      ? selectedProduct.display_name || 'Produktname nicht verfügbar'
-                      : underlyingName ||
-                        (loading ? 'Basiswert wird geladen …' : 'Basiswertname nicht verfügbar')}
+                    {plan.warrant_id
+                      ? plan.warrant_name || 'Produktname nicht verfügbar'
+                      : 'Optionsschein nicht eindeutig zugeordnet'}
                   </h2>
                   <p className="mt-1 text-sm text-slate-400">
+                    {plan.warrant_id && <>ISIN {plan.warrant_isin ?? 'nicht hinterlegt'} · </>}
                     Basiswert: {underlyingName || 'Name nicht verfügbar'}
                   </p>
                   <p className="mt-1 text-sm text-slate-400">
@@ -224,20 +224,27 @@ export function ProductSelectionWorkflowPage() {
                 {selectedProduct && (
                   <Link
                     to={withPlanListContext(
-                      `/product-selection?run_id=${encodeURIComponent(selectedProduct.run_id)}`,
+                      `/product-selection?run_id=${encodeURIComponent(selectedProduct.run_id)}&${target}`,
                       searchParams,
                     )}
                     className="rounded-lg border border-sky-700 px-4 py-2 text-sm"
                   >
-                    Ausgewähltes Produkt öffnen
+                    {selectedProduct.warrant_id === plan.warrant_id
+                      ? 'Ausgewähltes Produkt öffnen'
+                      : 'Historischen Auswahlbeleg ansehen'}
                   </Link>
                 )}
-                <Link
-                  to={withPlanListContext(`/product-selection?${target.toString()}`, searchParams)}
-                  className="rounded-lg border border-emerald-700 px-4 py-2 text-sm"
-                >
-                  Produktauswahl für diesen Tradeplan öffnen
-                </Link>
+                {plan.warrant_id && (
+                  <Link
+                    to={withPlanListContext(
+                      `/product-selection?${target.toString()}`,
+                      searchParams,
+                    )}
+                    className="rounded-lg border border-emerald-700 px-4 py-2 text-sm"
+                  >
+                    Produktauswahl für diesen Tradeplan öffnen
+                  </Link>
+                )}
                 <Link
                   to={withPlanListContext(`/trade-plans?${target.toString()}`, searchParams)}
                   className="rounded-lg border border-slate-700 px-4 py-2 text-sm"

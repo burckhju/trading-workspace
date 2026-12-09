@@ -34,6 +34,7 @@ VERSION_ID = UUID("30000000-0000-4000-8000-000000000001")
 UNDERLYING_ID = UUID("40000000-0000-4000-8000-000000000001")
 CANDIDATE_ID = UUID("50000000-0000-4000-8000-000000000001")
 EVALUATION_ID = UUID("60000000-0000-4000-8000-000000000001")
+WARRANT_ID = UUID("70000000-0000-4000-8000-000000000001")
 NOW = datetime(2026, 8, 11, 16, 0, tzinfo=UTC)
 
 
@@ -51,6 +52,7 @@ def plan(origin=TradePlanOriginType.MANUAL) -> TradePlan:
         id=PLAN_ID,
         workspace_id=WORKSPACE_ID,
         underlying_id=UNDERLYING_ID,
+        warrant_id=WARRANT_ID,
         origin_type=origin,
         created_at=NOW,
         created_by=ACTOR_ID,
@@ -92,6 +94,7 @@ def payload() -> dict:
     return {
         "origin_type": "MANUAL",
         "underlying_id": str(UNDERLYING_ID),
+        "warrant_id": str(WARRANT_ID),
         "thesis": "Breakout continuation",
         "entry": {"type": "PRICE", "currency": "EUR", "price": "100"},
         "invalidation": {"stop_price": "95"},
@@ -131,10 +134,23 @@ def test_create_manual_delegates_actor_correlation_and_returns_read_side():
     kwargs = service.create_manual.await_args.kwargs
     assert kwargs["workspace_id"] == WORKSPACE_ID
     assert kwargs["underlying_id"] == UNDERLYING_ID
+    assert kwargs["warrant_id"] == WARRANT_ID
+    assert response.json()["plan"]["warrant_id"] == str(WARRANT_ID)
     assert kwargs["actor"] == ACTOR_ID
     assert kwargs["correlation_id"] == "corr-9"
     assert kwargs["entry"].price == Decimal("100")
     query.get_version.assert_awaited_once_with(WORKSPACE_ID, PLAN_ID, VERSION_ID)
+
+
+def test_new_plan_requires_explicit_warrant_id():
+    service, query = AsyncMock(), AsyncMock()
+    body = payload()
+    del body["warrant_id"]
+    with TestClient(app_with(service, query)) as client:
+        response = client.post("/api/v1/trade-plans", json=body)
+    assert response.status_code == 422
+    assert response.json()["code"] == "REQUEST_VALIDATION_ERROR"
+    service.create_manual.assert_not_awaited()
 
 
 def test_create_candidate_does_not_accept_underlying_override():
@@ -212,6 +228,7 @@ def test_amend_delegates_base_version_and_reason():
     body = payload()
     body.pop("origin_type")
     body.pop("underlying_id")
+    body.pop("warrant_id")
     body["change_reason"] = "Changed thesis"
     with TestClient(app_with(service, query)) as client:
         response = client.post(

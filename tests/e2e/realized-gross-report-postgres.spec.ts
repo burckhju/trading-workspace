@@ -30,7 +30,7 @@ test("real PostgreSQL: purchase currency once, inherited sales, sources and corr
       ),
     );
   const initial = databaseState();
-  expect(initial.schema_revision).toBe("20261207_0063");
+  expect(initial.schema_revision).toBe("20261209_0064");
   expect(initial.postgresql).toMatch(/^PostgreSQL 17\./);
   expect(initial.tables.execution_records.count).toBe(0);
   const api = `${baseURL}/api/api/v1`;
@@ -116,6 +116,7 @@ test("real PostgreSQL: purchase currency once, inherited sales, sources and corr
   const plan = await post("/trade-plans", {
     origin_type: "MANUAL",
     underlying_id: underlying.id,
+    warrant_id: product.id,
     thesis: "Synthetic currency reuse qualification",
     entry: { type: "PRICE", currency: "EUR", price: "100" },
     invalidation: { stop_price: "95" },

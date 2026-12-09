@@ -9,7 +9,6 @@ from app.providers.eodhd.dto import EodhdSearchResultDto
 
 FORBIDDEN_TRADE_PLAN_PRODUCT_FIELDS = {
     "issuer_id",
-    "warrant_id",
     "trading_venue_id",
     "provider_identifier",
     "leverage",
@@ -32,7 +31,7 @@ def test_issuer_identity_is_global_and_provider_neutral() -> None:
     assert "provider_issuer_id" not in columns
 
 
-def test_trade_plan_domain_remains_product_neutral() -> None:
+def test_trade_plan_domain_excludes_product_terms_and_execution() -> None:
     domain_fields = {field.name for field in fields(TradePlan)} | {
         field.name for field in fields(TradePlanVersion)
     }
@@ -40,7 +39,7 @@ def test_trade_plan_domain_remains_product_neutral() -> None:
     assert domain_fields.isdisjoint(FORBIDDEN_TRADE_PLAN_PRODUCT_FIELDS)
 
 
-def test_trade_plan_persistence_remains_product_neutral() -> None:
+def test_trade_plan_persistence_excludes_product_terms_and_execution() -> None:
     persistence_columns = set(TradePlanModel.__table__.columns.keys()) | set(
         TradePlanVersionModel.__table__.columns.keys()
     )

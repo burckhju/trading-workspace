@@ -1,6 +1,11 @@
 import type { TradePlanSummaryResponse } from '../types/api';
 
-const originKeys = ['underlying_id', 'candidate_id', 'candidate_evaluation_id'] as const;
+const originKeys = [
+  'warrant_id',
+  'underlying_id',
+  'candidate_id',
+  'candidate_evaluation_id',
+] as const;
 
 export function planOriginHintQuery(params: URLSearchParams): string {
   const hints = new URLSearchParams();
@@ -33,6 +38,9 @@ export function planOriginHintError(query: string, plan?: TradePlanSummaryRespon
     return 'Der zusätzliche Kandidatenkontext ist unvollständig. Kandidat und konkrete Evaluation müssen gemeinsam übergeben werden.';
   }
   if (!plan) return null;
+  if (hints.has('warrant_id') && hints.get('warrant_id') !== plan.warrant_id) {
+    return 'Der übergebene Optionsschein passt nicht zur gespeicherten Planidentität.';
+  }
   if (hints.has('underlying_id') && hints.get('underlying_id') !== plan.underlying_id) {
     return 'Der zusätzlich übergebene Basiswert passt nicht zur gespeicherten Planidentität. Der Ursprung wurde nicht geändert.';
   }

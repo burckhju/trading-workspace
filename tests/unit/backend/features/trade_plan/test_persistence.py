@@ -36,14 +36,17 @@ def test_version_and_approval_uniqueness_are_versionspecific() -> None:
     )
 
 
-def test_persistence_remains_product_neutral() -> None:
+def test_warrant_identity_is_persisted_only_on_plan() -> None:
+    warrant_id = TradePlanModel.__table__.c.warrant_id
+    assert {fk.target_fullname for fk in warrant_id.foreign_keys} == {"warrants.id"}
+    assert warrant_id.nullable
+    assert "warrant_id" not in TradePlanVersionModel.__table__.columns
     all_columns = {
         column.name
         for model in (TradePlanModel, TradePlanVersionModel, TradePlanTargetModel)
         for column in model.__table__.columns
     }
     forbidden = {
-        "warrant_id",
         "issuer_id",
         "leverage",
         "spread",

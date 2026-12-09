@@ -1,4 +1,4 @@
-"""FT-007 product-neutral TradePlan REST API."""
+"""FT-007 warrant-bound TradePlan REST API."""
 
 from __future__ import annotations
 
@@ -69,6 +69,7 @@ def _plan(plan: TradePlan) -> TradePlanSummaryResponse:
     return TradePlanSummaryResponse(
         id=plan.id,
         underlying_id=plan.underlying_id,
+        warrant_id=plan.warrant_id,
         origin_type=plan.origin_type,
         candidate_id=plan.candidate_id,
         candidate_evaluation_id=plan.candidate_evaluation_id,
@@ -152,6 +153,7 @@ async def create_trade_plan(
                 raise ValueError("manual trade plan requires underlying_id")
             plan, version = await service.create_manual(
                 workspace_id=WORKSPACE_ID,
+                warrant_id=request.warrant_id,
                 underlying_id=request.underlying_id,
                 actor=_actor(actor_id),
                 thesis=thesis,
@@ -166,6 +168,7 @@ async def create_trade_plan(
                 raise ValueError("candidate-originated trade plan requires candidate provenance")
             plan, version = await service.create_from_candidate(
                 workspace_id=WORKSPACE_ID,
+                warrant_id=request.warrant_id,
                 candidate_id=request.candidate_id,
                 candidate_evaluation_id=request.candidate_evaluation_id,
                 actor=_actor(actor_id),

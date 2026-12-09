@@ -112,6 +112,7 @@ export function isTradePlanDetailResponse(value: unknown): value is TradePlanDet
     record(value) &&
     record(value.plan) &&
     strings(value.plan, ['id', 'underlying_id', 'created_at', 'created_by']) &&
+    (value.plan.warrant_id == null || typeof value.plan.warrant_id === 'string') &&
     (value.plan.origin_type === 'MANUAL' || value.plan.origin_type === 'CANDIDATE_EVALUATION') &&
     nullableStrings(value.plan, ['candidate_id', 'candidate_evaluation_id']) &&
     isTradePlanVersionResponse(value.latest_version)

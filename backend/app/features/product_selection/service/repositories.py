@@ -34,8 +34,8 @@ class ProductSelectionTradePlanRepository(Protocol):
 
 
 class ProductSelectionProductRepository(Protocol):
-    async def warrants_for_underlying(
-        self, workspace_id: UUID, underlying_id: UUID
+    async def plan_warrants(
+        self, workspace_id: UUID, underlying_id: UUID, warrant_id: UUID
     ) -> tuple[Warrant, ...]: ...
 
     async def terms_for_warrants(
@@ -69,13 +69,14 @@ class SqlAlchemyProductSelectionProductRepository:
     def __init__(self, session: AsyncSession) -> None:
         self._session = session
 
-    async def warrants_for_underlying(
-        self, workspace_id: UUID, underlying_id: UUID
+    async def plan_warrants(
+        self, workspace_id: UUID, underlying_id: UUID, warrant_id: UUID
     ) -> tuple[Warrant, ...]:
         rows = (
             await self._session.scalars(
                 select(WarrantModel)
                 .where(
+                    WarrantModel.id == warrant_id,
                     WarrantModel.workspace_id == workspace_id,
                     WarrantModel.underlying_id == underlying_id,
                 )

@@ -3,6 +3,8 @@ import { beforeEach, describe, expect, it, vi } from 'vitest';
 import { MemoryRouter, createMemoryRouter, RouterProvider } from 'react-router-dom';
 
 import { candidateApiClient } from '../../candidate/services/client';
+import { warrantApiClient } from '../../product/services/client';
+import { warrantFixture } from '../test/warrantFixture';
 import { marketApiClient } from '../../market/services/client';
 import { MarketApiError, MarketTransportError } from '../../market/services/http';
 import type { UnderlyingDetailResponse } from '../../market/types/api';
@@ -24,6 +26,9 @@ vi.mock('../services/client', () => ({
     abandon: vi.fn(),
     delete: vi.fn(),
   },
+}));
+vi.mock('../../product/services/client', () => ({
+  warrantApiClient: { list: vi.fn(), get: vi.fn() },
 }));
 vi.mock('../../market/services/client', () => ({
   marketApiClient: { getUnderlying: vi.fn(), searchUnderlyings: vi.fn() },
@@ -106,6 +111,7 @@ const version: TradePlanVersionResponse = {
 const detail: TradePlanDetailResponse = {
   plan: {
     id: '11111111-1111-4111-8111-111111111111',
+    warrant_id: 'warrant-a',
     underlying_id: '99999999-9999-4999-8999-999999999999',
     origin_type: 'CANDIDATE_EVALUATION',
     candidate_id: '44444444-4444-4444-8444-444444444444',
@@ -178,6 +184,8 @@ function submit() {
 describe('TradePlanPage', () => {
   beforeEach(() => {
     vi.resetAllMocks();
+    vi.mocked(warrantApiClient.list).mockResolvedValue([warrantFixture(underlying.id)]);
+    vi.mocked(warrantApiClient.get).mockResolvedValue(warrantFixture(underlying.id));
     marketApi.getUnderlying.mockResolvedValue(underlying);
     mockedClient.get.mockResolvedValue(manualDetail);
     mockedClient.versions.mockResolvedValue([manualDetail.latest_version]);
@@ -251,6 +259,7 @@ describe('TradePlanPage', () => {
     expect(mockedClient.create.mock.calls[0][0]).toEqual({
       origin_type: 'MANUAL',
       underlying_id: underlying.id,
+      warrant_id: 'warrant-a',
       thesis: 'Breakout continuation',
       entry: { type: 'PRICE', currency: 'USD', price: '100.000000123456789' },
       invalidation: { stop_price: '95', invalidation_rule: 'Close below support' },
@@ -371,20 +380,30 @@ describe('TradePlanPage', () => {
     expect(mockedClient.create).toHaveBeenCalledTimes(1);
   });
 
-  it('does not accept a success response for a different underlying', async () => {
-    mockedClient.create.mockResolvedValue({
-      ...manualDetail,
-      plan: { ...manualDetail.plan, underlying_id: 'other-underlying' },
-    });
-    mount();
-    await fillContent();
-    submit();
-    expect(await screen.findByText(/zurückgegebenen Referenzen passen nicht/)).toBeInTheDocument();
-    expect(screen.getByLabelText('Handelsidee und Begründung')).toHaveValue(
-      'Breakout continuation',
-    );
-    expect(screen.getByRole('button', { name: 'Tradeplan als Entwurf speichern' })).toBeDisabled();
-  });
+  it.each([
+    { underlying_id: 'other-underlying' },
+    { warrant_id: 'other-warrant-on-same-underlying' },
+  ])(
+    'does not accept contradictory instrument references in a creation receipt (%o)',
+    async (mismatch) => {
+      mockedClient.create.mockResolvedValue({
+        ...manualDetail,
+        plan: { ...manualDetail.plan, ...mismatch },
+      });
+      mount();
+      await fillContent();
+      submit();
+      expect(
+        await screen.findByText(/zurückgegebenen Referenzen passen nicht/),
+      ).toBeInTheDocument();
+      expect(screen.getByLabelText('Handelsidee und Begründung')).toHaveValue(
+        'Breakout continuation',
+      );
+      expect(
+        screen.getByRole('button', { name: 'Tradeplan als Entwurf speichern' }),
+      ).toBeDisabled();
+    },
+  );
 
   it.each(['empty', 'approved', 'manual-candidate', 'missing-version-id'])(
     'treats malformed success %s as an unconfirmed result and preserves input',

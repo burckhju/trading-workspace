@@ -2,6 +2,8 @@ import { candidateApiClient } from '../../candidate/services/client';
 import type { CandidateEvaluation } from '../../candidate/types/api';
 import { marketApiClient } from '../../market/services/client';
 import type { UnderlyingDetailResponse } from '../../market/types/api';
+import { warrantApiClient } from '../../product/services/client';
+import type { WarrantResponse } from '../../product/types/api';
 
 export type TradePlanOriginContext =
   | { type: 'MANUAL'; underlying: UnderlyingDetailResponse }
@@ -12,19 +14,48 @@ export type TradePlanOriginContext =
       evaluation: CandidateEvaluation;
     };
 
+export type TradePlanCreationContext = TradePlanOriginContext & { warrants: WarrantResponse[] };
+
 /** Resolve only the explicitly supplied identity using the existing workspace-scoped reads. */
 export async function loadTradePlanOrigin(
   params: URLSearchParams,
   signal: AbortSignal,
-): Promise<TradePlanOriginContext | null> {
-  for (const key of ['underlying_id', 'candidate_id', 'candidate_evaluation_id']) {
+): Promise<TradePlanCreationContext | null> {
+  for (const key of ['warrant_id', 'underlying_id', 'candidate_id', 'candidate_evaluation_id']) {
     if (params.getAll(key).length > 1 || (params.has(key) && !params.get(key)?.trim())) {
       throw new Error(
         'Der übergebene Ursprung ist unvollständig oder mehrdeutig. Bitte erneut auswählen.',
       );
     }
   }
-  const underlyingId = params.get('underlying_id');
+  const warrantId = params.get('warrant_id');
+  const pinned = warrantId ? await warrantApiClient.get(warrantId, signal) : null;
+  const underlyingHint = params.get('underlying_id');
+  if (
+    warrantId &&
+    (pinned?.id !== warrantId || (underlyingHint && pinned.underlying_id !== underlyingHint))
+  ) {
+    throw new Error('Der übergebene Optionsschein ist in diesem Planungskontext nicht verfügbar.');
+  }
+  const origin = await resolveOrigin(
+    params,
+    underlyingHint ?? pinned?.underlying_id ?? null,
+    signal,
+  );
+  if (!origin) return null;
+  const warrants = pinned
+    ? [pinned]
+    : (await warrantApiClient.list(signal)).filter(
+        (warrant) => warrant.underlying_id === origin.underlying.id,
+      );
+  return { ...origin, warrants };
+}
+
+async function resolveOrigin(
+  params: URLSearchParams,
+  underlyingId: string | null,
+  signal: AbortSignal,
+): Promise<TradePlanOriginContext | null> {
   const candidateId = params.get('candidate_id');
   const evaluationId = params.get('candidate_evaluation_id');
 

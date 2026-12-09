@@ -23,7 +23,11 @@ async def test_list_trade_plans_returns_latest_workspace_rows() -> None:
     version_id = UUID("33333333-3333-4333-8333-333333333333")
     created_at = datetime(2026, 9, 5, 6, 0, tzinfo=UTC)
     plan = SimpleNamespace(
-        id=plan_id, underlying_id=underlying_id, origin_type="MANUAL", created_at=created_at
+        id=plan_id,
+        underlying_id=underlying_id,
+        warrant_id=None,
+        origin_type="MANUAL",
+        created_at=created_at,
     )
     version = SimpleNamespace(id=version_id, version=2, status="READY_FOR_REVIEW")
     session = session_with_rows(
@@ -36,6 +40,7 @@ async def test_list_trade_plans_returns_latest_workspace_rows() -> None:
                 None,
                 None,
                 None,
+                None,
             )
         ]
     )
@@ -43,6 +48,8 @@ async def test_list_trade_plans_returns_latest_workspace_rows() -> None:
     assert len(items) == 1
     assert items[0].id == plan_id
     assert items[0].underlying_id == underlying_id
+    assert items[0].warrant_id is None
+    assert items[0].warrant_name is None
     assert items[0].latest_version_id == version_id
     assert items[0].latest_version == 2
     assert items[0].status.value == "READY_FOR_REVIEW"
@@ -56,13 +63,14 @@ async def test_overview_displays_exact_selected_product_and_current_underlying()
     plan = SimpleNamespace(
         id=UUID(int=1),
         underlying_id=UUID(int=2),
+        warrant_id=None,
         origin_type="MANUAL",
         created_at=datetime.now(UTC),
     )
     version = SimpleNamespace(id=UUID(int=3), version=1, status="APPROVED")
     product = SimpleNamespace(display_name="DAX Call", isin="DE000TEST1234", wkn="TEST12")
     session = session_with_rows(
-        [(plan, version, None, UUID(int=4), UUID(int=5), UUID(int=6), product)]
+        [(plan, version, None, None, UUID(int=4), UUID(int=5), UUID(int=6), product)]
     )
     (item,) = await list_trade_plans(session=session)
     assert item.underlying_name is None
@@ -82,12 +90,13 @@ async def test_overview_never_invents_a_missing_selected_product_name() -> None:
     plan = SimpleNamespace(
         id=UUID(int=1),
         underlying_id=UUID(int=2),
+        warrant_id=None,
         origin_type="MANUAL",
         created_at=datetime.now(UTC),
     )
     version = SimpleNamespace(id=UUID(int=3), version=1, status="APPROVED")
     session = session_with_rows(
-        [(plan, version, None, UUID(int=4), UUID(int=5), UUID(int=6), None)]
+        [(plan, version, None, None, UUID(int=4), UUID(int=5), UUID(int=6), None)]
     )
     (item,) = await list_trade_plans(session=session)
     assert item.selected_product is not None

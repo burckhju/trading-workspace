@@ -48,18 +48,28 @@ async def test_choice_projection_respects_confirmable_status_and_workspace(
         async with engine.connect() as connection, connection.begin():
             # Connection-local relations shadow, never alter, migrated owner tables.
             # The real API/owner-schema handoff is covered by the browser regression.
+            for table, columns in (
+                ("trade_plans", "id uuid, workspace_id uuid, underlying_id uuid, warrant_id uuid"),
+                ("trade_plan_versions", "id uuid, trade_plan_id uuid"),
+                ("warrants", "id uuid, workspace_id uuid, underlying_id uuid"),
+            ):
+                await connection.execute(
+                    text(f"CREATE TEMP TABLE {table} ({columns}) ON COMMIT DROP")
+                )
             await connection.execute(
                 text(
                     "CREATE TEMP TABLE product_selection_runs "
                     "(id uuid PRIMARY KEY, workspace_id uuid NOT NULL, "
-                    "evaluated_at timestamptz NOT NULL) ON COMMIT DROP"
+                    "evaluated_at timestamptz NOT NULL, trade_plan_id uuid, "
+                    "trade_plan_version_id uuid, "
+                    "underlying_id uuid) ON COMMIT DROP"
                 )
             )
             await connection.execute(
                 text(
                     "CREATE TEMP TABLE product_evaluations "
                     "(id uuid PRIMARY KEY, run_id uuid NOT NULL, "
-                    "eligibility_status varchar(32) NOT NULL) ON COMMIT DROP"
+                    "eligibility_status varchar(32) NOT NULL, warrant_id uuid) ON COMMIT DROP"
                 )
             )
             await connection.execute(
@@ -72,14 +82,29 @@ async def test_choice_projection_respects_confirmable_status_and_workspace(
                 (run_id, workspace_id, statuses),
                 (foreign_run_id, other_workspace_id, ("ELIGIBLE", "NOT_EVALUABLE")),
             ):
-                await connection.execute(
-                    text("INSERT INTO product_selection_runs VALUES (:id, :workspace, :at)"),
-                    {"id": identity, "workspace": workspace, "at": now},
-                )
+                ids = {
+                    "plan": uuid4(),
+                    "version": uuid4(),
+                    "warrant": uuid4(),
+                    "underlying": uuid4(),
+                    "workspace": workspace,
+                    "run": identity,
+                    "at": now,
+                }
+                for statement in (
+                    "INSERT INTO warrants VALUES (:warrant, :workspace, :underlying)",
+                    "INSERT INTO trade_plans VALUES (:plan, :workspace, :underlying, :warrant)",
+                    "INSERT INTO trade_plan_versions VALUES (:version, :plan)",
+                    "INSERT INTO product_selection_runs VALUES "
+                    "(:run, :workspace, :at, :plan, :version, :underlying)",
+                ):
+                    await connection.execute(text(statement), ids)
                 for value in values:
                     await connection.execute(
-                        text("INSERT INTO product_evaluations VALUES (:id, :run, :status)"),
-                        {"id": uuid4(), "run": identity, "status": value},
+                        text(
+                            "INSERT INTO product_evaluations VALUES (:id, :run, :status, :warrant)"
+                        ),
+                        {**ids, "id": uuid4(), "status": value},
                     )
             if selected:
                 await connection.execute(
@@ -105,5 +130,13 @@ async def test_choice_projection_respects_confirmable_status_and_workspace(
                 assert [action.resource_id for action in foreign] == [foreign_run_id]
                 count = await session.scalar(text("SELECT count(*) FROM product_selections"))
                 assert count == int(selected)
+                if expected:
+                    await session.execute(
+                        text(
+                            "UPDATE product_evaluations SET warrant_id = :other WHERE run_id = :run"
+                        ),
+                        {"other": uuid4(), "run": run_id},
+                    )
+                    assert await reader._product_selection_choice_actions(workspace_id) == []
     finally:
         await engine.dispose()

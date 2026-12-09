@@ -7,10 +7,13 @@ import {
 } from '../services/planNavigation';
 
 import { marketApiClient } from '../../market/services/client';
+import { warrantApiClient } from '../../product/services/client';
+import type { WarrantResponse } from '../../product/types/api';
 import { MarketApiError } from '../../market/services/http';
 import type { UnderlyingDetailResponse } from '../../market/types/api';
 import { PendingNavigationGuard } from '../../../components/PendingNavigationGuard';
 import { planTradeReturnLink } from '../../../shared/trade-workspace-navigation';
+import { PlanWarrantIdentity } from '../components/PlanWarrantIdentity';
 import {
   TradePlanProvenance,
   TradePlanVersionContent,
@@ -36,6 +39,7 @@ interface PlanSnapshot {
   versions: TradePlanVersionResponse[];
   current: TradePlanVersionResponse;
   underlying: UnderlyingDetailResponse | null;
+  warrant: WarrantResponse | null;
 }
 
 interface AmendmentDraft {
@@ -56,10 +60,13 @@ function tradePlanReference(id: string): string {
   return `TP-${id.slice(0, 8).toUpperCase()}`;
 }
 
-function nextStep(status: TradePlanVersionResponse['status']): string {
+function nextStep(status: TradePlanVersionResponse['status'], bound: boolean): string {
   if (status === 'DRAFT') return 'Zur Prüfung einreichen';
   if (status === 'READY_FOR_REVIEW') return 'Explizit freigeben';
-  if (status === 'APPROVED') return 'Produktauswahl starten oder neue Planversion erstellen';
+  if (status === 'APPROVED')
+    return bound
+      ? 'Produktauswahl starten oder neue Planversion erstellen'
+      : 'Neue Planversion erstellen';
   if (status === 'ABANDONED') return 'Kein weiterer Schritt – TradePlan wurde aufgegeben';
   return 'Historischer, abgelöster Versionsstand';
 }
@@ -142,14 +149,26 @@ async function readSnapshot(
   ) {
     throw new Error('Der manuelle Plan enthält widersprüchliche Kandidatenreferenzen.');
   }
-  let underlying: UnderlyingDetailResponse | null = null;
-  try {
-    const resolved = await marketApiClient.getUnderlying(detail.plan.underlying_id, signal);
-    if (resolved.id === detail.plan.underlying_id) underlying = resolved;
-  } catch {
-    // Current master-data labels are optional; plan content keeps its stored identity.
-  }
-  return { contextKey, detail, versions, current, underlying };
+  // The stored references remain authoritative when optional catalogue labels are unavailable.
+  const [underlyingRead, warrantRead] = await Promise.allSettled([
+    marketApiClient.getUnderlying(detail.plan.underlying_id, signal),
+    detail.plan.warrant_id ? warrantApiClient.get(detail.plan.warrant_id, signal) : null,
+  ]);
+  const underlying = underlyingRead.status === 'fulfilled' ? underlyingRead.value : null;
+  const warrant = warrantRead.status === 'fulfilled' ? warrantRead.value : null;
+  return {
+    contextKey,
+    detail,
+    versions,
+    current,
+    underlying: underlying?.id === detail.plan.underlying_id ? underlying : null,
+    warrant:
+      warrant &&
+      warrant.id === detail.plan.warrant_id &&
+      warrant.underlying_id === detail.plan.underlying_id
+        ? warrant
+        : null,
+  };
 }
 
 export function ExistingTradePlanPage({
@@ -186,6 +205,7 @@ export function ExistingTradePlanPage({
           versions: [initialConfirmed.latest_version],
           current: initialConfirmed.latest_version,
           underlying: null,
+          warrant: null,
         }
       : null,
   );
@@ -535,6 +555,14 @@ export function ExistingTradePlanPage({
           <h1 className="mt-1 break-words text-2xl font-semibold">
             {detail ? reference : 'TradePlan'}
           </h1>
+          {detail && (
+            <PlanWarrantIdentity
+              warrantId={detail.plan.warrant_id}
+              name={activeSnapshot?.warrant?.display_name}
+              isin={activeSnapshot?.warrant?.isin}
+              wkn={activeSnapshot?.warrant?.wkn}
+            />
+          )}
           {activeSnapshot?.underlying ? (
             <p className="mt-2 break-words text-sm text-slate-400">
               {[
@@ -660,7 +688,7 @@ export function ExistingTradePlanPage({
               <>
                 <TradePlanVersionContent version={current} />
                 <p className="text-sm text-slate-300">
-                  Nächster Schritt: {nextStep(current.status)}
+                  Nächster Schritt: {nextStep(current.status, Boolean(detail.plan.warrant_id))}
                 </p>
                 <div className="flex flex-wrap gap-3">
                   {current.status === 'DRAFT' && (
@@ -705,15 +733,17 @@ export function ExistingTradePlanPage({
                   )}
                   {current.status === 'APPROVED' && (
                     <>
-                      <Link
-                        to={withPlanListContext(
-                          `/product-selection?trade_plan_id=${encodeURIComponent(detail.plan.id)}&trade_plan_version_id=${encodeURIComponent(current.id)}`,
-                          searchParams,
-                        )}
-                        className="rounded-lg border border-emerald-700 px-4 py-2 text-sm"
-                      >
-                        Produktauswahl starten
-                      </Link>
+                      {detail.plan.warrant_id && (
+                        <Link
+                          to={withPlanListContext(
+                            `/product-selection?trade_plan_id=${encodeURIComponent(detail.plan.id)}&trade_plan_version_id=${encodeURIComponent(current.id)}`,
+                            searchParams,
+                          )}
+                          className="rounded-lg border border-emerald-700 px-4 py-2 text-sm"
+                        >
+                          Produktauswahl starten
+                        </Link>
+                      )}
                       <button
                         type="button"
                         disabled={busy}

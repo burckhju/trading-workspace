@@ -509,7 +509,7 @@ class TradeSourceReader:
             assert trade.trade_plan_id is not None and trade.trade_plan_version_id is not None
             assert trade.product_selection_id is not None
             source = await SqlAlchemyWorkspaceSelectionResolver(session).resolve(
-                workspace_id, trade.product_selection_id
+                workspace_id, trade.product_selection_id, for_capture=False
             )
             if source is None or (
                 source.product_id,

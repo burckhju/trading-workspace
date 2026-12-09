@@ -41,6 +41,7 @@ class TradePlanModel(Base):
     underlying_id: Mapped[UUID] = mapped_column(
         ForeignKey("underlyings.id", ondelete="RESTRICT"), nullable=False
     )
+    warrant_id: Mapped[UUID | None] = mapped_column(ForeignKey("warrants.id", ondelete="RESTRICT"))
     origin_type: Mapped[str] = mapped_column(String(40), nullable=False)
     candidate_id: Mapped[UUID | None] = mapped_column(
         ForeignKey("candidates.id", ondelete="RESTRICT")

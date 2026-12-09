@@ -4,6 +4,8 @@ Trading Workspace unterstützt einen benutzergesteuerten Tradingprozess: Referen
 
 ## Softwarestand und Planung
 
+**Tradepläne für Optionsscheine in v1.5.63.** Jeder neue Plan speichert den gewählten Schein. Planübersicht und Kauferfassung zeigen seinen Namen und seine ISIN. [Altpläne und PC-Abnahme](docs/releases/V1.5.63-TRADEPLAN-OPTIONSSCHEIN.md)
+
 **gettex-Einrichtung für Optionsscheine in v1.5.62.** Neue Optionsscheine können per ISIN eine geprüfte gettex-Kursroute erhalten. Die Produkt- und Positionsansichten zeigen die Kursversorgung und den Belegstand für den Einstandsvergleich. [Lieferumfang und PC-Abnahme](docs/releases/V1.5.62-GETTEX-WARRANT-SETUP.md)
 
 **US-Sektor- und Aktienscanner v1.5.61:** Unter Marktanalyse führt der Sektor- und Aktienscanner von gemessenen ETF-Zuflüssen über die stichtagsgültigen S&P-500-Mitglieder bis zur begründeten Handelsidee. Bedienung, Quellenimport und historischer Vergleich stehen im [Scanner-Handbuch](docs/features/US_SECTOR_FLOW_SCANNER.md). Der Nutzer hat v1.5.60 auf dem PC am 06.12.2026 mit vier gesunden Diensten, Schema 0061 und erfolgreicher Bereitschaftsprüfung bestätigt. Die nachfolgenden Liefernotizen beschreiben ihre jeweiligen früheren Stände.

@@ -152,7 +152,7 @@ it('reuses evidenced initial BUY currency without entering or falsely confirming
       <ProductSelectionPage />
     </MemoryRouter>,
   );
-  await user.click(screen.getByRole('link', { name: 'Kauf erfassen' }));
+  await user.click(await screen.findByRole('link', { name: 'Kauf erfassen' }));
   await screen.findByText(/Vorhandene Währung: EUR/);
   expect(screen.queryByLabelText('Ausführungswährung (Code)')).not.toBeInTheDocument();
   expect(screen.getByLabelText('Kaufmenge')).toHaveValue(null);
@@ -171,12 +171,15 @@ it('reuses evidenced initial BUY currency without entering or falsely confirming
   expect(capture.mock.calls[0][0]).not.toHaveProperty('currency_confirmation');
 });
 
-async function readyProductChoices() {
+async function readyProductChoices(boundIndex = 0) {
   return waitFor(() => {
-    expect(screen.getByTestId('current-route').textContent).toBe(`?run_id=${runDetail.run.id}`);
+    expect(screen.getByTestId('current-route').textContent).toBe(
+      `?run_id=${runDetail.run.id}&trade_plan_id=${runDetail.run.trade_plan_id}&trade_plan_version_id=${runDetail.run.trade_plan_version_id}`,
+    );
     const buttons = screen.getAllByRole('button', { name: 'Dieses Produkt auswählen' });
     expect(buttons).toHaveLength(2);
-    buttons.forEach((button) => expect(button).toBeEnabled());
+    expect(buttons[boundIndex]).toBeEnabled();
+    expect(buttons[1 - boundIndex]).toBeDisabled();
     return buttons;
   });
 }
@@ -214,7 +217,7 @@ beforeEach(() => {
 describe('ProductSelectionPage', () => {
   afterEach(() => vi.restoreAllMocks());
 
-  it('keeps not evaluable products selectable while preserving their warning status', async () => {
+  it('shows historical evaluations and permits choosing only the bound warrant', async () => {
     vi.spyOn(globalThis, 'fetch').mockResolvedValue(
       new Response(JSON.stringify(runDetail), { status: 201 }),
     );
@@ -242,10 +245,14 @@ describe('ProductSelectionPage', () => {
     expect(screen.getAllByText('Nicht bewertbar')[0]).toBeInTheDocument();
     expect(buttons).toHaveLength(2);
     expect(buttons[0]).toBeEnabled();
-    expect(buttons[1]).toBeEnabled();
+    expect(buttons[1]).toBeDisabled();
   });
 
   it('requires a rationale before documenting a not evaluable selection', async () => {
+    vi.mocked(tradePlanApiClient.get).mockResolvedValue({
+      ...selectionPlanFixture,
+      plan: { ...selectionPlanFixture.plan, warrant_id: runDetail.evaluations[1].warrant_id },
+    });
     const fetchMock = vi
       .spyOn(globalThis, 'fetch')
       .mockResolvedValueOnce(new Response(JSON.stringify(runDetail), { status: 201 }))
@@ -268,7 +275,7 @@ describe('ProductSelectionPage', () => {
     expect(screen.queryByLabelText('TradePlan-ID')).not.toBeInTheDocument();
     expect(screen.queryByLabelText('TradePlanVersion-ID')).not.toBeInTheDocument();
     await user.click(screen.getByRole('button', { name: 'Produkte neu bewerten' }));
-    const buttons = await readyProductChoices();
+    const buttons = await readyProductChoices(1);
     expect(screen.getByText('Produktvergleich')).toBeInTheDocument();
     await user.click(buttons[1]);
 

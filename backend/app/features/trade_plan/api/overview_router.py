@@ -10,6 +10,7 @@ from fastapi import APIRouter, Depends
 from pydantic import BaseModel
 from sqlalchemy import and_, func, select
 from sqlalchemy.ext.asyncio import AsyncSession
+from sqlalchemy.orm import aliased
 
 from app.database.dependencies import get_database_session
 from app.features.market.persistence.models import UnderlyingModel
@@ -49,6 +50,10 @@ class TradePlanOverviewItemResponse(BaseModel):
     latest_version_id: UUID
     latest_version: int
     status: TradePlanStatus
+    warrant_id: UUID | None
+    warrant_name: str | None
+    warrant_isin: str | None
+    warrant_wkn: str | None
     underlying_name: str | None = None
     underlying_isin: str | None = None
     underlying_wkn: str | None = None
@@ -101,12 +106,14 @@ async def list_trade_plans(
         .where(ProductSelectionRunModel.workspace_id == WORKSPACE_ID)
         .subquery()
     )
+    plan_warrant = aliased(WarrantModel)
     rows = (
         await session.execute(
             select(
                 TradePlanModel,
                 TradePlanVersionModel,
                 UnderlyingModel,
+                plan_warrant,
                 selections.c.run_id,
                 selections.c.evaluation_id,
                 selections.c.warrant_id,
@@ -125,6 +132,14 @@ async def list_trade_plans(
                 and_(
                     UnderlyingModel.id == TradePlanModel.underlying_id,
                     UnderlyingModel.workspace_id == TradePlanModel.workspace_id,
+                ),
+            )
+            .outerjoin(
+                plan_warrant,
+                and_(
+                    plan_warrant.id == TradePlanModel.warrant_id,
+                    plan_warrant.workspace_id == TradePlanModel.workspace_id,
+                    plan_warrant.underlying_id == TradePlanModel.underlying_id,
                 ),
             )
             .outerjoin(
@@ -156,6 +171,10 @@ async def list_trade_plans(
         TradePlanOverviewItemResponse(
             id=plan.id,
             underlying_id=plan.underlying_id,
+            warrant_id=plan.warrant_id,
+            warrant_name=bound.display_name if bound else None,
+            warrant_isin=bound.isin if bound else None,
+            warrant_wkn=bound.wkn if bound else None,
             origin_type=plan.origin_type,
             created_at=plan.created_at,
             latest_version_id=version.id,
@@ -178,5 +197,5 @@ async def list_trade_plans(
                 else None
             ),
         )
-        for plan, version, underlying, run_id, evaluation_id, warrant_id, product in rows
+        for plan, version, underlying, bound, run_id, evaluation_id, warrant_id, product in rows
     ]

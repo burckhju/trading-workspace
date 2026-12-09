@@ -77,6 +77,7 @@ test("native plan context: full TRIGGER amendment and separate approval preserve
   const created = await post("/trade-plans", {
     origin_type: "MANUAL",
     underlying_id: underlying.id,
+    warrant_id: warrant.id,
     thesis: "Synthetic original trigger thesis; no investment recommendation",
     entry: {
       type: "TRIGGER",

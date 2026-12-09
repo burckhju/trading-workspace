@@ -3,6 +3,7 @@ import type { TradePlanDetailResponse } from '../../trade_plan/types/api';
 export const selectionPlanFixture: TradePlanDetailResponse = {
   plan: {
     id: '00000000-0000-4000-8000-000000000201',
+    warrant_id: '00000000-0000-4000-8000-000000000501',
     underlying_id: '00000000-0000-4000-8000-000000000301',
     origin_type: 'MANUAL',
     candidate_id: null,

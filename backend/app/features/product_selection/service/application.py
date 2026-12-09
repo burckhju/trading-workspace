@@ -104,6 +104,9 @@ class ProductSelectionService:
         if version.status is not TradePlanStatus.APPROVED:
             raise ValueError("Product Selection requires an APPROVED TradePlanVersion")
 
+        if plan.warrant_id is None:
+            raise ValueError("Trade plan has no unambiguous warrant assignment")
+
         now = evaluated_at or datetime.now(UTC)
         run = ProductSelectionRun(
             id=uuid4(),
@@ -120,7 +123,7 @@ class ProductSelectionService:
             created_by=actor,
         )
 
-        universe = await self._load_universe(run)
+        universe = await self._load_universe(run, plan.warrant_id)
         evaluations = tuple(
             [
                 await self._evaluate_member(run=run, member=member, models=models)
@@ -133,8 +136,10 @@ class ProductSelectionService:
             universe_omissions=universe.omissions,
         )
 
-    async def _load_universe(self, run: ProductSelectionRun) -> ProductUniverse:
-        warrants = await self._products.warrants_for_underlying(run.workspace_id, run.underlying_id)
+    async def _load_universe(self, run: ProductSelectionRun, warrant_id: UUID) -> ProductUniverse:
+        warrants = await self._products.plan_warrants(
+            run.workspace_id, run.underlying_id, warrant_id
+        )
         warrant_ids = tuple(warrant.id for warrant in warrants)
         terms = await self._products.terms_for_warrants(warrant_ids)
         listings = await self._products.listings_for_warrants(run.workspace_id, warrant_ids)

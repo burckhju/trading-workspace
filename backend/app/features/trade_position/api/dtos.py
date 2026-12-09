@@ -132,6 +132,7 @@ class ExecutionCurrencyPreviewRequest(ExecutionTimeRequest):
 
 
 class WorkspacePurchaseRequest(CaptureTimeRequest):
+    model_config = ConfigDict(extra="forbid")
     product_selection_id: UUID
     quantity: int = Field(gt=0)
     price_per_unit: Decimal = Field(gt=0)

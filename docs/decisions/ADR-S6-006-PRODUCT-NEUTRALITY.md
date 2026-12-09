@@ -1,6 +1,10 @@
 # ADR-S6-006 – TradePlan Product Neutrality
 
-Status: Accepted – Sprint 6
+Status: Accepted – Sprint 6. Die Entscheidung zur Produktidentität wurde am
+09.12.2026 durch den Auftrag zur Optionsscheinbindung fortgeschrieben. Neue
+Pläne referenzieren den Schein dauerhaft per `warrant_id`. Für Preisannahmen,
+Bewertung und Buchung gelten weiterhin die jeweiligen Domänengrenzen.
+[Aktueller Vertrag und Altplanbehandlung](../features/FT-007_TRADEPLAN.md).
 
 ## Context
 

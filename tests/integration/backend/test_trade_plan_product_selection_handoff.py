@@ -76,7 +76,9 @@ async def test_approved_trade_plan_handoff_pins_run_and_explicit_selection_prove
     plan_id = uuid4()
     version_id = uuid4()
 
+    warrant_id = uuid4()
     plan = TradePlan(
+        warrant_id=warrant_id,
         id=plan_id,
         workspace_id=workspace_id,
         underlying_id=underlying_id,
@@ -102,7 +104,7 @@ async def test_approved_trade_plan_handoff_pins_run_and_explicit_selection_prove
     )
 
     warrant = Warrant(
-        id=uuid4(),
+        id=warrant_id,
         workspace_id=workspace_id,
         issuer_id=uuid4(),
         underlying_id=underlying_id,
@@ -143,7 +145,7 @@ async def test_approved_trade_plan_handoff_pins_run_and_explicit_selection_prove
     trade_plans.get_plan.return_value = plan
     trade_plans.get_version.return_value = version
     products = AsyncMock()
-    products.warrants_for_underlying.return_value = (warrant,)
+    products.plan_warrants.return_value = (warrant,)
     products.terms_for_warrants.return_value = (terms,)
     products.listings_for_warrants.return_value = (listing,)
     market_data = AsyncMock()
@@ -216,7 +218,7 @@ async def test_approved_trade_plan_handoff_pins_run_and_explicit_selection_prove
 
     trade_plans.get_plan.assert_awaited_once_with(workspace_id, plan_id)
     trade_plans.get_version.assert_awaited_once_with(plan_id, version_id)
-    products.warrants_for_underlying.assert_awaited_once_with(workspace_id, underlying_id)
+    products.plan_warrants.assert_awaited_once_with(workspace_id, underlying_id, warrant.id)
     uow.runs.add.assert_awaited_once_with(result.run)
     uow.evaluations.add.assert_awaited_once_with(evaluation)
     uow.selections.add.assert_awaited_once_with(selection)

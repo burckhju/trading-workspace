@@ -31,6 +31,7 @@ from app.features.post_trade.persistence.models import (
     ExitReviewVersionModel,
     PostTradeObservationModel,
 )
+from app.features.product.persistence.models import WarrantModel
 from app.features.product.service.application import WarrantService
 from app.features.product_selection.domain.enums import EligibilityStatus
 from app.features.product_selection.persistence.models import (
@@ -38,6 +39,7 @@ from app.features.product_selection.persistence.models import (
     ProductSelectionModel,
     ProductSelectionRunModel,
 )
+from app.features.product_selection.persistence.repositories import bound_run_warrants
 from app.features.trade_plan.domain.enums import TradePlanStatus
 from app.features.trade_plan.persistence.models import TradePlanModel, TradePlanVersionModel
 from app.features.trade_position.persistence.models import PositionModel, TradeModel
@@ -373,6 +375,12 @@ class OperationalWorkspaceReadModel:
                     (TradePlanVersionModel.trade_plan_id == TradePlanModel.id)
                     & (TradePlanVersionModel.version == latest_versions.c.version),
                 )
+                .join(
+                    WarrantModel,
+                    (WarrantModel.id == TradePlanModel.warrant_id)
+                    & (WarrantModel.workspace_id == TradePlanModel.workspace_id)
+                    & (WarrantModel.underlying_id == TradePlanModel.underlying_id),
+                )
                 .outerjoin(
                     ProductSelectionRunModel,
                     ProductSelectionRunModel.trade_plan_version_id == TradePlanVersionModel.id,
@@ -413,12 +421,18 @@ class OperationalWorkspaceReadModel:
     async def _product_selection_choice_actions(
         self, workspace_id: UUID
     ) -> list[OperationalAction]:
+        bindings = bound_run_warrants(workspace_id)
         rows = (
             await self._session.execute(
                 select(ProductSelectionRunModel.id, ProductSelectionRunModel.evaluated_at)
                 .join(
                     ProductEvaluationModel,
                     ProductEvaluationModel.run_id == ProductSelectionRunModel.id,
+                )
+                .join(
+                    bindings,
+                    (bindings.c.run_id == ProductSelectionRunModel.id)
+                    & (bindings.c.warrant_id == ProductEvaluationModel.warrant_id),
                 )
                 .outerjoin(
                     ProductSelectionModel,
@@ -461,6 +475,7 @@ class OperationalWorkspaceReadModel:
         ]
 
     async def _initial_purchase_actions(self, workspace_id: UUID) -> list[OperationalAction]:
+        bindings = bound_run_warrants(workspace_id)
         ranked_selections = (
             select(
                 ProductSelectionModel.id.label("selection_id"),
@@ -496,6 +511,11 @@ class OperationalWorkspaceReadModel:
                     ranked_selections.c.run_id,
                     ranked_selections.c.selected_at,
                     ranked_selections.c.product_id,
+                )
+                .join(
+                    bindings,
+                    (bindings.c.run_id == ranked_selections.c.run_id)
+                    & (bindings.c.warrant_id == ranked_selections.c.product_id),
                 )
                 .outerjoin(
                     TradeModel,
