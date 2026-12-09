@@ -274,8 +274,11 @@ durch eine neue Zuordnung oder Produkterfassung umgangen werden.
 
 Ein erfolgreicher Mappingjob beweist noch keinen Bid. Ein gespeicherter Bid
 beweist keine ununterbrochene Versorgung und keinen neuen Netzabruf durch diese
-Diagnose. gettex bleibt eine verzögerte Quelle; weder dieser Nachweis noch die
-Einrichtung ändern die Positionsquellenwahl oder erteilen eine Handelsfreigabe.
+Diagnose. gettex bleibt eine verzögerte Quelle. Die Aktivierung erhält die
+Einstellung zur automatischen Positionsquellenwahl; deren bereits freigegebener
+Hintergrundpfad arbeitet nach den bisherigen Regeln weiter. Dieser rein lesende
+Nachweis ändert keine Quellenwahl. Eine Handelsfreigabe erteilt keiner dieser
+Schritte.
 
 ## Warum nicht einfach start-linux.sh?
 
