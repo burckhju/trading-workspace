@@ -59,12 +59,16 @@ from `backend/.env`.
 
 For the sealed Linux installation, use the
 [managed gettex opt-in and read-only verification](technical/LINUX_LAUNCHER.md#gettex-einrichtung-einmal-ausdrücklich-aktivieren).
-After a separately approved release containing that path, the qualified launcher accepts
-`update TAG FULL_SHA --enable-gettex`. It persists only the gettex override through the
-existing prepare/apply, backup, helper-hash and configuration checks. Ordinary follow-up
-updates preserve it without another opt-in. An ordinary update preserves an absent or
-explicitly disabled override as well. The published `v1.5.63` does not yet contain this
-managed opt-in; do not add an unmanaged overlay or edit its sealed state to imitate it.
+The [prepared v1.5.64 delivery](releases/V1.5.64-MANAGED-GETTEX-OPT-IN.md) includes
+this path. Merge and PC delivery are authorized; the combined release head still needs its
+own PR and main checks, publication by the existing workflow, and a verified tag commit.
+After those checks, install the qualified launcher from that exact published revision.
+It accepts `update TAG FULL_SHA --enable-gettex` and persists only the gettex override
+through the existing prepare/apply, backup, helper-hash and configuration checks.
+Ordinary follow-up updates preserve it without another opt-in. An ordinary update
+preserves an absent or explicitly disabled override as well. The published `v1.5.63`
+does not contain this managed opt-in. Release preparation does not establish installation
+or activation on the PC; do not add an unmanaged overlay or edit its sealed state.
 Neither new product entry nor a manual mapping is required for an already queued request.
 
 Without an override, gettex setup follows `AUTO_CONFIGURE`. An explicit `false` disables

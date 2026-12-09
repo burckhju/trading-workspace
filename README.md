@@ -4,6 +4,8 @@ Trading Workspace unterstützt einen benutzergesteuerten Tradingprozess: Referen
 
 ## Softwarestand und Planung
 
+**PC-Lieferung v1.5.64 vorbereitet:** Der verwaltete Linux-Updateweg kann die gettex-Einrichtung einmal ausdrücklich einschalten und bei späteren Updates erhalten. Enthalten ist außerdem die bereits in Main integrierte Nachbereitung mit ursprünglichem Plan, Buchungen, Kursverlauf und gesamtem Bruttoergebnis. Der kombinierte Versionsstand benötigt eigene PR- und Main-Prüfungen sowie den anschließend veröffentlichten Tag, bevor die vollständig gepinnten PC-Befehle übergeben werden. [Lieferumfang und PC-Abnahme](docs/releases/V1.5.64-MANAGED-GETTEX-OPT-IN.md)
+
 **Tradepläne für Optionsscheine in v1.5.63.** Jeder neue Plan speichert den gewählten Schein. Planübersicht und Kauferfassung zeigen seinen Namen und seine ISIN. [Altpläne und PC-Abnahme](docs/releases/V1.5.63-TRADEPLAN-OPTIONSSCHEIN.md)
 
 **gettex-Einrichtung für Optionsscheine in v1.5.62.** Neue Optionsscheine können per ISIN eine geprüfte gettex-Kursroute erhalten. Die Produkt- und Positionsansichten zeigen die Kursversorgung und den Belegstand für den Einstandsvergleich. [Lieferumfang und PC-Abnahme](docs/releases/V1.5.62-GETTEX-WARRANT-SETUP.md)

@@ -17,7 +17,7 @@ describe('postTradeErrorMessage', () => {
     );
   });
 
-  it('falls back to backend message for unknown codes', () => {
+  it('keeps unknown and technical errors in German', () => {
     const error = new MarketApiError(409, {
       code: 'UNKNOWN_POST_TRADE_ERROR',
       message: 'Fallback message',
@@ -25,6 +25,9 @@ describe('postTradeErrorMessage', () => {
       timestamp: '2026-08-18T12:00:00Z',
     });
 
-    expect(postTradeErrorMessage(error)).toBe('Fallback message');
+    expect(postTradeErrorMessage(error)).toBe(
+      'Die Aktion zur Nachbereitung konnte nicht ausgeführt werden. Bitte erneut versuchen.',
+    );
+    expect(postTradeErrorMessage(new Error('Network failed'))).not.toContain('Network');
   });
 });

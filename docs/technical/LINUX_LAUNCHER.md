@@ -92,13 +92,17 @@ Privatnutzung aktiviertem gettex-Provider bestimmt. Bereits wartende gültige
 Einrichtungsaufträge bleiben erhalten und werden vom normalen Hintergrundlauf
 aufgenommen; Produkte und ISINs werden dafür nicht erneut erfasst.
 
-**Auslieferungsgrenze:** Der neue Aktivierungsweg ist auf dem Arbeitsbranch
-vorbereitet. Der veröffentlichte Tag `v1.5.63` enthält ihn noch nicht. Erst nach
-gesondert freigegebener Veröffentlichung den dazu qualifizierten Launcher aus
-dem exakt geprüften Tag außerhalb des Programmordners speichern und mit
+**Vorbereitete Auslieferung v1.5.64:** Der Nutzer hat Merge und PC-Bereitstellung
+freigegeben. Der [Versionsschnitt](../releases/V1.5.64-MANAGED-GETTEX-OPT-IN.md)
+enthält diesen Aktivierungsweg und benötigt eigene erfolgreiche PR- und
+Main-Prüfungen. Der veröffentlichte Tag `v1.5.63` enthält ihn noch nicht. Erst
+nach Veröffentlichung von `v1.5.64` durch den vorhandenen Publisher und
+Rücklesen seines vollständigen Commits den dazu qualifizierten Launcher aus
+diesem exakt geprüften Stand außerhalb des Programmordners speichern und mit
 `bash /pfad/zum/geprueften/trading-workspace.sh install` installieren. Die
-Release-Übergabe muss Tag und vollständigen Commit liefern; die folgende Zeile
-ist ausschließlich die Syntax, kein heute ausführbarer Releasebefehl:
+Release-Übergabe liefert Tag, vollständigen Commit und die passenden Befehle.
+Vorbereitung und Veröffentlichung belegen keine Installation oder Aktivierung
+auf dem PC. Die folgende Zeile beschreibt ausschließlich die Syntax:
 
 ```text
 trading-workspace update TAG VOLLSTAENDIGER_GEPRUEFTER_COMMIT_SHA --enable-gettex

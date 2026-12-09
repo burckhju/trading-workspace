@@ -7,7 +7,15 @@ import type { Ft011MaterializationStatus } from '../../learning/types/materializ
 import { ErrorNotice, LoadingNotice } from '../../market/components/ApiFeedback';
 import { MarketApiError } from '../../market/services/http';
 import { postTradeApiClient } from '../services/client';
+import { PostTradeReviewOverview } from '../components/PostTradeReviewOverview';
 import { postTradeErrorMessage } from '../services/errors';
+import {
+  assessmentLabels,
+  currentnessLabels,
+  handoffReasonText,
+  observationStatusLabels,
+  reviewStatusLabels,
+} from '../services/presentation';
 import type {
   ExitReviewAssessment,
   ExitReviewResponse,
@@ -15,17 +23,6 @@ import type {
   ObservationEvidenceResponse,
   ObservationResponse,
 } from '../types/api';
-
-function formatNumber(value: string | null): string {
-  if (value === null) return '—';
-  return new Intl.NumberFormat('de-DE', {
-    maximumFractionDigits: 10,
-  }).format(Number(value));
-}
-
-function formatDate(value: string | null): string {
-  return value ? new Date(`${value}T00:00:00`).toLocaleDateString('de-DE') : '—';
-}
 
 function formatDateTime(value: string | null): string {
   return value ? new Date(value).toLocaleString('de-DE') : '—';
@@ -88,6 +85,7 @@ function PostTradeReviewContent({
   const [rationale, setRationale] = useState('');
 
   const [loading, setLoading] = useState(false);
+  const [contextRefreshVersion, setContextRefreshVersion] = useState(0);
   const [completedExternalRefreshVersion, setCompletedExternalRefreshVersion] = useState<
     number | null
   >(null);
@@ -156,6 +154,7 @@ function PostTradeReviewContent({
     async (id: string, signal?: AbortSignal) => {
       if (!mounted.current) return;
       const sequence = ++refreshSequence.current;
+      setContextRefreshVersion(sequence);
       const isCurrentRead = () =>
         mounted.current && !signal?.aborted && sequence === refreshSequence.current;
       setMaterializationStatus(null);
@@ -286,7 +285,7 @@ function PostTradeReviewContent({
       hydrateReviewForm(nextReview, true);
       await refresh(tradeId);
       if (!mounted.current) return;
-      setMessage('Exit-Review-Entwurf wurde angelegt.');
+      setMessage('Der Bewertungsentwurf wurde angelegt.');
     } catch (nextError: unknown) {
       setError(new Error(postTradeErrorMessage(nextError)));
     } finally {
@@ -329,7 +328,7 @@ function PostTradeReviewContent({
       setReviewReadValid(true);
       setReview(nextReview);
       hydrateReviewForm(nextReview, true);
-      setMessage('Exit-Review-Entwurf wurde gespeichert.');
+      setMessage('Der Bewertungsentwurf wurde gespeichert.');
     } catch (nextError: unknown) {
       setError(new Error(postTradeErrorMessage(nextError)));
     } finally {
@@ -376,7 +375,7 @@ function PostTradeReviewContent({
       hydrateReviewForm(nextReview, true);
       await refresh(tradeId);
       if (!mounted.current) return;
-      setMessage('Exit Review wurde finalisiert.');
+      setMessage('Die Ausstiegsbewertung wurde finalisiert.');
     } catch (nextError: unknown) {
       setError(new Error(postTradeErrorMessage(nextError)));
     } finally {
@@ -406,7 +405,7 @@ function PostTradeReviewContent({
       hydrateReviewForm(nextReview, true);
       await refresh(tradeId);
       if (!mounted.current) return;
-      setMessage('Review wurde erneut geprüft.');
+      setMessage('Die Bewertung wurde erneut geprüft.');
     } catch (nextError: unknown) {
       setError(new Error(postTradeErrorMessage(nextError)));
     } finally {
@@ -447,7 +446,7 @@ function PostTradeReviewContent({
       if (!mounted.current) return;
       await refresh(tradeId);
       if (!mounted.current) return;
-      setMessage('FT-011 LearningEvidence wurde in FT-012 materialisiert.');
+      setMessage('Die Bewertung wurde als Lernbeleg übernommen.');
     } catch (nextError: unknown) {
       setError(new Error(postTradeErrorMessage(nextError)));
     } finally {
@@ -460,16 +459,15 @@ function PostTradeReviewContent({
     }
   }
 
-  const counterfactual = evidence?.counterfactual;
   const reviewReadOnly = review?.status === 'FINALIZED';
 
   return (
     <section className="space-y-6">
       <header>
         <p className="text-xs uppercase tracking-wide text-slate-500">Trade-Nachbereitung</p>
-        <h2 className="mt-1 text-2xl font-semibold">Nachbeobachtung &amp; Exit Review</h2>
+        <h2 className="mt-1 text-2xl font-semibold">Nachbeobachtung &amp; Ausstiegsbewertung</h2>
         <p className="mt-2 text-sm text-slate-400">
-          Prüfen Sie den tatsächlichen Verkauf und die anschließende Entwicklung des Basiswerts.
+          Prüfen Sie den ursprünglichen Plan, die tatsächlichen Buchungen und die Kursentwicklung.
         </p>
       </header>
 
@@ -483,7 +481,7 @@ function PostTradeReviewContent({
             id="post-trade-id"
             value={lookupId}
             onChange={(event) => setLookupId(event.target.value)}
-            placeholder="UUID des geschlossenen Trades"
+            placeholder="Kennung des geschlossenen Trades"
             className="min-w-0 flex-1 rounded-lg border border-slate-700 bg-slate-950 px-3 py-2"
           />
 
@@ -497,7 +495,7 @@ function PostTradeReviewContent({
         </div>
       </form>
 
-      {busy && <LoadingNotice label="Post-Trade-Daten werden geladen …" />}
+      {busy && <LoadingNotice label="Daten zur Nachbereitung werden geladen …" />}
       {error !== null && <ErrorNotice error={error} />}
 
       {message && (
@@ -527,8 +525,10 @@ function PostTradeReviewContent({
         <section className="rounded-xl border border-slate-800 p-5">
           <div className="flex flex-wrap items-start justify-between gap-3">
             <div>
-              <p className="text-xs uppercase tracking-wide text-slate-500">Observation</p>
-              <h2 className="mt-1 text-lg font-semibold">{observation.status}</h2>
+              <p className="text-xs uppercase tracking-wide text-slate-500">Nachbeobachtung</p>
+              <h2 className="mt-1 text-lg font-semibold">
+                {observationStatusLabels[observation.status]}
+              </h2>
             </div>
 
             <span className="rounded-full border border-slate-700 px-3 py-1 text-sm">
@@ -550,165 +550,58 @@ function PostTradeReviewContent({
               <dd className="mt-1 font-medium">{formatDateTime(observation.started_at)}</dd>
             </div>
             <div>
-              <dt className="text-slate-500">Abgeschlossen</dt>
+              <dt className="text-slate-500">Abgeschlossen am</dt>
               <dd className="mt-1 font-medium">{formatDateTime(observation.completed_at)}</dd>
             </div>
           </dl>
+          {evidence?.product_context?.maturity_date && (
+            <p className="mt-4 text-sm text-slate-400">
+              Die Laufzeit des Optionsscheins begrenzt nicht die 20 Tagesbeobachtungen des
+              Basiswerts. Aus dessen späterer Entwicklung wird kein hypothetischer
+              Optionsscheingewinn berechnet.
+            </p>
+          )}
         </section>
       )}
 
-      {evidence && (
-        <>
-          <section className="rounded-xl border border-slate-800 p-5">
-            <h2 className="text-lg font-semibold">Kontext</h2>
-
-            <dl className="mt-4 grid gap-4 text-sm sm:grid-cols-2 lg:grid-cols-3">
-              <div>
-                <dt className="text-slate-500">Warrant</dt>
-                <dd className="mt-1 font-medium">{evidence.product_context?.warrant_id ?? '—'}</dd>
-              </div>
-              <div>
-                <dt className="text-slate-500">Underlying</dt>
-                <dd className="mt-1 font-medium">
-                  {evidence.product_context?.underlying_id ?? '—'}
-                </dd>
-              </div>
-              <div>
-                <dt className="text-slate-500">Warrant-Maturity</dt>
-                <dd className="mt-1 font-medium">
-                  {formatDate(evidence.product_context?.maturity_date ?? null)}
-                </dd>
-              </div>
-            </dl>
-
-            {evidence.product_context?.maturity_date && (
-              <p className="mt-4 rounded-lg border border-amber-800 bg-amber-950/40 p-3 text-sm text-amber-200">
-                Die Warrant-Maturity begrenzt nicht die 20 Underlying-EOD-Beobachtungen. Es wird
-                keine virtuelle Warrant-P&amp;L nach Maturity berechnet.
-              </p>
-            )}
-          </section>
-
-          <div className="grid gap-6 xl:grid-cols-2">
-            <section className="rounded-xl border border-slate-800 p-5">
-              <p className="text-xs uppercase tracking-wide text-slate-500">Actual</p>
-              <h2 className="mt-1 text-lg font-semibold">Tatsächlicher Exit</h2>
-
-              <dl className="mt-4 grid gap-4 text-sm sm:grid-cols-2">
-                <div>
-                  <dt className="text-slate-500">Full Exit</dt>
-                  <dd className="mt-1 font-medium">
-                    {evidence.actual_exit.full_exit_on ??
-                      formatDateTime(evidence.actual_exit.full_exit_at)}
-                  </dd>
-                </div>
-                <div>
-                  <dt className="text-slate-500">Realized gross P&amp;L</dt>
-                  <dd className="mt-1 font-medium">
-                    {formatNumber(evidence.actual_exit.realized_gross_pnl)}
-                  </dd>
-                </div>
-              </dl>
-
-              <h3 className="mt-5 font-medium">Exit-Executions</h3>
-              <ul className="mt-2 space-y-2 text-sm">
-                {evidence.actual_exit.executions.map((execution) => (
-                  <li
-                    key={execution.execution_id}
-                    className="rounded-lg border border-slate-800 p-3"
-                  >
-                    {formatNumber(execution.quantity)} × {formatNumber(execution.price_per_unit)} ·{' '}
-                    {execution.executed_on ?? formatDateTime(execution.executed_at)}
-                  </li>
-                ))}
-              </ul>
-            </section>
-
-            <section className="rounded-xl border border-slate-800 p-5">
-              <p className="text-xs uppercase tracking-wide text-slate-500">Counterfactual</p>
-              <h2 className="mt-1 text-lg font-semibold">Underlying-Nachbeobachtung</h2>
-
-              <dl className="mt-4 grid gap-4 text-sm sm:grid-cols-3">
-                <div>
-                  <dt className="text-slate-500">Highest High</dt>
-                  <dd className="mt-1 font-medium">
-                    {formatNumber(counterfactual?.highest_high?.value ?? null)}
-                  </dd>
-                </div>
-                <div>
-                  <dt className="text-slate-500">Lowest Low</dt>
-                  <dd className="mt-1 font-medium">
-                    {formatNumber(counterfactual?.lowest_low?.value ?? null)}
-                  </dd>
-                </div>
-                <div>
-                  <dt className="text-slate-500">Final Close</dt>
-                  <dd className="mt-1 font-medium">
-                    {formatNumber(counterfactual?.final_close?.value ?? null)}
-                  </dd>
-                </div>
-              </dl>
-
-              <div className="mt-5">
-                <h3 className="font-medium">Ursprünglicher Plan</h3>
-                <p className="mt-2 text-sm text-slate-400">
-                  Stop: {formatNumber(evidence.planning_context.original_stop)}
-                </p>
-                <p className="mt-1 text-sm text-slate-400">
-                  Targets:{' '}
-                  {evidence.planning_context.original_targets.length > 0
-                    ? evidence.planning_context.original_targets.map(formatNumber).join(', ')
-                    : '—'}
-                </p>
-              </div>
-
-              <div className="mt-5">
-                <h3 className="font-medium">Spätere Management-Level</h3>
-                {evidence.management_levels.length === 0 ? (
-                  <p className="mt-2 text-sm text-slate-400">Keine späteren Level dokumentiert.</p>
-                ) : (
-                  <ul className="mt-2 space-y-2 text-sm">
-                    {evidence.management_levels.map((level) => (
-                      <li key={level.event_id} className="rounded-lg border border-slate-800 p-3">
-                        {level.kind}: {formatNumber(level.numeric_value)} ·{' '}
-                        {formatDateTime(level.effective_at)}
-                      </li>
-                    ))}
-                  </ul>
-                )}
-              </div>
-            </section>
-          </div>
-        </>
+      {tradeId && (
+        <PostTradeReviewOverview tradeId={tradeId} refreshVersion={contextRefreshVersion} />
       )}
 
       {(observation?.is_complete || review) && (
         <section className="rounded-xl border border-slate-800 p-5">
           <div className="flex flex-wrap items-start justify-between gap-3">
             <div>
-              <p className="text-xs uppercase tracking-wide text-slate-500">Exit Review</p>
+              <p className="text-xs uppercase tracking-wide text-slate-500">Ausstiegsbewertung</p>
               <h2 className="mt-1 text-lg font-semibold">
-                {review ? `Version ${review.version}` : 'Noch kein Review'}
+                {review ? `Version ${review.version}` : 'Noch keine Bewertung'}
               </h2>
             </div>
 
             {review && (
               <div className="flex gap-2">
                 <span className="rounded-full border border-slate-700 px-3 py-1 text-xs">
-                  {review.status}
+                  {reviewStatusLabels[review.status]}
                 </span>
                 <span className="rounded-full border border-slate-700 px-3 py-1 text-xs">
-                  {review.currentness}
+                  {currentnessLabels[review.currentness]}
                 </span>
               </div>
             )}
           </div>
 
+          <p className="mt-4 text-sm text-slate-400">
+            Bewerten Sie die Entscheidung anhand des damaligen Plans und der damals verfügbaren
+            Informationen. Die spätere Kursentwicklung dient dem Lernen; sie verändert keine
+            Bewertung automatisch. Ohne ausreichende Grundlage wählen Sie „Nicht beurteilbar“.
+          </p>
+
           {reviewConflict && (
             <div role="alert" className="mt-4 space-y-2 text-sm text-amber-200">
               <p>
-                Der Reviewstand hat sich geändert oder konnte nicht bestätigt werden. Die lokalen
-                Eingaben bleiben erhalten; vor einem Schreibbefehl ist ein bewusster Abgleich nötig.
+                Der Bewertungsstand hat sich geändert oder konnte nicht bestätigt werden. Die
+                lokalen Eingaben bleiben erhalten; vor einem Schreibbefehl ist ein bewusster
+                Abgleich nötig.
               </p>
               <button
                 type="button"
@@ -725,7 +618,7 @@ function PostTradeReviewContent({
                 }}
                 className="rounded-lg border border-amber-700 px-3 py-2 disabled:opacity-50"
               >
-                Revieweingaben verwerfen und gespeicherten Stand laden
+                Bewertungseingaben verwerfen und gespeicherten Stand laden
               </button>
             </div>
           )}
@@ -737,30 +630,32 @@ function PostTradeReviewContent({
               disabled={busy || !reviewReadValid || reviewConflict}
               className="mt-4 rounded-lg border border-slate-600 px-4 py-2 disabled:opacity-50"
             >
-              Exit Review anlegen
+              Ausstiegsbewertung anlegen
             </button>
           ) : (
             <>
               {review.currentness === 'STALE' && (
                 <div className="mt-4 rounded-lg border border-amber-800 bg-amber-950/40 p-4 text-sm text-amber-200">
-                  <p>Dieser Review ist STALE und muss erneut geprüft werden.</p>
+                  <p>
+                    Die Quellen dieser Bewertung sind veraltet und müssen erneut geprüft werden.
+                  </p>
                   <button
                     type="button"
                     onClick={() => void revalidateReview()}
                     disabled={busy || !reviewReadValid || reviewConflict}
                     className="mt-3 rounded-lg border border-amber-700 px-3 py-2 disabled:opacity-50"
                   >
-                    Review erneut prüfen
+                    Bewertung erneut prüfen
                   </button>
                 </div>
               )}
 
               <div className="mt-5 grid gap-4 sm:grid-cols-2">
                 {[
-                  ['Timing', timing, setTiming],
-                  ['Process adherence', processAdherence, setProcessAdherence],
-                  ['Risk decision', riskDecision, setRiskDecision],
-                  ['Overall exit decision', overallExitDecision, setOverallExitDecision],
+                  ['Zeitpunkt des Ausstiegs', timing, setTiming],
+                  ['Planbefolgung', processAdherence, setProcessAdherence],
+                  ['Risikoentscheidung', riskDecision, setRiskDecision],
+                  ['Gesamtbewertung', overallExitDecision, setOverallExitDecision],
                 ].map(([label, value, setter]) => (
                   <label key={label as string} className="text-sm">
                     <span className="text-slate-400">{label as string}</span>
@@ -778,10 +673,11 @@ function PostTradeReviewContent({
                       }}
                       className="mt-1 w-full rounded-lg border border-slate-700 bg-slate-950 px-3 py-2"
                     >
-                      <option value="GOOD">GOOD</option>
-                      <option value="ACCEPTABLE">ACCEPTABLE</option>
-                      <option value="IMPROVABLE">IMPROVABLE</option>
-                      <option value="NOT_ASSESSABLE">NOT_ASSESSABLE</option>
+                      {Object.entries(assessmentLabels).map(([assessment, label]) => (
+                        <option key={assessment} value={assessment}>
+                          {label}
+                        </option>
+                      ))}
                     </select>
                   </label>
                 ))}
@@ -790,7 +686,7 @@ function PostTradeReviewContent({
               <label className="mt-4 block text-sm">
                 <span className="text-slate-400">Begründung</span>
                 <textarea
-                  aria-label="Review-Begründung"
+                  aria-label="Begründung der Ausstiegsbewertung"
                   value={rationale}
                   disabled={reviewReadOnly || busy || !reviewReadValid || mutationPending.current}
                   onChange={(event) => {
@@ -805,7 +701,7 @@ function PostTradeReviewContent({
               {reviewReadOnly ? (
                 <div className="mt-4 space-y-3">
                   <p className="text-sm text-slate-400">
-                    Finalisierte Reviews sind schreibgeschützt.
+                    Finalisierte Bewertungen sind schreibgeschützt.
                   </p>
                   <p className="text-sm text-slate-400">
                     Ein neuer Entwurf erhält eine eigene Version; bisherige Bewertungen bleiben
@@ -819,7 +715,7 @@ function PostTradeReviewContent({
                         disabled={busy || !reviewReadValid || reviewConflict}
                         className="rounded-lg border border-slate-600 px-3 py-2 disabled:opacity-50"
                       >
-                        Review-Quellenstand prüfen
+                        Bewertungsquellen prüfen
                       </button>
                     )}
                     <button
@@ -828,7 +724,7 @@ function PostTradeReviewContent({
                       disabled={busy || !reviewReadValid || reviewConflict}
                       className="rounded-lg border border-slate-600 px-3 py-2 disabled:opacity-50"
                     >
-                      Neue Review-Version vorbereiten
+                      Neue Bewertungsversion vorbereiten
                     </button>
                   </div>
                 </div>
@@ -849,7 +745,7 @@ function PostTradeReviewContent({
                     disabled={busy || !reviewReadValid || reviewConflict || rationale.trim() === ''}
                     className="rounded-lg border border-emerald-700 px-4 py-2 disabled:opacity-50"
                   >
-                    Review finalisieren
+                    Bewertung finalisieren
                   </button>
                 </div>
               )}
@@ -860,7 +756,7 @@ function PostTradeReviewContent({
 
       {history.length > 0 && (
         <section className="rounded-xl border border-slate-800 p-5">
-          <h2 className="text-lg font-semibold">Review-Historie</h2>
+          <h2 className="text-lg font-semibold">Bewertungshistorie</h2>
 
           <ol className="mt-4 space-y-3">
             {history.map((item) => (
@@ -871,7 +767,7 @@ function PostTradeReviewContent({
                 <div className="flex flex-wrap justify-between gap-2">
                   <span>Version {item.version}</span>
                   <span>
-                    {item.status} · {item.currentness}
+                    {reviewStatusLabels[item.status]} · {currentnessLabels[item.currentness]}
                   </span>
                 </div>
                 <p className="mt-2 text-slate-400">{item.rationale || 'Keine Begründung.'}</p>
@@ -885,22 +781,24 @@ function PostTradeReviewContent({
         <section className="rounded-xl border border-slate-800 p-5">
           <div className="flex flex-wrap items-start justify-between gap-3">
             <div>
-              <h2 className="text-lg font-semibold">FT-012 Handoff</h2>
+              <h2 className="text-lg font-semibold">Übergabe an Erkenntnisse</h2>
               <p className="mt-2 text-sm">
-                {handoff.ready ? 'Bereit für FT-012.' : `Noch nicht bereit: ${handoff.reason}`}
+                {handoff.ready
+                  ? 'Bereit für die Übergabe an Erkenntnisse.'
+                  : handoffReasonText(handoff.reason)}
               </p>
             </div>
 
             {materializationStatus?.materialized && (
               <span className="rounded-full border border-emerald-700 px-3 py-1 text-xs text-emerald-300">
-                MATERIALIZED
+                Als Lernbeleg übernommen
               </span>
             )}
           </div>
 
           {!materializationStatus?.materialized && showMaterializationAction && (
             <p className="mt-3 break-all text-xs text-slate-400">
-              ExitReviewVersion:{' '}
+              Bewertungsversion:{' '}
               {materializationStatus?.exit_review_version_id ?? 'Nicht verfügbar'}
             </p>
           )}
@@ -908,13 +806,13 @@ function PostTradeReviewContent({
           {materializationStatus?.materialized ? (
             <dl className="mt-4 grid gap-3 text-sm sm:grid-cols-2">
               <div>
-                <dt className="text-slate-500">LearningEvidence</dt>
+                <dt className="text-slate-500">Lernbeleg</dt>
                 <dd className="mt-1 break-all font-medium">
                   {materializationStatus.learning_evidence_id}
                 </dd>
               </div>
               <div>
-                <dt className="text-slate-500">ExitReviewVersion</dt>
+                <dt className="text-slate-500">Bewertungsversion</dt>
                 <dd className="mt-1 break-all font-medium">
                   {materializationStatus.exit_review_version_id}
                 </dd>
@@ -932,7 +830,7 @@ function PostTradeReviewContent({
               }
               className="mt-4 rounded-lg border border-emerald-700 px-4 py-2 disabled:opacity-50"
             >
-              Als LearningEvidence materialisieren
+              Als Lernbeleg übernehmen
             </button>
           ) : null}
         </section>
