@@ -1,6 +1,8 @@
 import { useRef, useState } from 'react';
 import {
   CartesianGrid,
+  ReferenceArea,
+  ReferenceLine,
   ResponsiveContainer,
   Scatter,
   ScatterChart,
@@ -8,6 +10,15 @@ import {
   XAxis,
   YAxis,
 } from 'recharts';
+import {
+  priceChartAxisDay,
+  priceChartDate,
+  priceChartDay,
+  priceChartObservedDay,
+  type PriceChartBookingDay,
+  type PriceChartLevel,
+  type PriceChartWindow,
+} from '../../../shared/price-chart-context';
 import type { PositionPriceEvent, PositionPriceSeries } from '../positionPriceHistory';
 import {
   historyPrice,
@@ -54,10 +65,17 @@ function PlotTooltip({ datum }: { datum: PriceHistoryPlotDatum }) {
       ) : event ? (
         <>
           <p className="font-semibold">
-            {event.side === 'BUY' ? 'Kauf' : 'Verkauf'} · {historyPrice(event.price)}{' '}
-            {event.currency}
+            {datum.eventLabel ?? (event.side === 'BUY' ? 'Kauf' : 'Verkauf')} ·{' '}
+            {historyPrice(event.price)} {event.currency}
           </p>
-          <p>Ausführung: {historyTime(event.occurred_at)}</p>
+          <p>
+            Ausführung:{' '}
+            {event.occurred_at
+              ? historyTime(event.occurred_at)
+              : event.executed_on
+                ? `${priceChartDate(event.executed_on)} · Uhrzeit nicht dokumentiert`
+                : 'Datum nicht dokumentiert'}
+          </p>
           <p>{event.quantity} Stück · erfasste Ausführung, kein Marktkurs</p>
         </>
       ) : null}
@@ -72,6 +90,7 @@ export function PositionPricePlot({
   hiddenSeriesIds,
   onToggleSeries,
   onInspectEvidence,
+  dayView,
 }: {
   currency: string;
   series: PositionPriceSeries[];
@@ -79,13 +98,22 @@ export function PositionPricePlot({
   hiddenSeriesIds: readonly string[];
   onToggleSeries: (seriesId: string) => void;
   onInspectEvidence: (target: PriceHistoryEvidenceTarget) => void;
+  dayView?: {
+    window: PriceChartWindow;
+    bookingDays: PriceChartBookingDay[];
+    eventLabels: Record<string, string>;
+    eventCurrencyTexts: Record<string, string>;
+    levels: PriceChartLevel[];
+  };
 }) {
   const [selection, setSelection] = useState<PriceHistoryPlotSelection | null>(null);
   const selectionSequence = useRef(0);
   const marketData = series.flatMap((item, sourceIndex) =>
     item.points.map(
       (point, pointIndex): PriceHistoryPlotDatum => ({
-        time: Date.parse(point.observed_at),
+        time: dayView
+          ? priceChartObservedDay(point.observed_at, dayView.window.timeZone)
+          : Date.parse(point.observed_at),
         value: Number(point.price),
         target: { kind: 'point', seriesId: item.id, pointId: point.id },
         number: pointIndex + 1,
@@ -96,19 +124,25 @@ export function PositionPricePlot({
     ),
   );
   // Marker eligibility stays with the server and never depends on source visibility.
-  const eventData = events.flatMap((event, index): PriceHistoryPlotDatum[] =>
-    event.plottable && event.currency === currency && event.occurred_at
+  const eventData = events.flatMap((event, index): PriceHistoryPlotDatum[] => {
+    const bookingDay = dayView?.bookingDays.find((item) => item.event_id === event.id);
+    const eligible = dayView
+      ? bookingDay?.plottable && bookingDay.chart_date
+      : event.plottable && event.occurred_at;
+    return eligible && event.currency === currency
       ? [
           {
-            time: Date.parse(event.occurred_at),
+            time: dayView ? priceChartDay(bookingDay!.chart_date!) : Date.parse(event.occurred_at!),
             value: Number(event.price),
             target: { kind: 'event', eventId: event.id },
             number: index + 1,
             event,
+            eventLabel: dayView?.eventLabels[event.id],
+            eventCurrencyText: dayView?.eventCurrencyTexts[event.id],
           },
         ]
-      : [],
-  );
+      : [];
+  });
   const finiteCoordinates = (datum: PriceHistoryPlotDatum) =>
     Number.isFinite(datum.time) && Number.isFinite(datum.value);
   const selectedMarket = marketData.filter((datum) => !hiddenSeriesIds.includes(datum.series!.id));
@@ -185,26 +219,35 @@ export function PositionPricePlot({
     </fieldset>
   );
   return (
-    <section aria-label={`Kursbeobachtungen ${currency}`} className="min-w-0 space-y-3">
-      <h4 className="font-semibold">Handelswährung: {currency}</h4>
-      <p className="break-words text-xs text-slate-300">
-        Preisarten: {[...new Set(series.map((item) => priceKindLabel[item.price_kind]))].join(', ')}
-        {' · '}
-        {currency} · {series.filter((item) => !hiddenSeriesIds.includes(item.id)).length} von{' '}
-        {series.length} Kursquellen ausgewählt;{' '}
-        {series.filter((item) => hiddenSeriesIds.includes(item.id)).length} ausgeblendet.
-      </p>
-      {series.length > 6 ? (
-        <details className="min-w-0 space-y-3 rounded border border-slate-700 p-3">
-          <summary className="cursor-pointer rounded break-words font-semibold focus-visible:outline focus-visible:outline-2 focus-visible:outline-sky-300">
-            Kursquellen {currency} ein-/ausblenden ({series.length})
-          </summary>
-          {sourceLegend}
-        </details>
-      ) : (
-        sourceLegend
+    <section
+      aria-label={dayView ? `Optionsschein · ${currency}` : `Kursbeobachtungen ${currency}`}
+      className="min-w-0 space-y-3"
+    >
+      <h4 className="font-semibold">
+        {dayView ? `Optionsscheinpreis · ${currency}` : `Handelswährung: ${currency}`}
+      </h4>
+      {series.length > 0 && (
+        <p className="break-words text-xs text-slate-300">
+          Preisarten:{' '}
+          {[...new Set(series.map((item) => priceKindLabel[item.price_kind]))].join(', ')}
+          {' · '}
+          {currency} · {series.filter((item) => !hiddenSeriesIds.includes(item.id)).length} von{' '}
+          {series.length} Kursquellen ausgewählt;{' '}
+          {series.filter((item) => hiddenSeriesIds.includes(item.id)).length} ausgeblendet.
+        </p>
       )}
-      {Number.isFinite(quoteStart) && Number.isFinite(quoteEnd) && (
+      {series.length > 0 &&
+        (series.length > 6 ? (
+          <details className="min-w-0 space-y-3 rounded border border-slate-700 p-3">
+            <summary className="cursor-pointer rounded break-words font-semibold focus-visible:outline focus-visible:outline-2 focus-visible:outline-sky-300">
+              Kursquellen {currency} ein-/ausblenden ({series.length})
+            </summary>
+            {sourceLegend}
+          </details>
+        ) : (
+          sourceLegend
+        ))}
+      {!dayView && Number.isFinite(quoteStart) && Number.isFinite(quoteEnd) && (
         <p className="text-xs text-slate-400">
           Belegte Kurszeiten aller gelieferten Quellen:{' '}
           {historyTime(new Date(quoteStart).toISOString())}
@@ -224,16 +267,31 @@ export function PositionPricePlot({
             <ScatterChart
               accessibilityLayer
               margin={{ top: 12, right: 12, bottom: 12, left: 0 }}
-              title={`Historische Kursbeobachtungen in ${currency}`}
+              title={
+                dayView
+                  ? `Optionsscheinpreis in ${currency}`
+                  : `Historische Kursbeobachtungen in ${currency}`
+              }
               desc="Gespeicherte Einzelpunkte ohne Verbindungslinien. Originalbelege können unter Punkte und Buchungen auswählen ohne Hover geöffnet werden."
             >
               <CartesianGrid stroke="#334155" strokeDasharray="3 3" />
               <XAxis
                 dataKey="time"
-                name="Originalkurszeit (UTC)"
+                name={dayView ? 'Kalendertag' : 'Originalkurszeit (UTC)'}
                 type="number"
-                domain={['dataMin', 'dataMax']}
-                tickFormatter={(value: number) => historyAxisTime(value, axisStart, axisEnd)}
+                domain={
+                  dayView
+                    ? [
+                        priceChartDay(dayView.window.startDate),
+                        priceChartDay(dayView.window.endDate),
+                      ]
+                    : ['dataMin', 'dataMax']
+                }
+                allowDataOverflow={Boolean(dayView)}
+                allowDecimals={!dayView}
+                tickFormatter={(value: number) =>
+                  dayView ? priceChartAxisDay(value) : historyAxisTime(value, axisStart, axisEnd)
+                }
                 tick={{ fontSize: 11 }}
                 tickCount={4}
                 tickMargin={8}
@@ -243,7 +301,7 @@ export function PositionPricePlot({
               />
               <YAxis
                 dataKey="value"
-                name="Preis"
+                name={dayView ? `Optionsscheinpreis (${currency})` : 'Preis'}
                 type="number"
                 domain={['auto', 'auto']}
                 tickFormatter={(value: number) =>
@@ -254,6 +312,59 @@ export function PositionPricePlot({
                 tickMargin={8}
                 stroke="#cbd5e1"
               />
+              {dayView && (
+                <>
+                  <ReferenceArea
+                    x1={priceChartDay(dayView.window.startDate)}
+                    x2={priceChartDay(dayView.window.fullExitDate)}
+                    fill="#0ea5e9"
+                    fillOpacity={0.06}
+                    ifOverflow="hidden"
+                  />
+                  <ReferenceArea
+                    x1={priceChartDay(dayView.window.fullExitDate)}
+                    x2={priceChartDay(dayView.window.endDate)}
+                    fill="#a78bfa"
+                    fillOpacity={0.14}
+                    ifOverflow="hidden"
+                  />
+                  <ReferenceLine
+                    x={priceChartDay(dayView.window.fullExitDate)}
+                    stroke="#c4b5fd"
+                    strokeDasharray="5 4"
+                    label={{
+                      value: 'Vollausstieg',
+                      fill: '#e2e8f0',
+                      position: 'insideTopLeft',
+                      fontSize: 11,
+                    }}
+                  />
+                  {dayView.levels.map((level) => (
+                    <ReferenceLine
+                      key={level.id}
+                      segment={[
+                        {
+                          x: Math.max(
+                            priceChartDay(dayView.window.startDate),
+                            priceChartDay(level.effectiveFrom),
+                          ),
+                          y: Number(level.value),
+                        },
+                        { x: priceChartDay(dayView.window.fullExitDate), y: Number(level.value) },
+                      ]}
+                      stroke="#fbbf24"
+                      strokeDasharray="3 3"
+                      ifOverflow="extendDomain"
+                      label={{
+                        value: level.label,
+                        fill: '#fde68a',
+                        fontSize: 10,
+                        position: 'insideTopLeft',
+                      }}
+                    />
+                  ))}
+                </>
+              )}
               <Tooltip
                 cursor={{ strokeDasharray: '3 3' }}
                 content={({ active, payload }) =>
@@ -301,8 +412,10 @@ export function PositionPricePlot({
         </p>
       )}
       <p className="text-xs text-slate-400">
-        Zeitachse: belegte Originalkurszeit in UTC. Handelswährungen bleiben getrennt; keine
-        Umrechnung.
+        {dayView
+          ? `Tagesachse: gespeicherter Buchungstag; Kurstage in ${dayView.window.timeZone}. Die Tageskoordinate behauptet keine Uhrzeit. Heller Hintergrund: Haltedauer; violett: Nachbeobachtung.`
+          : 'Zeitachse: belegte Originalkurszeit in UTC.'}{' '}
+        Handelswährungen bleiben getrennt; keine Umrechnung.
         {markers.length > 0 &&
           ' Dreieck grün: Kauf. Kreuz rosa: Verkauf. Buchungspreise sind keine Marktbeobachtungen.'}
       </p>

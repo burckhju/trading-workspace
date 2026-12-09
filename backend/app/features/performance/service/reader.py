@@ -38,8 +38,9 @@ MAX_CURRENCY_EVIDENCE = 10_000
 
 
 class RealizedGrossSnapshotReader:
-    def __init__(self, engine: AsyncEngine) -> None:
+    def __init__(self, engine: AsyncEngine, *, trade_id: UUID | None = None) -> None:
         self._engine = engine
+        self._trade_id = trade_id
 
     async def read(self, workspace_id: UUID, currency_code: str) -> ReportSnapshot:
         started = datetime.now(UTC)
@@ -51,34 +52,62 @@ class RealizedGrossSnapshotReader:
             # engine, pooled connections' defaults, or any other request.
             await session.execute(text("SET TRANSACTION ISOLATION LEVEL REPEATABLE READ READ ONLY"))
             await session.execute(text("SET LOCAL statement_timeout = '10000ms'"))
-            currency = await session.get(CurrencyModel, currency_code)
-            if currency is None:
-                raise ValueError("Unknown report currency")
-            reference = CurrencyReference(
-                currency.code, currency.minor_unit, currency.reference_version
-            )
-            trades = await self._read_trades(session, workspace_id)
-            executions = await self._read_executions(session, workspace_id)
-            confirmations = await self._read_confirmations(session, workspace_id)
-            try:
-                evidence = await SqlAlchemyCurrencyEvidenceRepository(session).list_for_workspace(
-                    workspace_id, limit=MAX_CURRENCY_EVIDENCE
-                )
-            except CurrencyEvidenceLimitExceeded as error:
-                raise ReportLimitExceeded(
-                    "Report exceeds the complete source evidence limit"
-                ) from error
-            result = ReportSnapshot(
-                workspace_id=workspace_id,
-                trades=trades,
-                executions=executions,
-                confirmations=confirmations,
-                currency=reference,
-                read_started_at=started,
-                read_completed_at=datetime.now(UTC),
-                currency_evidence=evidence,
+            result = await self.read_in_session(
+                session, workspace_id, currency_code, started_at=started
             )
         return result
+
+    async def read_in_session(
+        self,
+        session: AsyncSession,
+        workspace_id: UUID,
+        currency_code: str,
+        *,
+        started_at: datetime,
+    ) -> ReportSnapshot:
+        """Share the owner facts with a caller's already read-only snapshot.
+
+        A trade-scoped consumer still reads its complete replacement/currency
+        histories. It does not impose a reporting-year filter on executions.
+        The caller owns transaction isolation and must not mix this with writes.
+        """
+        currency = await session.get(CurrencyModel, currency_code)
+        if currency is None:
+            raise ValueError("Unknown report currency")
+        reference = CurrencyReference(
+            currency.code, currency.minor_unit, currency.reference_version
+        )
+        trades = await self._read_trades(session, workspace_id)
+        executions = await self._read_executions(session, workspace_id)
+        confirmations = await self._read_confirmations(session, workspace_id)
+        repository = SqlAlchemyCurrencyEvidenceRepository(session)
+        try:
+            if self._trade_id is not None:
+                evidence = (
+                    await repository.list_for_product(
+                        workspace_id, trades[0].trade.product_id, limit=MAX_CURRENCY_EVIDENCE
+                    )
+                    if trades
+                    else ()
+                )
+            else:
+                evidence = await repository.list_for_workspace(
+                    workspace_id, limit=MAX_CURRENCY_EVIDENCE
+                )
+        except CurrencyEvidenceLimitExceeded as error:
+            raise ReportLimitExceeded(
+                "Report exceeds the complete source evidence limit"
+            ) from error
+        return ReportSnapshot(
+            workspace_id=workspace_id,
+            trades=trades,
+            executions=executions,
+            confirmations=confirmations,
+            currency=reference,
+            read_started_at=started_at,
+            read_completed_at=datetime.now(UTC),
+            currency_evidence=evidence,
+        )
 
     async def _read_trades(
         self, session: AsyncSession, workspace_id: UUID
@@ -92,7 +121,10 @@ class RealizedGrossSnapshotReader:
                     & (WarrantModel.workspace_id == workspace_id),
                 )
                 .outerjoin(PositionModel, PositionModel.trade_id == TradeModel.id)
-                .where(TradeModel.workspace_id == workspace_id)
+                .where(
+                    TradeModel.workspace_id == workspace_id,
+                    *([TradeModel.id == self._trade_id] if self._trade_id is not None else []),
+                )
                 .order_by(TradeModel.id)
                 .limit(MAX_TRADES + 1)
             )
@@ -130,7 +162,10 @@ class RealizedGrossSnapshotReader:
             await session.scalars(
                 select(ExecutionRecordModel)
                 .join(TradeModel, TradeModel.id == ExecutionRecordModel.trade_id)
-                .where(TradeModel.workspace_id == workspace_id)
+                .where(
+                    TradeModel.workspace_id == workspace_id,
+                    *([TradeModel.id == self._trade_id] if self._trade_id is not None else []),
+                )
                 .order_by(
                     ExecutionRecordModel.executed_at,
                     ExecutionRecordModel.recorded_at,
@@ -166,7 +201,10 @@ class RealizedGrossSnapshotReader:
         rows = (
             await session.scalars(
                 select(model)
-                .where(model.workspace_id == workspace_id)
+                .where(
+                    model.workspace_id == workspace_id,
+                    *([model.trade_id == self._trade_id] if self._trade_id is not None else []),
+                )
                 .order_by(model.confirmed_at, model.id)
                 .limit(MAX_CONFIRMATIONS + 1)
             )

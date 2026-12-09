@@ -197,7 +197,7 @@ describe('PostTradeLearningPage confirmed Lesson creation', () => {
 
       await screen.findByRole('link', { name: 'Lesson öffnen' });
       await waitFor(() => expect(list).toHaveBeenCalledTimes(2));
-      expect(screen.getByText('Lesson-Verweise werden geladen …')).toBeInTheDocument();
+      expect(screen.getByText('Erkenntnis-Verweise werden geladen …')).toBeInTheDocument();
       expectCreatedAction();
 
       await act(async () => {
@@ -228,7 +228,7 @@ describe('PostTradeLearningPage confirmed Lesson creation', () => {
       await screen.findByText('Lesson-Verweise konnten nicht geladen werden.'),
     ).toBeInTheDocument();
     expectCreatedAction();
-    await click(screen.getByRole('button', { name: 'Lesson-Verweise erneut laden' }));
+    await click(screen.getByRole('button', { name: 'Erkenntnis-Verweise erneut laden' }));
     expect(await screen.findByText('Bereits interpretiert')).toBeInTheDocument();
     expectCreatedAction();
     expect(list).toHaveBeenCalledTimes(3);

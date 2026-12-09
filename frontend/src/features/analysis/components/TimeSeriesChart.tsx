@@ -5,11 +5,18 @@ import {
   CartesianGrid,
   Line,
   LineChart,
+  ReferenceArea,
+  ReferenceLine,
   ResponsiveContainer,
   Tooltip,
   XAxis,
   YAxis,
 } from 'recharts';
+import {
+  priceChartDay,
+  type PriceChartLevel,
+  type PriceChartWindow,
+} from '../../../shared/price-chart-context';
 import type { ChartComparison, ChartDisplayMode, ChartDisplayState } from '../types/charts';
 import { chartDate, chartMessage, chartNumber } from './chartLabels';
 import { chartPlotRows } from '../services/chartPlotRows';
@@ -20,10 +27,15 @@ export function TimeSeriesChart({
   result,
   display,
   onDisplayChange,
+  reviewView,
 }: {
   result: ChartComparison;
   display?: ChartDisplayState;
   onDisplayChange?: (value: ChartDisplayState) => void;
+  reviewView?: {
+    window: PriceChartWindow;
+    levels: PriceChartLevel[];
+  };
 }) {
   const location = useLocation();
   const [localDisplay, setLocalDisplay] = useState<ChartDisplayState>({
@@ -34,7 +46,9 @@ export function TimeSeriesChart({
   const preferences = display ?? localDisplay;
   const changeDisplay = (patch: Partial<ChartDisplayState>) =>
     (onDisplayChange ?? setLocalDisplay)({ ...preferences, ...patch });
-  const mode = preferences.mode ?? (result.series.length > 1 ? 'normalized' : 'value');
+  const mode = reviewView
+    ? 'value'
+    : (preferences.mode ?? (result.series.length > 1 ? 'normalized' : 'value'));
   const single = Math.max(
     0,
     result.series.findIndex((item) => item.identity.key === preferences.singleKey),
@@ -61,49 +75,69 @@ export function TimeSeriesChart({
           : (result.series[single]?.currency ?? 'Währung unbekannt');
   return (
     <section
-      aria-label="Kursdiagramm"
-      className="space-y-4 rounded-xl border border-slate-700 bg-slate-900/40 p-4 sm:p-6"
+      aria-label={reviewView ? `Basiswert · ${unit}` : 'Kursdiagramm'}
+      className={
+        reviewView
+          ? 'min-w-0 space-y-3'
+          : 'space-y-4 rounded-xl border border-slate-700 bg-slate-900/40 p-4 sm:p-6'
+      }
     >
       <div className="flex flex-wrap items-end gap-4">
-        <label className="text-sm">
-          Darstellung
-          <select
-            value={mode}
-            onChange={(event) => changeDisplay({ mode: event.target.value as ChartDisplayMode })}
-            className="ml-2 rounded border border-slate-600 bg-slate-950 p-2"
-          >
-            <option value="value">Absolute Einzelserie</option>
-            <option value="normalized">Gemeinsamer Start = 100</option>
-            <option value="change_percent">Veränderung in %</option>
-          </select>
-        </label>
-        {!comparison && (
-          <label className="text-sm">
-            Einzelserie
-            <select
-              value={result.series[single]?.identity.key ?? ''}
-              onChange={(event) => changeDisplay({ singleKey: event.target.value })}
-              className="ml-2 rounded border border-slate-600 bg-slate-950 p-2"
-            >
-              {result.series.map((item) => (
-                <option value={item.identity.key} key={item.identity.key}>
-                  {item.identity.name}
-                </option>
-              ))}
-            </select>
-          </label>
+        {reviewView && <h4 className="font-semibold">Basiswertpreis · {unit} · Tagesschluss</h4>}
+        {!reviewView && (
+          <>
+            <label className="text-sm">
+              Darstellung
+              <select
+                value={mode}
+                onChange={(event) =>
+                  changeDisplay({ mode: event.target.value as ChartDisplayMode })
+                }
+                className="ml-2 rounded border border-slate-600 bg-slate-950 p-2"
+              >
+                <option value="value">Absolute Einzelserie</option>
+                <option value="normalized">Gemeinsamer Start = 100</option>
+                <option value="change_percent">Veränderung in %</option>
+              </select>
+            </label>
+            {!comparison && (
+              <label className="text-sm">
+                Einzelserie
+                <select
+                  value={result.series[single]?.identity.key ?? ''}
+                  onChange={(event) => changeDisplay({ singleKey: event.target.value })}
+                  className="ml-2 rounded border border-slate-600 bg-slate-950 p-2"
+                >
+                  {result.series.map((item) => (
+                    <option value={item.identity.key} key={item.identity.key}>
+                      {item.identity.name}
+                    </option>
+                  ))}
+                </select>
+              </label>
+            )}
+          </>
         )}
-        <span className="text-sm text-slate-300">Einheit: {unit} · EOD</span>
+        <span className="text-sm text-slate-300">
+          Einheit: {unit} · {reviewView ? 'Tagesschluss' : 'EOD'}
+        </span>
       </div>
       <p className="text-sm text-slate-300">
         Gewählt:{' '}
         {result.requested_start ? chartDate(result.requested_start) : 'Gespeicherte Gesamthistorie'}{' '}
-        – {chartDate(result.requested_end)}. Gemeinsames Vergleichsfenster:{' '}
-        {chartDate(result.common_start)} – {chartDate(result.common_end)}.
+        – {chartDate(result.requested_end)}.
+        {!reviewView && (
+          <>
+            {' '}
+            Gemeinsames Vergleichsfenster: {chartDate(result.common_start)} –{' '}
+            {chartDate(result.common_end)}.
+          </>
+        )}
       </p>
       <p className="text-sm text-slate-400">
-        Lokale Währungen, keine FX-Bereinigung. Handelstage ohne nachgewiesene Kursuhrzeit. Keine
-        Intraday-Daten.
+        {reviewView
+          ? 'Tagesachse: belegter Handelstag. Kursuhrzeiten sind nicht dokumentiert. Heller Hintergrund: Haltedauer; violett: Nachbeobachtung. Keine Währungsumrechnung.'
+          : 'Lokale Währungen, keine FX-Bereinigung. Handelstage ohne nachgewiesene Kursuhrzeit. Keine Intraday-Daten.'}
       </p>
       {result.issues.map((issue) => (
         <p className="text-sm text-amber-200" key={issue}>
@@ -139,13 +173,20 @@ export function TimeSeriesChart({
         </fieldset>
       )}
       {displayAllowed && rows.length > 0 && visible.length > 0 ? (
-        <div className="h-80 w-full" data-testid="time-series-chart">
+        <div
+          className={reviewView ? 'h-72 w-full min-w-0' : 'h-80 w-full'}
+          data-testid="time-series-chart"
+        >
           <ResponsiveContainer width="100%" height="100%" minWidth={0}>
             <LineChart
               data={rows}
               accessibilityLayer
-              margin={{ top: 12, right: 20, bottom: 12, left: 12 }}
-              title="EOD-Kursverlauf"
+              margin={
+                reviewView
+                  ? { top: 12, right: 12, bottom: 12, left: 0 }
+                  : { top: 12, right: 20, bottom: 12, left: 12 }
+              }
+              title={reviewView ? `Basiswertpreis in ${unit} · Tagesschluss` : 'EOD-Kursverlauf'}
               desc="Pfeiltasten bewegen den Datenzeiger. Alle Werte stehen auch in der Datentabelle."
             >
               <CartesianGrid stroke="#334155" strokeDasharray="3 3" />
@@ -153,26 +194,97 @@ export function TimeSeriesChart({
                 dataKey="day"
                 type="number"
                 allowDecimals={false}
-                domain={['dataMin', 'dataMax']}
+                domain={
+                  reviewView
+                    ? [
+                        priceChartDay(reviewView.window.startDate),
+                        priceChartDay(reviewView.window.endDate),
+                      ]
+                    : ['dataMin', 'dataMax']
+                }
+                allowDataOverflow={Boolean(reviewView)}
                 tickFormatter={(day) =>
                   chartDate(new Date(Number(day) * 86400000).toISOString().slice(0, 10))
                 }
                 minTickGap={50}
+                height={reviewView ? 44 : undefined}
+                tickCount={reviewView ? 4 : undefined}
+                tickMargin={reviewView ? 8 : undefined}
+                tick={reviewView ? { fontSize: 11 } : undefined}
                 stroke="#cbd5e1"
               />
               <YAxis
+                name={reviewView ? `Basiswertpreis (${unit})` : undefined}
                 domain={['auto', 'auto']}
                 tickFormatter={(value) => chartNumber(Number(value))}
-                width={76}
+                width={reviewView ? 64 : 76}
                 stroke="#cbd5e1"
               />
+              {reviewView && (
+                <>
+                  <ReferenceArea
+                    x1={priceChartDay(reviewView.window.startDate)}
+                    x2={priceChartDay(reviewView.window.fullExitDate)}
+                    fill="#0ea5e9"
+                    fillOpacity={0.06}
+                    ifOverflow="hidden"
+                  />
+                  <ReferenceArea
+                    x1={priceChartDay(reviewView.window.fullExitDate)}
+                    x2={priceChartDay(reviewView.window.endDate)}
+                    fill="#a78bfa"
+                    fillOpacity={0.14}
+                    ifOverflow="hidden"
+                  />
+                  <ReferenceLine
+                    x={priceChartDay(reviewView.window.fullExitDate)}
+                    stroke="#c4b5fd"
+                    strokeDasharray="5 4"
+                    label={{
+                      value: 'Vollausstieg',
+                      fill: '#e2e8f0',
+                      position: 'insideTopLeft',
+                      fontSize: 11,
+                    }}
+                  />
+                  {reviewView.levels.map((level) => (
+                    <ReferenceLine
+                      key={level.id}
+                      segment={[
+                        {
+                          x: Math.max(
+                            priceChartDay(reviewView.window.startDate),
+                            priceChartDay(level.effectiveFrom),
+                          ),
+                          y: Number(level.value),
+                        },
+                        {
+                          x: priceChartDay(reviewView.window.fullExitDate),
+                          y: Number(level.value),
+                        },
+                      ]}
+                      stroke="#fbbf24"
+                      strokeDasharray="3 3"
+                      ifOverflow="extendDomain"
+                      label={{
+                        value: level.label,
+                        fill: '#fde68a',
+                        fontSize: 10,
+                        position: 'insideTopLeft',
+                      }}
+                    />
+                  ))}
+                </>
+              )}
               <Tooltip
                 content={({ label, active }) => {
                   if (!active || typeof label !== 'number') return null;
                   const row = rows.find((item) => item.day === label);
                   return (
                     <div className="max-w-xs rounded border border-slate-500 bg-slate-950 p-3 text-xs text-slate-100">
-                      <p className="font-semibold">{row ? chartDate(row.date) : '—'} · EOD</p>
+                      <p className="font-semibold">
+                        {row ? chartDate(row.date) : '—'} · {reviewView ? 'Tagesschluss' : 'EOD'}
+                      </p>
                       {visible.map(({ item, index }) => (
                         <div className="mt-2" key={item.identity.key}>
                           <p>
@@ -201,7 +313,7 @@ export function TimeSeriesChart({
                   stroke={colors[index]}
                   strokeDasharray={dashes[index]}
                   strokeWidth={2}
-                  dot={rows.length < 3}
+                  dot={reviewView ? { r: 3 } : rows.length < 3}
                   activeDot={{ r: 4 }}
                   connectNulls={false}
                   isAnimationActive={false}
@@ -226,7 +338,8 @@ export function TimeSeriesChart({
               {item.identity.mic ?? 'Indexreferenz'} · {item.currency ?? 'Währung unbekannt'}
             </p>
             <p>
-              {chartMessage(item.return_basis)} · {result.price_field}
+              {chartMessage(item.return_basis)} ·{' '}
+              {reviewView ? chartMessage(result.price_field) : result.price_field}
             </p>
             <p>
               {chartDate(item.first_date)} – {chartDate(item.last_date)} · {item.observation_count}{' '}
@@ -242,15 +355,17 @@ export function TimeSeriesChart({
                 {chartMessage(issue)}
               </p>
             ))}
-            <Link
-              className="mt-2 inline-block text-sky-300 underline"
-              to={withChartSetupContext(
-                item.identity.setup_url,
-                new URLSearchParams(location.search),
-              )}
-            >
-              Datenbasis / Historie einrichten
-            </Link>
+            {!reviewView && (
+              <Link
+                className="mt-2 inline-block text-sky-300 underline"
+                to={withChartSetupContext(
+                  item.identity.setup_url,
+                  new URLSearchParams(location.search),
+                )}
+              >
+                Datenbasis / Historie einrichten
+              </Link>
+            )}
           </article>
         ))}
       </div>
@@ -278,7 +393,8 @@ export function TimeSeriesChart({
         <div className="overflow-x-auto" tabIndex={0} role="region" aria-label="EOD-Datentabelle">
           <table className="w-full text-left text-xs">
             <caption className="mb-2 text-left">
-              {selectedTable?.identity.name} · {result.price_field} ·{' '}
+              {selectedTable?.identity.name} ·{' '}
+              {reviewView ? chartMessage(result.price_field) : result.price_field} ·{' '}
               {selectedTable?.identity.listing_id ? selectedTable.currency : 'Indexpunkte'}
             </caption>
             <thead>
@@ -314,7 +430,8 @@ export function TimeSeriesChart({
                   <td className="p-2">{point.received_at}</td>
                   <td className="p-2">{point.source_updated_at ?? 'Unbekannt'}</td>
                   <td className="p-2">
-                    {point.quality} {point.warnings.map(chartMessage).join('; ')}
+                    {reviewView ? chartMessage(point.quality) : point.quality}{' '}
+                    {point.warnings.map(chartMessage).join('; ')}
                   </td>
                 </tr>
               ))}

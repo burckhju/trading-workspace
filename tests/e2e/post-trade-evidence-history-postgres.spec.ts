@@ -6,7 +6,7 @@ import { localLearningRequest } from "./support/journal-request-guard.mjs";
 
 async function showLearningArea(
   page: Page,
-  name: "Nachbeobachtung & Exit Review" | "Journal" | "Erkenntnisse",
+  name: "Nachbeobachtung & Ausstiegsbewertung" | "Journal" | "Erkenntnisse",
 ) {
   await page
     .getByRole("navigation", { name: "Nachbereitung dieses Trades" })
@@ -106,7 +106,7 @@ test("real PostgreSQL: FT011 history survives correction and opens the exact Les
         finalized,
         ownerReadsFinished,
         page
-          .getByRole("button", { name: "Review finalisieren", exact: true })
+          .getByRole("button", { name: "Bewertung finalisieren", exact: true })
           .click(),
       ]);
       // The sibling parent status, journal and evidence-history reads are not
@@ -131,7 +131,7 @@ test("real PostgreSQL: FT011 history survives correction and opens the exact Les
       expect(ownerRequests).toHaveLength(ownerReadbacks.length);
       await expect(
         page.getByRole("button", {
-          name: "Review-Quellenstand prüfen",
+          name: "Bewertungsquellen prüfen",
           exact: true,
         }),
       ).toBeEnabled();
@@ -237,8 +237,8 @@ test("real PostgreSQL: FT011 history survives correction and opens the exact Les
           .getByRole("button", {
             name:
               transition === "revalidate"
-                ? "Review-Quellenstand prüfen"
-                : "Neue Review-Version vorbereiten",
+                ? "Bewertungsquellen prüfen"
+                : "Neue Bewertungsversion vorbereiten",
             exact: true,
           })
           .click(),
@@ -265,11 +265,14 @@ test("real PostgreSQL: FT011 history survives correction and opens the exact Les
       if (transition === "revalidate")
         await expect(
           page.getByRole("button", {
-            name: "Neue Review-Version vorbereiten",
+            name: "Neue Bewertungsversion vorbereiten",
             exact: true,
           }),
         ).toBeEnabled();
-      else await expect(page.getByLabel("Review-Begründung")).toBeEditable();
+      else
+        await expect(
+          page.getByLabel("Begründung der Ausstiegsbewertung"),
+        ).toBeEditable();
       await testInfo.attach(`ft011-${transition}-completed-owner-reads`, {
         body: JSON.stringify(
           { predecessor, command: review, readbacks, ownerReadbacks },
@@ -289,7 +292,7 @@ test("real PostgreSQL: FT011 history survives correction and opens the exact Les
   ) => {
     await showLearningArea(page, "Erkenntnisse");
     const button = page.getByRole("button", {
-      name: "An Lessons Learned übergeben",
+      name: "An Erkenntnisse übergeben",
       exact: true,
     });
     await expect(button).toBeEnabled();
@@ -388,12 +391,12 @@ test("real PostgreSQL: FT011 history survives correction and opens the exact Les
   );
   await page.goto(`/post-trade?trade_id=${tid}`);
   // FT-011 owner refresh completes only after 20 seeded completed sessions.
-  await expect(page.getByText("COMPLETED", { exact: true })).toBeVisible();
+  await expect(page.getByText("Abgeschlossen", { exact: true })).toBeVisible();
   await page
-    .getByRole("button", { name: "Exit Review anlegen", exact: true })
+    .getByRole("button", { name: "Ausstiegsbewertung anlegen", exact: true })
     .click();
   await page
-    .getByLabel("Review-Begründung")
+    .getByLabel("Begründung der Ausstiegsbewertung")
     .fill(
       "Bewusstes synthetisches Review – kein handelbarer Underlying-Vergleich.",
     );
@@ -484,9 +487,12 @@ test("real PostgreSQL: FT011 history survives correction and opens the exact Les
   await expect(
     page.getByText("Bereit für FT-012.", { exact: true }),
   ).toHaveCount(0);
-  await showLearningArea(page, "Nachbeobachtung & Exit Review");
+  await showLearningArea(page, "Nachbeobachtung & Ausstiegsbewertung");
   await expect(
-    page.getByText("Noch nicht bereit: EXIT_REVIEW_STALE", { exact: true }),
+    page.getByText(
+      "Die Quellen der Bewertung haben sich geändert. Bitte erneut prüfen.",
+      { exact: true },
+    ),
   ).toBeVisible();
   await showLearningArea(page, "Erkenntnisse");
   await expect(oldLink).toHaveAttribute("href", oldHref);
@@ -534,7 +540,7 @@ test("real PostgreSQL: FT011 history survives correction and opens the exact Les
     "new-draft",
   );
   await page
-    .getByLabel("Review-Begründung")
+    .getByLabel("Begründung der Ausstiegsbewertung")
     .fill("Explicit new review after confirmed execution correction.");
   const secondReview = await finalizeAndReadBack(tid, 2);
   expect(secondReview.current_version_id).toBe(

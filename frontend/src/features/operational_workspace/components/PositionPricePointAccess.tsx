@@ -1,4 +1,5 @@
 import { useEffect, useRef, useState } from 'react';
+import { priceChartDate } from '../../../shared/price-chart-context';
 import type {
   PositionPriceEvent,
   PositionPricePoint,
@@ -21,6 +22,8 @@ export interface PriceHistoryPlotDatum {
   point?: PositionPricePoint;
   series?: PositionPriceSeries;
   event?: PositionPriceEvent;
+  eventLabel?: string;
+  eventCurrencyText?: string;
 }
 
 export interface PriceHistoryPlotSelection {
@@ -130,22 +133,30 @@ export function PositionPricePointAccess({
                 ) : datum.event ? (
                   <>
                     <span className="block font-semibold">
-                      {datum.event.side === 'BUY' ? 'Kauf' : 'Verkauf'}, Buchung {datum.number} ·{' '}
-                      {datum.event.quantity} Stück
+                      {datum.eventLabel ?? (datum.event.side === 'BUY' ? 'Kauf' : 'Verkauf')},
+                      Buchung {datum.number} · {datum.event.quantity} Stück
                     </span>
                     <span className="block">
                       {historyPrice(datum.event.price)} {datum.event.currency} · Buchungspreis
                     </span>
                     <span className="block">
                       Ausführung:{' '}
-                      <time dateTime={datum.event.occurred_at ?? undefined}>
-                        {historyTime(datum.event.occurred_at)}
+                      <time
+                        dateTime={datum.event.occurred_at ?? datum.event.executed_on ?? undefined}
+                      >
+                        {datum.event.occurred_at
+                          ? historyTime(datum.event.occurred_at)
+                          : datum.event.executed_on
+                            ? `${priceChartDate(datum.event.executed_on)} · Uhrzeit nicht dokumentiert`
+                            : 'Datum nicht dokumentiert'}
                       </time>
                     </span>
                     <span className="block break-all text-slate-300">
                       {datum.event.occurred_at}
                     </span>
-                    <span className="block">Währungsherkunft: {datum.event.currency_source}</span>
+                    <span className="block">
+                      Währungsherkunft: {datum.eventCurrencyText ?? datum.event.currency_source}
+                    </span>
                   </>
                 ) : null}
                 <span className="mt-1 block underline">Originalbeleg anzeigen</span>

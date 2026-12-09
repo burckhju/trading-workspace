@@ -3883,6 +3883,26 @@ historischer PR von diesem Auftrag unberührt.
 | Restarbeit / nächste Abhängigkeit | Fehlende gemeinsame Kriterien für vollständige Entscheidungsqualität → Benutzer kann Prozessqualität und Geldresultat getrennt bewerten → FT-011 Review / FT-012 Journal und Lessons → bestätigte Kriterien für die ursprünglichen Entscheidungsaspekte und Nichtbeurteilbarkeit → angenommene Kriterienmatrix mit Beispielentscheidungen; vorhandene Exitfelder zuordnen, nur belegte fehlende Aspekte anschließend umsetzen. |
 | Umfangsentscheidung | Bestehender Umfang bleibt erhalten. Offene Nachweise oder Erweiterungen sind keine belegte Verschiebung oder Entfernung ursprünglicher Zusagen. |
 
+<a id="pb-019-review-context"></a>
+
+**Beauftragter Übersichtsschritt vom 09.12.2026 — eigener Branch, keine Auslieferung:**
+Vor den bestehenden Bewertungsfeldern werden die exakt gebundene ursprüngliche
+Planversion, getrennte datierte Änderungen, tatsächliche Käufe/Teilverkäufe,
+getrennte Optionsschein-/Basiswertdiagramme und das vollständige Bruttoergebnis
+zusammengeführt. Der bestehende Abschlussowner berücksichtigt alle früheren
+Verkaufsbeiträge; ungeklärte Währung, Gebühren und Kurslücken bleiben sichtbar.
+Beschriftungen der Bewertungsansicht sind deutsch, interne Vertragswerte bleiben
+erhalten. Die neue Übersicht ist lesend und verändert keine Entwürfe,
+Finalisierungen, Quellenfingerprints oder Erkenntnisübergaben.
+[Umfang, gespeicherte Quellen, Abnahmefall und Browseranleitung](../implementation/POST_TRADE_REVIEW_CONTEXT.md)
+dokumentieren diesen abgegrenzten Auftrag. Genau ein späterer Vergleich
+„erste Teilverkaufsmenge bis zum tatsächlichen Vollausstieg halten“ ist dort
+vorbereitet; fehlende Preis-/Zeit-/Produktstatusbasis bleibt „Nicht belastbar
+berechenbar“. Dieser Branch führt noch keine Szenariorechnung ein. Der allgemeine
+M7-Bewertungsmaßstab und die menschliche Fachabnahme bleiben offen. Qualifikation
+und genaue Commitbindung werden zur Branchübergabe ergänzt; Main, Version und
+PC-Betrieb sind dadurch nicht geändert.
+
 <details>
 <summary>Historische Nachträge – damaliger Umfang, keine aktuelle Handlungsanweisung</summary>
 

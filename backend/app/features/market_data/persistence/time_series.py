@@ -1,5 +1,6 @@
 """Bounded SELECT-only adapter for the public EOD time-series contract."""
 
+from collections.abc import Iterable
 from datetime import date
 from uuid import UUID
 
@@ -13,6 +14,24 @@ from app.features.market_data.service.time_series import (
     SeriesCoverage,
     SeriesObservation,
 )
+
+
+def _observations(rows: Iterable[DailyPriceModel]) -> tuple[SeriesObservation, ...]:
+    return tuple(
+        SeriesObservation(
+            row.trading_date,
+            row.close,
+            row.adjusted_close,
+            row.currency,
+            row.provider.value,
+            row.provider_symbol,
+            row.retrieved_at,
+            row.source_updated_at,
+            row.quality_status.value,
+            tuple(filter(None, row.warnings.split("\n"))),
+        )
+        for row in rows
+    )
 
 
 class SqlAlchemyTimeSeriesReader:
@@ -33,21 +52,24 @@ class SqlAlchemyTimeSeriesReader:
             .order_by(DailyPriceModel.trading_date)
             .limit(MAX_SERIES_POINTS + 1)
         )
-        return tuple(
-            SeriesObservation(
-                row.trading_date,
-                row.close,
-                row.adjusted_close,
-                row.currency,
-                row.provider.value,
-                row.provider_symbol,
-                row.retrieved_at,
-                row.source_updated_at,
-                row.quality_status.value,
-                tuple(filter(None, row.warnings.split("\n"))),
+        return _observations(rows)
+
+    async def observations_for_listing(
+        self, workspace_id: UUID, listing_id: UUID, start: date, end: date
+    ) -> tuple[SeriesObservation, ...]:
+        """Read an exact historical listing, including pre-instrument EOD records."""
+        rows = await self._session.scalars(
+            select(DailyPriceModel)
+            .where(
+                DailyPriceModel.workspace_id == workspace_id,
+                DailyPriceModel.listing_id == listing_id,
+                DailyPriceModel.price_type == PriceType.EOD,
+                DailyPriceModel.trading_date.between(start, end),
             )
-            for row in rows
+            .order_by(DailyPriceModel.trading_date)
+            .limit(MAX_SERIES_POINTS + 1)
         )
+        return _observations(rows)
 
     async def coverage(
         self, workspace_id: UUID, instrument_ids: tuple[UUID, ...], end: date
