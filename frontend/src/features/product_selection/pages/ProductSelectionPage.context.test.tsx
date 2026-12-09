@@ -727,8 +727,8 @@ it('discards the old purchase date explicitly when evaluating a new run and rout
     run: { ...run.run, id: 'new-saved-run' },
     evaluations: run.evaluations.map((evaluation) => ({ ...evaluation, run_id: 'new-saved-run' })),
   };
-  vi.mocked(productSelectionApiClient.get).mockImplementation(async (id) =>
-    id === nextRun.run.id ? nextRun : { ...run, selection: originalSelection },
+  vi.mocked(productSelectionApiClient.get).mockImplementation((id) =>
+    Promise.resolve(id === nextRun.run.id ? nextRun : { ...run, selection: originalSelection }),
   );
   vi.mocked(productSelectionApiClient.start).mockResolvedValue(nextRun);
   vi.mocked(productSelectionApiClient.select).mockResolvedValue({
