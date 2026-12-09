@@ -1,7 +1,7 @@
 """Read-only chart orchestration over public market and market-data contracts."""
 
 from collections.abc import Callable
-from dataclasses import dataclass
+from dataclasses import dataclass, replace
 from datetime import UTC, date, datetime
 from uuid import UUID
 
@@ -84,6 +84,22 @@ class ChartService:
             )
             values.append(prepare_series(identity, rows, field, start, end))
         return compare_series(tuple(values), start, end, field)
+
+    async def historical_listing(
+        self, workspace_id: UUID, listing_id: UUID, start: date, end: date
+    ) -> ChartComparison:
+        """Reuse chart qualification for an explicitly pinned historical listing.
+
+        Persisted EOD rows carry their own currency/provider. Today's editable
+        listing currency and mapping cannot replace those historical sources.
+        This adds no primary-listing fallback, provider call or price backfill.
+        """
+        self.validate_dates(start, end)
+        identity = await self._context.resolve(workspace_id, f"listing:{listing_id}")
+        rows = await self._prices.observations_for_listing(workspace_id, listing_id, start, end)
+        historical_identity = replace(identity, currency=None, provider_identity=None)
+        series = prepare_series(historical_identity, rows, PriceField.CLOSE, start, end)
+        return compare_series((series,), start, end, PriceField.CLOSE)
 
     async def catalog(self, workspace_id: UUID, as_of: date) -> ChartCatalog:
         self.validate_dates(None, as_of)

@@ -5,13 +5,21 @@ from uuid import uuid4
 
 import pytest
 from fastapi.testclient import TestClient
-from tests.unit.backend.features.analysis.test_time_series import DAY, END, identity, observation
+from tests.unit.backend.features.analysis.test_time_series import (
+    DAY,
+    END,
+    identity,
+    observation,
+)
 
 from app.core.config import Environment, Settings
 from app.features.analysis.api.charts import get_chart_service
 from app.features.analysis.domain.enums import PriceField
 from app.features.analysis.service.charts import ChartService
-from app.features.market.service.chart_contracts import SectorChartContext, UnderlyingChartContext
+from app.features.market.service.chart_contracts import (
+    SectorChartContext,
+    UnderlyingChartContext,
+)
 from app.features.market_data.service.time_series import SeriesCoverage
 from app.main import create_application
 
@@ -75,7 +83,16 @@ async def test_rejects_request_before_any_io(start, end, keys):
 async def test_catalog_includes_every_sector_empty_history_and_proxies_without_series_reads():
     value, context, prices, item = service()
     first = SectorChartContext(
-        uuid4(), "10", "Energy", "GICS", "v1", True, item, item, "CONFIGURED", "/chart-setup"
+        uuid4(),
+        "10",
+        "Energy",
+        "GICS",
+        "v1",
+        True,
+        item,
+        item,
+        "CONFIGURED",
+        "/chart-setup",
     )
     second = SectorChartContext(
         uuid4(),
@@ -161,3 +178,31 @@ def test_foreign_workspace_unknown_owner_returns_not_found():
         http.get(f"/api/v1/market-charts/underlyings/{uuid4()}?as_of=2026-10-01").status_code == 404
     )
     assert http.get("/api/v1/market-charts/catalog?as_of=2099-01-01").status_code == 422
+
+
+@pytest.mark.asyncio
+async def test_pinned_listing_history_preserves_historical_currency_provider_and_gaps():
+    from dataclasses import replace
+
+    value, context, prices, item = service()
+    workspace, listing = uuid4(), uuid4()
+    # Current editable metadata must not rewrite earlier stored observations.
+    context.resolve.return_value = replace(
+        item,
+        key=f"listing:{listing}",
+        listing_id=listing,
+        currency="JPY",
+        provider_identity="OTHER:CURRENT.X",
+        instrument_type="STOCK",
+    )
+    rows = (observation(), observation(8, "110"))
+    prices.observations_for_listing = AsyncMock(return_value=rows)
+    result = await value.historical_listing(workspace, listing, DAY, END)
+    context.resolve.assert_awaited_once_with(workspace, f"listing:{listing}")
+    prices.observations_for_listing.assert_awaited_once_with(workspace, listing, DAY, END)
+    prices.observations.assert_not_awaited()
+    assert result.series[0].currency == rows[0].currency
+    assert result.series[0].points[0].value == rows[0].close
+    assert result.series[0].points[1].gap_before
+    assert result.price_field is PriceField.CLOSE
+    assert result.fx_adjusted is False

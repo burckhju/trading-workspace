@@ -706,7 +706,11 @@ function Core({
         >
           {(v) => <Plan data={v} tradeId={tradeId} query={query} />}
         </ReadSection>
-        <SourceSection title="Tatsächliche Ausführungen und Management" inList>
+        <SourceSection
+          title="Tatsächliche Ausführungen und Management"
+          id="trade-execution-sources"
+          inList
+        >
           <ReadWindowDetails window={window} label="Gemeinsames Lesefenster mit der Position" />
           <p>
             Ausführungen und Managemententscheidungen bleiben getrennt. Korrekturvorgänger sind

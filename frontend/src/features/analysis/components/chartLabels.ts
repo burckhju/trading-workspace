@@ -1,4 +1,11 @@
 export const chartMessages: Record<string, string> = {
+  CLOSE: 'Tagesschlusskurs',
+  ADJUSTED_CLOSE: 'Bereinigter Tagesschlusskurs',
+  VALID: 'Gültig',
+  INVALID: 'Nicht verwendbar',
+  PARTIAL: 'Unvollständig',
+  MISSING: 'Fehlend',
+  VALID_WITH_WARNINGS: 'Gültig mit Hinweisen',
   READY: 'Vergleich verfügbar',
   CONFIGURED: 'Zugeordnet',
   NO_SECTOR_TAXONOMY: 'Noch keine Sektorsystematik eingerichtet.',

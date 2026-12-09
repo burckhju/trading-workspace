@@ -1,3 +1,6 @@
+vi.mock('../components/PostTradeReviewOverview', () => ({
+  PostTradeReviewOverview: () => <section aria-label="Plan, Verlauf und Ergebnis" />,
+}));
 import { act, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
 import { StrictMode } from 'react';
 import { createMemoryRouter, Link, RouterProvider } from 'react-router-dom';
@@ -277,7 +280,7 @@ describe('PostTradeLearningPage with real forms and a data router', () => {
     const { router } = mountPage();
     const journal = await editJournal('Ungespeicherte persönliche Reflexion');
     const journalInput = journal.getByLabelText('Was lief gut?');
-    await screen.findByLabelText('Review-Begründung');
+    await screen.findByLabelText('Begründung der Ausstiegsbewertung');
     await screen.findByLabelText('Lesson-Titel');
     const reads = [
       tradeManagementApiClient.trade,
@@ -296,10 +299,10 @@ describe('PostTradeLearningPage with real forms and a data router', () => {
       screen.getByRole('navigation', { name: 'Nachbereitung dieses Trades' }),
     );
 
-    fireEvent.click(navigation.getByRole('link', { name: 'Nachbeobachtung & Exit Review' }));
+    fireEvent.click(navigation.getByRole('link', { name: 'Nachbeobachtung & Ausstiegsbewertung' }));
     expect(router.state.location.hash).toBe('#post-trade-review');
     expect(journalInput).not.toBeVisible();
-    const rationale = screen.getByLabelText('Review-Begründung');
+    const rationale = screen.getByLabelText('Begründung der Ausstiegsbewertung');
     expect(rationale).toBeVisible();
     fireEvent.change(rationale, { target: { value: 'Ungespeicherte Exit-Bewertung' } });
 
@@ -332,7 +335,7 @@ describe('PostTradeLearningPage with real forms and a data router', () => {
     'accepts the explicit review anchor %s while retaining a journal source pin',
     async (hash) => {
       const { router } = mountPage(`${initialUrl}${hash}`);
-      expect(await screen.findByLabelText('Review-Begründung')).toBeVisible();
+      expect(await screen.findByLabelText('Begründung der Ausstiegsbewertung')).toBeVisible();
       expect(screen.getByRole('navigation', { name: 'Nachbereitung dieses Trades' })).toBeVisible();
       expect(screen.queryByRole('region', { name: 'Trade-Journal' })).not.toBeInTheDocument();
       expect(router.state.location.search).toContain(`journal_version_id=${draftId}`);
@@ -345,7 +348,7 @@ describe('PostTradeLearningPage with real forms and a data router', () => {
     const journal = await editJournal();
     await screen.findByLabelText('Lesson-Titel');
     fillLesson();
-    const rationale = await screen.findByLabelText('Review-Begründung');
+    const rationale = await screen.findByLabelText('Begründung der Ausstiegsbewertung');
     await waitFor(() => expect(rationale).toBeEnabled());
     fireEvent.change(rationale, { target: { value: 'Local review interpretation' } });
     for (const link of ['Historische Quelle', 'Anderer Trade', 'Andere Seite']) {
@@ -389,7 +392,7 @@ describe('PostTradeLearningPage with real forms and a data router', () => {
     const journal = await editJournal();
     await screen.findByLabelText('Lesson-Titel');
     fillLesson();
-    const rationale = await screen.findByLabelText('Review-Begründung');
+    const rationale = await screen.findByLabelText('Begründung der Ausstiegsbewertung');
     await waitFor(() => expect(rationale).toBeEnabled());
     fireEvent.change(rationale, { target: { value: 'Saved new review rationale' } });
     const savedReview = { ...review, rationale: 'Saved new review rationale' };
@@ -541,7 +544,7 @@ describe('PostTradeLearningPage with real forms and a data router', () => {
     vi.mocked(ft011MaterializationClient.materialize).mockReturnValue(writing.promise);
     const handoff = await screen.findByRole('button', {
       hidden: true,
-      name: 'An Lessons Learned übergeben',
+      name: 'An Erkenntnisse übergeben',
     });
     await waitFor(() => expect(handoff).toBeEnabled());
     fireEvent.click(handoff);
@@ -582,10 +585,10 @@ describe('PostTradeLearningPage with real forms and a data router', () => {
     vi.mocked(ft011MaterializationClient.status).mockResolvedValue(readyStatus);
     vi.mocked(postTradeApiClient.review).mockResolvedValue({ ...review, status: 'FINALIZED' });
     mountPage(`${initialUrl}#trade-lessons`);
-    await screen.findByLabelText('Review-Begründung');
+    await screen.findByLabelText('Begründung der Ausstiegsbewertung');
     const handoff = await screen.findByRole('button', {
       hidden: true,
-      name: 'An Lessons Learned übergeben',
+      name: 'An Erkenntnisse übergeben',
     });
     await waitFor(() => expect(handoff).toBeEnabled());
 
@@ -600,7 +603,7 @@ describe('PostTradeLearningPage with real forms and a data router', () => {
       }),
     );
     fireEvent.click(handoff);
-    expect(await screen.findByText(/Die Review-Version hat sich geändert/)).toBeVisible();
+    expect(await screen.findByText(/Die Bewertungsversion hat sich geändert/)).toBeVisible();
     expect(handoff).toBeDisabled();
 
     vi.mocked(postTradeApiClient.review).mockResolvedValue({
@@ -614,10 +617,10 @@ describe('PostTradeLearningPage with real forms and a data router', () => {
       await freshRead.promise;
     });
     await waitFor(() => expect(handoff).toBeEnabled());
-    const sourceVersion = screen.getByText(`ExitReviewVersion: ${nextReviewId}`, { exact: true });
+    const sourceVersion = screen.getByText(`Bewertungsversion: ${nextReviewId}`, { exact: true });
     fireEvent.click(sourceVersion.closest('details')!.querySelector('summary')!);
     expect(sourceVersion).toBeVisible();
-    expect(screen.getByText(/Die Review-Version hat sich geändert/)).toBeVisible();
+    expect(screen.getByText(/Die Bewertungsversion hat sich geändert/)).toBeVisible();
     expect(ft011MaterializationClient.materialize).toHaveBeenCalledExactlyOnceWith(
       tradeId,
       `ft011-to-ft012:v2:${tradeId}:${reviewId}`,
@@ -701,7 +704,7 @@ describe('PostTradeLearningPage with real forms and a data router', () => {
       mountPage(`/post-trade?${query}`);
       expect(await screen.findByRole('alert')).toHaveTextContent('genau eine nichtleere Trade-ID');
       expect(screen.queryByRole('region', { name: 'Trade-Journal' })).toBeNull();
-      expect(screen.queryByLabelText('Review-Begründung')).toBeNull();
+      expect(screen.queryByLabelText('Begründung der Ausstiegsbewertung')).toBeNull();
       expect(screen.queryByLabelText('Lesson-Titel')).toBeNull();
       expect(journalClient.history).not.toHaveBeenCalled();
       expect(postTradeApiClient.observation).not.toHaveBeenCalled();
@@ -719,7 +722,7 @@ describe('PostTradeLearningPage with real forms and a data router', () => {
     async (openDialog) => {
       mountPage();
       const journal = await editJournal();
-      const rationale = await screen.findByLabelText('Review-Begründung');
+      const rationale = await screen.findByLabelText('Begründung der Ausstiegsbewertung');
       await waitFor(() => expect(rationale).toBeEnabled());
       fireEvent.change(rationale, { target: { value: 'Review save in progress' } });
       const writing = deferred<ExitReviewResponse>();
@@ -783,7 +786,7 @@ describe('PostTradeLearningPage with real forms and a data router', () => {
     const saved = { ...review, rationale: 'Review save during source decision' };
     vi.mocked(postTradeApiClient.updateReviewDraft).mockReturnValue(writing.promise);
     vi.mocked(postTradeApiClient.review).mockResolvedValue(saved);
-    fireEvent.change(screen.getByLabelText('Review-Begründung'), {
+    fireEvent.change(screen.getByLabelText('Begründung der Ausstiegsbewertung'), {
       target: { value: saved.rationale },
     });
     act(() => {
@@ -806,7 +809,7 @@ describe('PostTradeLearningPage with real forms and a data router', () => {
 
   it('blocks a Review source reconciliation synchronously while a separate Lesson POST is pending', async () => {
     mountPage();
-    const rationale = await screen.findByLabelText('Review-Begründung');
+    const rationale = await screen.findByLabelText('Begründung der Ausstiegsbewertung');
     await waitFor(() => expect(rationale).toBeEnabled());
     fireEvent.change(rationale, { target: { value: 'Local Review remains' } });
     await screen.findByLabelText('Lesson-Titel');
@@ -820,7 +823,7 @@ describe('PostTradeLearningPage with real forms and a data router', () => {
     fireEvent.click(screen.getByRole('button', { hidden: true, name: 'Laden' }));
     const reset = await screen.findByRole('button', {
       hidden: true,
-      name: 'Revieweingaben verwerfen und gespeicherten Stand laden',
+      name: 'Bewertungseingaben verwerfen und gespeicherten Stand laden',
     });
     await waitFor(() => expect(reset).toBeEnabled());
     const create = screen.getByRole('button', { hidden: true, name: 'Lesson anlegen' });

@@ -3,7 +3,7 @@ import type { JournalHistory } from "../../frontend/src/features/learning/servic
 
 async function showLearningArea(
   page: Page,
-  name: "Nachbeobachtung & Exit Review" | "Journal" | "Erkenntnisse",
+  name: "Nachbeobachtung & Ausstiegsbewertung" | "Journal" | "Erkenntnisse",
 ) {
   await page
     .getByRole("navigation", { name: "Nachbereitung dieses Trades" })
@@ -83,7 +83,7 @@ async function setup(page: Page, selectedId = draftId) {
     process_adherence: "GOOD",
     risk_decision: "GOOD",
     overall_exit_decision: "GOOD",
-    rationale: "Gespeicherte Review-Begründung.",
+    rationale: "Gespeicherte Begründung der Ausstiegsbewertung.",
     created_at: at,
     created_by: "synthetic-actor",
     finalized_at: at,
@@ -409,10 +409,10 @@ test("journal UI keeps real parent journal and both lesson forms mounted across 
   await directLesson
     .getByLabel("Lesson-Inhalt")
     .fill("Unabhängige Interpretation der FT011-Evidence.");
-  await showLearningArea(page, "Nachbeobachtung & Exit Review");
+  await showLearningArea(page, "Nachbeobachtung & Ausstiegsbewertung");
   fixture.pauseReads();
   await page
-    .getByRole("button", { name: "Review-Quellenstand prüfen", exact: true })
+    .getByRole("button", { name: "Bewertungsquellen prüfen", exact: true })
     .click();
   await expect(journal.getByLabel("Lesson-Titel")).toHaveValue(
     "Journalquelle bleibt gebunden",

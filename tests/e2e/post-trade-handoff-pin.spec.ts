@@ -3,7 +3,7 @@ import type { JournalHistory } from "../../frontend/src/features/learning/servic
 
 async function showLearningArea(
   page: Page,
-  name: "Nachbeobachtung & Exit Review" | "Journal" | "Erkenntnisse",
+  name: "Nachbeobachtung & Ausstiegsbewertung" | "Journal" | "Erkenntnisse",
 ) {
   await page
     .getByRole("navigation", { name: "Nachbereitung dieses Trades" })
@@ -303,7 +303,7 @@ async function setup(
   await page.goto(`/post-trade?trade_id=${tradeId}`);
   await showLearningArea(
     page,
-    mode === "draft" ? "Nachbeobachtung & Exit Review" : "Erkenntnisse",
+    mode === "draft" ? "Nachbeobachtung & Ausstiegsbewertung" : "Erkenntnisse",
   );
   return { writes, statusReads };
 }
@@ -312,16 +312,18 @@ test("review finalization, explicit pinned handoff and explicit interpretation s
   page,
 }) => {
   const { writes } = await setup(page, "draft");
-  await expect(page.getByLabel("Review-Begründung")).toBeEnabled();
+  await expect(
+    page.getByLabel("Begründung der Ausstiegsbewertung"),
+  ).toBeEnabled();
   await page
-    .getByLabel("Review-Begründung")
+    .getByLabel("Begründung der Ausstiegsbewertung")
     .fill("Eine bewusst begründete Ausstiegsentscheidung.");
   await page
-    .getByRole("button", { name: "Review finalisieren", exact: true })
+    .getByRole("button", { name: "Bewertung finalisieren", exact: true })
     .click();
   await showLearningArea(page, "Erkenntnisse");
   const handoff = page.getByRole("button", {
-    name: "An Lessons Learned übergeben",
+    name: "An Erkenntnisse übergeben",
     exact: true,
   });
   await expect(handoff).toBeEnabled();
@@ -395,7 +397,7 @@ test("a confirmed Lesson remains directly accessible when its reference readback
 }) => {
   const { writes } = await setup(page, "ready", true);
   await page
-    .getByRole("button", { name: "An Lessons Learned übergeben", exact: true })
+    .getByRole("button", { name: "An Erkenntnisse übergeben", exact: true })
     .click();
   await page.getByLabel("Lesson-Titel").fill("Bewusste Interpretation");
   await page.getByLabel("Lesson-Kategorie").fill("Prozess");
@@ -406,7 +408,7 @@ test("a confirmed Lesson remains directly accessible when its reference readback
     .getByRole("button", { name: "Lesson anlegen", exact: true })
     .click();
   await expect(
-    page.getByText("Lesson-Verweise konnten nicht geladen werden.", {
+    page.getByText("Erkenntnis-Verweise konnten nicht geladen werden.", {
       exact: true,
     }),
   ).toBeVisible();
@@ -417,10 +419,13 @@ test("a confirmed Lesson remains directly accessible when its reference readback
     page.getByRole("button", { name: "Lesson anlegen", exact: true }),
   ).toHaveCount(0);
   await page
-    .getByRole("button", { name: "Lesson-Verweise erneut laden", exact: true })
+    .getByRole("button", {
+      name: "Erkenntnis-Verweise erneut laden",
+      exact: true,
+    })
     .click();
   await expect(
-    page.getByText("Lesson-Verweise konnten nicht geladen werden.", {
+    page.getByText("Erkenntnis-Verweise konnten nicht geladen werden.", {
       exact: true,
     }),
   ).toBeVisible();
@@ -448,7 +453,7 @@ test("discarding journal edits for a same-trade version change preserves the con
   });
   const directLesson = page.locator("#trade-lessons");
   await page
-    .getByRole("button", { name: "An Lessons Learned übergeben", exact: true })
+    .getByRole("button", { name: "An Erkenntnisse übergeben", exact: true })
     .click();
   await directLesson.getByLabel("Lesson-Titel").fill("Bewusste Interpretation");
   await directLesson.getByLabel("Lesson-Kategorie").fill("Prozess");
@@ -545,12 +550,12 @@ test("changed review requires a fresh explicit confirmation without an automatic
 }) => {
   const { writes, statusReads } = await setup(page, "changed");
   const handoff = page.getByRole("button", {
-    name: "An Lessons Learned übergeben",
+    name: "An Erkenntnisse übergeben",
     exact: true,
   });
   await handoff.click();
   await expect(
-    page.getByText(/Die Review-Version hat sich geändert/),
+    page.getByText(/Die Bewertungsversion hat sich geändert/),
   ).toBeVisible();
   await expect
     .poll(() => statusReads.some((r) => r.version === version2))
@@ -560,7 +565,7 @@ test("changed review requires a fresh explicit confirmation without an automatic
     .getByText("Quellenbeleg", { exact: true })
     .click();
   await expect(
-    page.getByText(`ExitReviewVersion: ${version2}`, { exact: true }),
+    page.getByText(`Bewertungsversion: ${version2}`, { exact: true }),
   ).toBeVisible();
   expect(writes).toHaveLength(1);
   expect(writes[0].body).toEqual({ expected_exit_review_version_id: version1 });
@@ -576,18 +581,20 @@ test("historical replay cannot manufacture current learning eligibility", async 
 }) => {
   const { writes, statusReads } = await setup(page, "stale-replay");
   await page
-    .getByRole("button", { name: "An Lessons Learned übergeben", exact: true })
+    .getByRole("button", { name: "An Erkenntnisse übergeben", exact: true })
     .click();
   await expect.poll(() => statusReads.some((r) => !r.ready)).toBe(true);
-  await showLearningArea(page, "Nachbeobachtung & Exit Review");
+  await showLearningArea(page, "Nachbeobachtung & Ausstiegsbewertung");
   await expect(
-    page.getByText(/Noch nicht bereit: EXIT_REVIEW_STALE/),
+    page.getByText(
+      /Die Quellen der Bewertung haben sich geändert. Bitte erneut prüfen./,
+    ),
   ).toBeVisible();
   await showLearningArea(page, "Erkenntnisse");
   await expect(page.getByLabel("Lesson-Titel")).toHaveCount(0);
   await expect(
     page.getByRole("button", {
-      name: "An Lessons Learned übergeben",
+      name: "An Erkenntnisse übergeben",
       exact: true,
     }),
   ).toHaveCount(0);
