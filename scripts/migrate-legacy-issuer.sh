@@ -160,12 +160,14 @@ tar -tf "$STATE/consent-state.tar" > "$STATE/consent.contents"
 touch "$STATE/backups-verified"
 PHASE=renderer
 echo 'Starting release renderer; waiting for sandbox health.'
-compose up -d --no-deps --wait --wait-timeout 120 issuer-renderer >> "$LOG" 2>&1
+# Even reused images must bind all application containers to this generation's
+# Compose chain. The database keeps its existing container and provenance.
+compose up -d --force-recreate --no-deps --wait --wait-timeout 120 issuer-renderer >> "$LOG" 2>&1
 PHASE=migration
 touch "$STATE/migration-started"
 compose run --rm --no-deps backend python -m alembic upgrade head >> "$LOG" 2>&1
 PHASE=application
-compose up -d --no-deps --wait --wait-timeout 180 backend frontend >> "$LOG" 2>&1
+compose up -d --force-recreate --no-deps --wait --wait-timeout 180 backend frontend >> "$LOG" 2>&1
 PHASE=verification
 inspect > "$STATE/deployed.json" 2>> "$LOG"
 pair "$STATE/deployed.json" "$STATE/current-config.json" | helper validate >> "$LOG" 2>&1

@@ -299,6 +299,14 @@ def test_same_release_gettex_opt_in_reuses_only_exact_installed_images(
         result = run(migration_checkout, "apply")
         assert result.returncode == 0, result.stderr
         assert not any("build" in args for args in calls(root))
+        # Reused images still need new app containers bound to the new Compose
+        # generation. Recreating the database or dependencies is never allowed.
+        starts = [args for args in calls(root) if "up" in args]
+        assert [args[args.index("--wait-timeout") + 2 :] for args in starts] == [
+            ["issuer-renderer"],
+            ["backend", "frontend"],
+        ]
+        assert all("--force-recreate" in args and "--no-deps" in args for args in starts)
 
 
 def test_equal_rendered_json_does_not_block_apply_or_diagnostics(

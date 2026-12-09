@@ -26,14 +26,14 @@ from types import SimpleNamespace
 from typing import Any, NoReturn
 
 SUPPORT_PATH = "scripts/enable-eodhd-linux.py"
-SUPPORT_SHA256 = "b925a6af4008e47b3bd11663176c9dcccb4b775ebd4ea8582a2c6711e0b160cb"
+SUPPORT_SHA256 = "9af21e1bd7c8ebfe8716510d8e8e1d96bd57439099bbd547b89a003a22c0f0ee"
 PINS = {
     SUPPORT_PATH: SUPPORT_SHA256,
     "scripts/trading-workspace.sh": (
-        "16076fec223b4d54fa1c5eec4a0988386e3da3b00aad7679b37fc8ed6b7f9597"
+        "905336d5f2f1b52e73535325197c1e24cb99cf316ba98b1e90fd3d74bba2b4d9"
     ),
     "scripts/migrate-legacy-issuer.sh": (
-        "d298aeba95a1c1299d118b133c29a2dbb12dd6e19cd7812db1fc6a2034dd8e68"
+        "0c61ed3b4ebcdba360a48622d9b44648c0e9528ead19fac6ff43400085ad870c"
     ),
     "backend/app/tools/legacy_issuer_deployment.py": (
         "a1e85030ad861d4044de12ac3785950e12268bdb94f016412032b77be81a194b"

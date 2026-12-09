@@ -127,10 +127,13 @@ bei identischem bereits installiertem Release und geladenem `true` entfällt
 auch eine weitere Bereitstellung. Wird ein noch ausgeschalteter Schalter bei
 gleicher Programmversion aktiviert, verwendet die Vorbereitung die exakt
 geprüften vorhandenen Releaseimages, ohne deren Tags neu zu bauen. Sicherung,
-Konfigurationsprüfung und reguläre Anwendung bleiben erhalten. Abweichende
-Image-IDs oder Revisionslabels führen zum Abbruch. Der versiegelte Datensatz `gettex-opt-in`
-zeichnet die Zustimmung zum jeweiligen Vorgang auf. Bei einem normalen
-Folgeupdate steht er auf `false`, während die wirksame Einstellung in
+Konfigurationsprüfung und reguläre Anwendung bleiben erhalten. Die drei
+Anwendungscontainer werden dabei mit diesen Images neu erstellt, damit ihre
+Compose-Herkunft auf den neuen Zustand zeigt; der Datenbankcontainer bleibt
+erhalten. Abweichende Image-IDs oder Revisionslabels führen zum Abbruch. Der
+versiegelte Datensatz `gettex-opt-in` zeichnet die Zustimmung zum jeweiligen
+Vorgang auf. Bei einem normalen Folgeupdate steht er auf `false`, während die
+wirksame Einstellung in
 `preserve.json` weiterhin `true` bleibt.
 
 Ein fehlgeschlagener Opt-in-Vorgang behält `pending` und seine Diagnose und

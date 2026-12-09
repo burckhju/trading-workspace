@@ -533,6 +533,15 @@ assert before == after, "The complete rendered configuration may differ only at 
 previous = json.loads((fixture / "gettex-before.json").read_text())
 current = json.loads((fixture / "gettex-after.json").read_text())
 assert len(previous) == len(current) == 4
+state = (fixture / "trading-workspace-state/current-state").read_text().strip()
+chain = ",".join(
+    str(path)
+    for path in (
+        fixture / "trading-workspace-app/docker/compose.yml",
+        fixture / "trading-workspace-app/docker/compose.issuer-monitoring.yml",
+        Path(state) / "preserve.json",
+    )
+)
 for old, new in zip(previous, current):
     assert old["Name"] == new["Name"] and old["Image"] == new["Image"]
     assert old["Mounts"] == new["Mounts"] and old["HostConfig"] == new["HostConfig"]
@@ -544,7 +553,11 @@ for old, new in zip(previous, current):
     assert old_env == new_env
     if new["Config"]["Labels"]["com.docker.compose.service"] == "database":
         assert old["Id"] == new["Id"] and old["Config"] == new["Config"]
+    else:
+        assert old["Id"] != new["Id"]
+        assert new["Config"]["Labels"]["com.docker.compose.project.config_files"] == chain
 print("gettex opt-in changed exactly one effective setting; images, mounts and other settings retained")
+print("gettex opt-in recreated all three application containers with current Compose provenance; database retained")
 PY
 docker exec trading-workspace-backend-1 python -c \
   'import json, urllib.request; s=json.load(urllib.request.urlopen("http://127.0.0.1:8000/api/v1/market-data/refresh/status", timeout=10)); assert s["settings"]["auto_configure"] is False and s["settings"]["auto_configure_gettex"] is True and s["settings"]["gettex_setup_enabled"] is True; assert s["enabled"] is False'
@@ -565,6 +578,7 @@ docker inspect --format '{{.Id}} {{.Image}}' trading-workspace-database-1 \
 cmp "$fixture/gettex-repeat-before" "$fixture/gettex-repeat-after"
 (cd "$activation_state" && sha256sum --check --status inputs.sha256)
 activation_launcher status
+echo 'Repeated gettex opt-in passed: no new generation, build, migration or container; current Compose provenance verified.'
 
 cp "$ROOT/scripts/retry-linux-update.py" "$fixture/retry-linux-update.py"
 cmp "$ROOT/scripts/trading-workspace.sh" "$TRADING_WORKSPACE_BIN_DIR/trading-workspace"
