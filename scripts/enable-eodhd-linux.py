@@ -38,16 +38,29 @@ AUTOMATION_KEYS = {
     "monitoring_enabled": "TRADING_WORKSPACE_POSITION_MONITORING__ENABLED",
     "telegram_enabled": "TRADING_WORKSPACE_NOTIFICATION__TELEGRAM__ENABLED",
 }
-LEGACY_HASHES = {
-    "scripts/migrate-legacy-issuer.sh": (
+LEGACY_CONTRACTS = (
+    (
         "98e654752c7da85828d7367d19e3f145c43960634dfc831be17778caae7756d9",
-    ),
-    "backend/app/tools/legacy_issuer_deployment.py": (
-        # Previously qualified equality contract and the explicitly reviewed v2
-        # absent-to-disabled defaults. No unknown future validator is accepted.
         "37319d79a373f3f4fe0a7f7d416164cde165787be30714731d61d538f70de4f4",
+    ),
+    (
+        "98e654752c7da85828d7367d19e3f145c43960634dfc831be17778caae7756d9",
         "a9a158d631359fa26554983589c942a9f5ee973de30ec56b4cb6fad8337ffb55",
     ),
+    (
+        "0c61ed3b4ebcdba360a48622d9b44648c0e9528ead19fac6ff43400085ad870c",
+        "a1e85030ad861d4044de12ac3785950e12268bdb94f016412032b77be81a194b",
+    ),
+)
+# Qualify whole generations; individually known but mixed tooling is refused.
+LEGACY_HASHES = {
+    path: tuple(dict.fromkeys(pair[index] for pair in LEGACY_CONTRACTS))
+    for index, path in enumerate(
+        (
+            "scripts/migrate-legacy-issuer.sh",
+            "backend/app/tools/legacy_issuer_deployment.py",
+        )
+    )
 }
 LEGACY_INPUTS = {
     "environment.env",
@@ -349,6 +362,18 @@ def _run_file_command(
         raise ActivationError("Private backup command failed.") from None
 
 
+def _deployment_inputs(state: Path) -> set[str]:
+    """Retain the optional v3 audit record without granting an activation here."""
+    names = set(LEGACY_INPUTS)
+    if os.path.lexists(state / "gettex-opt-in"):
+        require(
+            _read_private(state / "gettex-opt-in") in (b"true\n", b"false\n"),
+            "Invalid gettex opt-in record.",
+        )
+        names.add("gettex-opt-in")
+    return names
+
+
 def _seal_entries(state: Path, *, activation: bool = False) -> dict[str, str]:
     _private_directory(state)
     entries: dict[str, str] = {}
@@ -359,7 +384,7 @@ def _seal_entries(state: Path, *, activation: bool = False) -> dict[str, str]:
         checksum, name = match.groups()
         require(name not in entries, "Duplicate private input seal member.")
         entries[name] = checksum
-    expected = LEGACY_INPUTS | (ADDITIONAL_INPUTS if activation else set())
+    expected = _deployment_inputs(state) | (ADDITIONAL_INPUTS if activation else set())
     require(set(entries) == expected, "Private input seal members differ.")
     for name, checksum in entries.items():
         require(_digest(_read_private(state / name)) == checksum, "A sealed input has changed.")
@@ -367,7 +392,7 @@ def _seal_entries(state: Path, *, activation: bool = False) -> dict[str, str]:
 
 
 def _create_seal(state: Path) -> None:
-    names = sorted(LEGACY_INPUTS | ADDITIONAL_INPUTS)
+    names = sorted(_deployment_inputs(state) | ADDITIONAL_INPUTS)
     body = "".join(_digest(_read_private(state / name)) + "  " + name + "\n" for name in names)
     _write_private(state / "inputs.sha256", body.encode(), exclusive=True)
 
@@ -454,12 +479,18 @@ def _current(control: Path) -> Path:
 
 
 def _legacy(app: Path) -> dict[str, Any]:
-    for relative, checksums in LEGACY_HASHES.items():
+    checksums = []
+    for relative in LEGACY_HASHES:
         path = app / relative
         require(
-            path.is_file() and not path.is_symlink() and _digest(path.read_bytes()) in checksums,
+            path.is_file() and not path.is_symlink(),
             "Pinned legacy deployment tooling differs; review is required.",
         )
+        checksums.append(_digest(path.read_bytes()))
+    require(
+        tuple(checksums) in LEGACY_CONTRACTS,
+        "Pinned legacy deployment tooling differs; review is required.",
+    )
     return runpy.run_path(
         str(app / "backend/app/tools/legacy_issuer_deployment.py"),
         run_name="checked_legacy_issuer_deployment",
@@ -712,7 +743,11 @@ def prepare(base: Path) -> Path:
         )
         _provider_status(log, enabled=False)
         summary = summarize_automation(before)
-        for name in LEGACY_INPUTS - {"environment.env", "baseline.json", "candidate.json"}:
+        for name in _deployment_inputs(old) - {
+            "environment.env",
+            "baseline.json",
+            "candidate.json",
+        }:
             _write_private(state / name, _read_private(old / name), exclusive=True)
         environment = patch_enabled_environment(
             _read_private(old / "environment.env").decode("utf-8")

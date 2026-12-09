@@ -26,17 +26,17 @@ from types import SimpleNamespace
 from typing import Any, NoReturn
 
 SUPPORT_PATH = "scripts/enable-eodhd-linux.py"
-SUPPORT_SHA256 = "b650c0bf46397c721a382380b2d2061f6261f943e523f1951c4a5c20733ce90a"
+SUPPORT_SHA256 = "9af21e1bd7c8ebfe8716510d8e8e1d96bd57439099bbd547b89a003a22c0f0ee"
 PINS = {
     SUPPORT_PATH: SUPPORT_SHA256,
     "scripts/trading-workspace.sh": (
-        "6d95aec84f6d91df2283b302c379da91eae1d309a59a13eead920ee9afeb36cb"
+        "905336d5f2f1b52e73535325197c1e24cb99cf316ba98b1e90fd3d74bba2b4d9"
     ),
     "scripts/migrate-legacy-issuer.sh": (
-        "98e654752c7da85828d7367d19e3f145c43960634dfc831be17778caae7756d9"
+        "0c61ed3b4ebcdba360a48622d9b44648c0e9528ead19fac6ff43400085ad870c"
     ),
     "backend/app/tools/legacy_issuer_deployment.py": (
-        "a9a158d631359fa26554983589c942a9f5ee973de30ec56b4cb6fad8337ffb55"
+        "a1e85030ad861d4044de12ac3785950e12268bdb94f016412032b77be81a194b"
     ),
 }
 UNCHANGED_FILES = (
@@ -104,11 +104,19 @@ def _git(support: SimpleNamespace, app: Path, log: Path, *args: str) -> bytes:
     return support.run_command(["git", "-C", str(app), *args], operation_log=log)
 
 
-def _phase_is_unused(state: Path) -> None:
+def _phase_is_unused(support: SimpleNamespace, state: Path) -> None:
     require(
         not any(os.path.lexists(state / name) for name in PHASE_MARKERS),
         "Preparation completed or apply may have started; automatic retry is refused.",
     )
+    # Retry deliberately invokes a normal update. It cannot replay an explicit
+    # activation or silently discard it, including before prepare seals inputs.
+    opt_in = state / "gettex-opt-in"
+    if os.path.lexists(opt_in):
+        require(
+            support._read_private(opt_in) == b"false\n",
+            "A failed gettex opt-in requires separate review; automatic retry is refused.",
+        )
 
 
 def _release_checks(
@@ -333,7 +341,7 @@ def _close_bound_operation(
         support._private_directory(operation)
         failed = operation / "deployment"
         support._private_directory(failed)
-        _phase_is_unused(failed)
+        _phase_is_unused(support, failed)
         archive = operation / "aborted-before-apply"
         require(
             not os.path.lexists(archive) and not os.path.lexists(operation / "completed"),
@@ -411,7 +419,7 @@ def _close_bound_operation(
             and digest(Path(__file__).resolve().read_bytes()) == recovery_sha256,
             "Operation ownership or sealed state changed during recovery.",
         )
-        _phase_is_unused(failed)
+        _phase_is_unused(support, failed)
         record: dict[str, Any] = {
             "schema": 1,
             "operation": "close-failed-prepare",

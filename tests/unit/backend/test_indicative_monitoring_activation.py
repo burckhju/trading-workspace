@@ -47,6 +47,7 @@ class FakeInstallation:
         *,
         scope: str = "DISABLED",
         previous_activation: bool = False,
+        gettex_opt_in: str | None = None,
     ) -> None:
         self.base = root / "synthetic Boerse"
         self.app = self.base / "trading-workspace-app"
@@ -89,6 +90,8 @@ class FakeInstallation:
                 "TRADING_WORKSPACE_MARKET_DATA__EODHD__API_KEY": SECRET.replace("$", "$$"),
             }
         )
+        if gettex_opt_in is not None:
+            backend[legacy.GETTEX_AUTO_CONFIGURE] = gettex_opt_in
         for service, candidate in self.before["services"].items():
             candidate["image"] = f"trading-workspace-{service}:migration-{REVISION}"
         self.active_state = self.old
@@ -126,9 +129,15 @@ class FakeInstallation:
             elif name.endswith(".image"):
                 data = ("sha256:old-" + name.removesuffix(".image") + "\n").encode()
             self.h._write_private(self.old / name, data, exclusive=True)
+        if gettex_opt_in is not None:
+            self.h._write_private(
+                self.old / "gettex-opt-in",
+                (gettex_opt_in + "\n").encode(),
+                exclusive=True,
+            )
         seal = "".join(
             self.h._digest(self.h._read_private(self.old / name)) + "  " + name + "\n"
-            for name in sorted(self.h.LEGACY_INPUTS)
+            for name in sorted(self.h._deployment_inputs(self.old))
         )
         if previous_activation:
             old_tool = b"raise AssertionError('Synthetic previous tool must never execute')\n"
@@ -269,9 +278,13 @@ class FakeInstallation:
 def installation(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch, request: pytest.FixtureRequest
 ) -> FakeInstallation:
-    scope, previous_activation = getattr(request, "param", ("DISABLED", False))
+    scope, previous_activation, *gettex_opt_in = getattr(request, "param", ("DISABLED", False))
     return FakeInstallation(
-        tmp_path, monkeypatch, scope=scope, previous_activation=previous_activation
+        tmp_path,
+        monkeypatch,
+        scope=scope,
+        previous_activation=previous_activation,
+        gettex_opt_in=gettex_opt_in[0] if gettex_opt_in else None,
     )
 
 
@@ -417,7 +430,13 @@ def test_existing_enabled_review_delivery_requires_separate_review(
 
 @pytest.mark.parametrize(
     "installation",
-    [("DISABLED", False), ("INDICATIVE_ENTRY_V1", False), ("INDICATIVE_ENTRY_V1", True)],
+    [
+        ("DISABLED", False),
+        ("INDICATIVE_ENTRY_V1", False),
+        ("INDICATIVE_ENTRY_V1", True),
+        ("DISABLED", False, "false"),
+        ("INDICATIVE_ENTRY_V1", True, "true"),
+    ],
     indirect=True,
 )
 def test_prepare_then_apply_keeps_seals_images_data_and_normal_update_path(
@@ -451,6 +470,12 @@ def test_prepare_then_apply_keeps_seals_images_data_and_normal_update_path(
     assert f.h._line(state / "phase") == "completed"
     f.h._seal_entries(state, activation=True)
     assert f.h._previous_activation(state) is True
+    if "gettex-opt-in" in original:
+        assert (state / "gettex-opt-in").read_bytes() == original["gettex-opt-in"]
+        assert (
+            legacy.environment(f.live[0])[legacy.GETTEX_AUTO_CONFIGURE]
+            == original["gettex-opt-in"].decode().strip()
+        )
     assert len(f.mutations) == 3 and len(f.backups) == 4
     assert f.live[2]["Id"] == "id-database"
     assert all("--pull" in command and "never" in command for command in f.mutations[1:])
