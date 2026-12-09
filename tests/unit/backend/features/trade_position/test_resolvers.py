@@ -60,6 +60,7 @@ async def test_workspace_selection_resolver_returns_exact_historical_context() -
         run,
         evaluation,
         listing,
+        warrant_id,
     ]
 
     result = await resolver.resolve(

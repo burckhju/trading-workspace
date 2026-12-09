@@ -16,6 +16,9 @@ from app.features.product_selection.persistence.models import (
     ProductSelectionModel,
     ProductSelectionRunModel,
 )
+from app.features.product_selection.persistence.repositories import (
+    SqlAlchemyProductSelectionRunRepository,
+)
 
 
 @dataclass(frozen=True, slots=True)
@@ -55,6 +58,8 @@ class SqlAlchemyWorkspaceSelectionResolver:
         self,
         workspace_id: UUID,
         product_selection_id: UUID,
+        *,
+        for_capture: bool = True,
     ) -> ResolvedWorkspaceSelection | None:
         selection = await self._session.scalar(
             select(ProductSelectionModel).where(
@@ -91,6 +96,14 @@ class SqlAlchemyWorkspaceSelectionResolver:
         )
         if listing is None:
             return None
+
+        if for_capture:
+            runs = SqlAlchemyProductSelectionRunRepository(self._session)
+            if await runs.bound_warrant_id(workspace_id, run.id) != evaluation.warrant_id:
+                raise ValueError(
+                    "Kauferfassung gesperrt. Die Auswahl ist dem Planschein "
+                    "nicht eindeutig zugeordnet."
+                )
 
         return ResolvedWorkspaceSelection(
             workspace_id=run.workspace_id,

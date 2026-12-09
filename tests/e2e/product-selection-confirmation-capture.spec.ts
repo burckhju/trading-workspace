@@ -80,6 +80,7 @@ test("existing incomplete-evaluation confirmation leads to one persisted BUY wit
       data: {
         origin_type: "MANUAL",
         underlying_id: underlying.id,
+        warrant_id: warrant.id,
         thesis:
           "Synthetic confirmation workflow, not an investment recommendation",
         entry: { type: "PRICE", currency: "EUR", price: "100" },

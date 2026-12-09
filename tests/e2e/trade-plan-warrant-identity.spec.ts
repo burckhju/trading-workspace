@@ -15,6 +15,9 @@ const selected = {
 const item: TradePlanOverviewItem = {
   id: "12345678-0000-4000-8000-000000000001",
   underlying_id: "synthetic-underlying",
+  warrant_id: selected.warrant_id,
+  warrant_name: selected.display_name,
+  warrant_isin: selected.isin,
   underlying_name: "Synthetischer gemeinsamer Basiswert",
   underlying_isin: "US000SYN0001",
   underlying_wkn: "BAS001",
@@ -113,6 +116,7 @@ for (const width of [1280, 390]) {
         item.underlying_id,
         { version: 2 },
       );
+      plan.plan.warrant_id = selected.warrant_id;
       if (
         pathname.endsWith(
           `/trade-plans/${item.id}/versions/${item.latest_version_id}`,
@@ -132,6 +136,9 @@ for (const width of [1280, 390]) {
             item,
             {
               ...item,
+              warrant_id: "synthetic-warrant-gamma",
+              warrant_name: "Synthetischer Call Gamma",
+              warrant_isin: "DE000SYN0003",
               id: "87654321-0000-4000-8000-000000000002",
               selected_product: {
                 ...selected,
@@ -230,7 +237,7 @@ for (const width of [1280, 390]) {
     await expect(link).toBeFocused();
     await page.keyboard.press("Enter");
     await expect(page).toHaveURL(
-      /product-selection\?run_id=synthetic-run-alpha$/,
+      `/product-selection?run_id=${selected.run_id}&trade_plan_id=${item.id}&trade_plan_version_id=${item.latest_version_id}`,
     );
     await page
       .getByRole("link", { name: "Tatsächlichen Kauf erfassen", exact: true })

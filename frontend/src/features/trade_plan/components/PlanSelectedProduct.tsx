@@ -23,7 +23,7 @@ export function PlanSelectedProduct({
       className="mt-4 min-w-0 space-y-2 rounded-lg border border-slate-700 p-3"
     >
       <p className="text-xs text-slate-400">
-        Ausgewählter Optionsschein · Version {item.latest_version}
+        Auswahl im Bewertungslauf · Version {item.latest_version}
       </p>
       {product ? (
         <>
@@ -44,17 +44,23 @@ export function PlanSelectedProduct({
           </p>
           <Link
             to={withPlanListContext(
-              `/product-selection?run_id=${encodeURIComponent(product.run_id)}`,
+              `/product-selection?${new URLSearchParams({
+                run_id: product.run_id,
+                trade_plan_id: item.id,
+                trade_plan_version_id: item.latest_version_id,
+              })}`,
               listContext,
             )}
             className="inline-flex rounded text-sm text-sky-200 underline underline-offset-4 focus-visible:outline-2"
           >
-            Ausgewählten Optionsschein prüfen
+            {product.warrant_id === item.warrant_id
+              ? 'Ausgewählten Optionsschein prüfen'
+              : 'Historischen Auswahlbeleg ansehen'}
           </Link>
         </>
       ) : product === null ? (
         <p className="text-sm text-slate-300">
-          Für diese Planversion wurde noch kein Optionsschein ausgewählt.
+          Für diese Planversion liegt noch kein Auswahlbeleg aus einem Bewertungslauf vor.
         </p>
       ) : (
         <p className="text-sm text-amber-200">

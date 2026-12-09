@@ -2,6 +2,8 @@ import { act, fireEvent, render, screen, waitFor } from '@testing-library/react'
 import { createMemoryRouter, MemoryRouter, RouterProvider } from 'react-router-dom';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 
+import { warrantApiClient } from '../../product/services/client';
+import { warrantFixture } from '../test/warrantFixture';
 import { marketApiClient } from '../../market/services/client';
 import { MarketApiError } from '../../market/services/http';
 import { tradePlanApiClient } from '../services/client';
@@ -12,6 +14,9 @@ import type {
 } from '../types/api';
 import { ExistingTradePlanPage } from './ExistingTradePlanPage';
 
+vi.mock('../../product/services/client', () => ({
+  warrantApiClient: { list: vi.fn(), get: vi.fn() },
+}));
 vi.mock('../../market/services/client', () => ({
   marketApiClient: { getUnderlying: vi.fn() },
 }));
@@ -81,6 +86,7 @@ function detail(status: TradePlanStatus): TradePlanDetailResponse {
     plan: {
       id: 'plan-1',
       underlying_id: 'underlying-1',
+      warrant_id: 'warrant-a',
       origin_type: 'MANUAL',
       candidate_id: null,
       candidate_evaluation_id: null,
@@ -94,6 +100,7 @@ function detail(status: TradePlanStatus): TradePlanDetailResponse {
 describe('ExistingTradePlanPage', () => {
   beforeEach(() => {
     vi.resetAllMocks();
+    vi.mocked(warrantApiClient.get).mockResolvedValue(warrantFixture('underlying-1'));
     getUnderlying.mockRejectedValue(new Error('optional context unavailable'));
     abandon.mockResolvedValue(version('ABANDONED'));
     hardDelete.mockResolvedValue({

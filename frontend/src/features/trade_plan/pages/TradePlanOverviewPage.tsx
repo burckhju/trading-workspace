@@ -4,6 +4,7 @@ import { Link, useSearchParams } from 'react-router-dom';
 import { marketApiClient } from '../../market/services/client';
 import type { UnderlyingDetailResponse } from '../../market/types/api';
 import { PlanPurchaseStatus } from '../components/PlanPurchaseStatus';
+import { PlanWarrantIdentity } from '../components/PlanWarrantIdentity';
 import { PlanSelectedProduct } from '../components/PlanSelectedProduct';
 import { purchaseLabels } from '../services/purchaseStatus';
 import {
@@ -199,6 +200,12 @@ export function TradePlanOverviewPage() {
                     <dd className="mt-1">{new Date(item.created_at).toLocaleString('de-DE')}</dd>
                   </div>
                 </dl>
+                <PlanWarrantIdentity
+                  warrantId={item.warrant_id}
+                  name={item.warrant_name}
+                  isin={item.warrant_isin}
+                  wkn={item.warrant_wkn}
+                />
                 <PlanSelectedProduct item={item} listContext={searchParams} />
                 <PlanPurchaseStatus item={item} />
                 <div className="mt-4 flex flex-wrap gap-3">
@@ -211,7 +218,7 @@ export function TradePlanOverviewPage() {
                   >
                     Öffnen
                   </Link>
-                  {item.status === 'DRAFT' && (
+                  {item.status === 'DRAFT' && item.warrant_id && (
                     <Link
                       to={withPlanListContext('/product-selection', searchParams)}
                       className="inline-flex rounded-lg border border-slate-600 px-4 py-2 text-sm"
@@ -219,7 +226,7 @@ export function TradePlanOverviewPage() {
                       Freigegebene Planversion auswählen
                     </Link>
                   )}
-                  {item.status === 'APPROVED' && (
+                  {item.status === 'APPROVED' && item.warrant_id && (
                     <Link
                       to={withPlanListContext(
                         `/product-selection?${selectionSearch}`,

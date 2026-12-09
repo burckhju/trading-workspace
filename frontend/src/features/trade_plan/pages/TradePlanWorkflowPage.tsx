@@ -14,7 +14,7 @@ export function TradePlanWorkflowPage() {
   const [searchMessage, setSearchMessage] = useState<string | null>(null);
   const searchRequest = useRef<AbortController | null>(null);
   const currentContext = searchParams.toString();
-  const selectedUnderlyingId = searchParams.get('underlying_id') ?? '';
+  const hasProductOrigin = searchParams.has('underlying_id') || searchParams.has('warrant_id');
   const existingTradePlanId = searchParams.get('trade_plan_id') ?? '';
   // A partial candidate handoff must be validated, never treated as a manual origin.
   const candidateOrigin =
@@ -87,10 +87,10 @@ export function TradePlanWorkflowPage() {
         <p className="text-xs uppercase tracking-wide text-slate-500">FT-007 · Anlage</p>
         <h1 className="mt-1 text-2xl font-semibold">Neuen TradePlan anlegen</h1>
         <p className="mt-2 text-sm text-slate-400">
-          Basiswert und Ursprung einmal wählen, danach den Planinhalt erfassen.
+          Optionsschein für den Plan wählen und Einstieg, Ausstieg und Risiko erfassen.
         </p>
       </header>
-      {!candidateOrigin && !searchParams.has('underlying_id') && (
+      {!candidateOrigin && !hasProductOrigin && (
         <section className="rounded-xl border border-slate-800 p-5">
           <h2 className="text-lg font-semibold">Basiswert für manuellen TradePlan auswählen</h2>
           <p className="mt-1 text-sm text-slate-400">Suche nach Name, Ticker, ISIN oder WKN.</p>
@@ -156,9 +156,7 @@ export function TradePlanWorkflowPage() {
           </p>
         </section>
       )}
-      {(candidateOrigin || selectedUnderlyingId || searchParams.has('underlying_id')) && (
-        <BaseTradePlanPage key={searchParams.toString()} />
-      )}
+      {(candidateOrigin || hasProductOrigin) && <BaseTradePlanPage key={searchParams.toString()} />}
     </section>
   );
 }

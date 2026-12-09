@@ -111,6 +111,7 @@ test("successful BUY hands off to the operational workspace without a hard reloa
   let purchasePosts = 0;
 
   const planContext = planContextFixture(tradePlanId, versionId, underlyingId);
+  planContext.plan.warrant_id = productId;
   await page.route(`**/trade-plans/${tradePlanId}`, (route) =>
     json(route, planContext),
   );

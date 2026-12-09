@@ -11,15 +11,23 @@ Die folgenden historischen Fachregeln gelten weiter. Eine allgemeine
 Inhaltsrevision bereits gespeicherter DRAFT-Versionen ist weiterhin ein eigener,
 noch nicht implementierter Vertrags- und Backlogpunkt.
 
+**Optionsscheinbindung ab 09.12.2026.** Bei der Anlage ist die interne `warrant_id`
+Pflicht. Der gewählte Schein muss zum Workspace und zum Basiswert des manuellen
+oder Candidate-Ursprungs gehören. Alle Versionen teilen diese Zuordnung.
+Bestehende Pläne erhalten die ID nur bei eindeutigen, übereinstimmenden
+gespeicherten Produktentscheidungen und zugehörigen Buchungen. Bei fehlender
+oder widersprüchlicher Zuordnung bleibt der Altplan lesbar und die
+Kauferfassung aus diesem Plan gesperrt.
+
 ## Nutzerproblem und Ziel
 
-Der Benutzer benötigt zwischen Candidate Qualification beziehungsweise manueller Underlying-Auswahl und späterer Product Selection einen reproduzierbaren, produktneutralen Planungsstand. FT-007 ermöglicht, einen TradePlan zu erstellen, fachlich zu prüfen, versioniert zu ändern und eine konkrete Version explizit freizugeben.
+Der Benutzer benötigt zwischen Candidate Qualification beziehungsweise manueller Underlying-Auswahl und späterer Product Selection einen reproduzierbaren Planungsstand für den gewählten Optionsschein. FT-007 ermöglicht, einen TradePlan zu erstellen, fachlich zu prüfen, versioniert zu ändern und eine konkrete Version explizit freizugeben.
 
 Trading Workspace trifft keine Handelsentscheidung. Entry, Stop, Invalidation, Targets, Risikoannahmen und Approval bleiben Benutzerentscheidungen; das System validiert ausschließlich Konsistenz und dokumentiert Provenance.
 
 ## Scope V1
 
-- langlebige TradePlan-Identität;
+- langlebige TradePlan-Identität mit Optionsscheinbezug;
 - immutable TradePlanVersion-Snapshots;
 - Ursprung aus konkreter CandidateEvaluation oder manuell gewähltem Underlying;
 - LONG-only;
@@ -43,7 +51,7 @@ FT-007 besitzt `TradePlan` und `TradePlanVersion`.
 FT-007 referenziert, aber besitzt nicht:
 
 - Workspace;
-- Underlying;
+- Underlying und Optionsschein;
 - Candidate;
 - CandidateEvaluation;
 - Analysis Runs / Market Context / Relative Strength;
@@ -51,13 +59,14 @@ FT-007 referenziert, aber besitzt nicht:
 
 ## TradePlan Identity
 
-`TradePlan` ist die langlebige fachliche Identität einer Planung innerhalb eines Workspace und für genau ein Underlying.
+`TradePlan` ist die langlebige fachliche Identität einer Planung innerhalb eines Workspace für einen konkreten Optionsschein und dessen Underlying.
 
 Identity-Felder:
 
 - `id`;
 - `workspace_id`;
 - `underlying_id`;
+- `warrant_id` (bei ungeklärten Altplänen `null`);
 - `origin_type` (`CANDIDATE_EVALUATION`, `MANUAL`);
 - bei Candidate-Ursprung `candidate_id` und konkrete `candidate_evaluation_id`;
 - `created_at`, `created_by`.
@@ -399,7 +408,7 @@ V1 benötigt mindestens:
 6. Ein Approved-Snapshot kann nicht in-place geändert werden.
 7. Amendment erzeugt eine neue DRAFT-Version mit Referenz auf den Vorgänger und Änderungsgrund.
 8. Approval einer Amendment-Version lässt den früheren Approved-Stand historisch nachvollziehbar und als superseded erkennen.
-9. FT-007 enthält keine Warrant-, Issuer-, Leverage-, Spread-, Ratio-, Expiry- oder Product-Score-Felder.
+9. FT-007 referenziert den Optionsschein über seine interne ID. Issuer, Leverage, Spread, Ratio, Expiry und Product Score gehören zur Produktdomäne.
 10. FT-007 berechnet Candidate Qualification, Market Context oder Relative Strength nicht neu.
 11. FT-007 erzeugt keine Position Size, Order Quantity oder Execution.
 12. Audit und Provenance weisen Actor, Zeitpunkt, Version und Ursprung nachvollziehbar nach.

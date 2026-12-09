@@ -6,7 +6,7 @@ from datetime import datetime
 from decimal import Decimal
 from uuid import UUID
 
-from pydantic import BaseModel, Field
+from pydantic import BaseModel, ConfigDict, Field
 
 from app.features.product_selection.domain.enums import (
     CriterionOutcome,
@@ -18,12 +18,14 @@ from app.features.trade_plan.domain.enums import TradePlanStatus
 
 
 class StartProductSelectionRunRequest(BaseModel):
+    model_config = ConfigDict(extra="forbid")
     trade_plan_id: UUID
     trade_plan_version_id: UUID
     evaluated_at: datetime | None = None
 
 
 class SelectProductRequest(BaseModel):
+    model_config = ConfigDict(extra="forbid")
     product_evaluation_id: UUID
     rationale: str | None = Field(default=None, max_length=2000)
 

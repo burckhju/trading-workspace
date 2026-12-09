@@ -27,6 +27,13 @@ const listingId = "b6666666-6666-4666-8666-666666666666";
 const planId = "b7777777-7777-4777-8777-777777777777";
 const planVersionId = "b8888888-8888-4888-8888-888888888888";
 const actorId = "b9999999-9999-4999-8999-999999999999";
+const warrant = {
+  id: "b0000000-0000-4000-8000-000000000001",
+  underlying_id: underlyingId,
+  display_name: "Synthetischer UX1-B-Optionsschein",
+  isin: "DE000UX00001",
+  lifecycle_status: "ACTIVE",
+};
 const now = "2026-11-05T12:00:00Z";
 const analysisVersion = 3;
 const runPath = `/market-analyses/${analysisId}/runs/${analysisVersion}`;
@@ -165,6 +172,7 @@ function savedPlan(
     approval: null,
     events: [],
   });
+  detail.plan.warrant_id = body.warrant_id;
   detail.plan.origin_type = "CANDIDATE_EVALUATION";
   detail.plan.candidate_id = candidateId;
   detail.plan.candidate_evaluation_id = evaluationId;
@@ -208,6 +216,8 @@ async function installFixture(page: Page, lastCurrency = "USD") {
     if (method !== "GET") commands.push({ method, path });
 
     if (method === "GET") {
+      if (path === "/warrants") return json(route, [warrant]);
+      if (path === `/warrants/${warrant.id}`) return json(route, warrant);
       if (path === "/candidates") return json(route, [candidate]);
       if (path === `/candidates/${candidateId}/evaluations`) {
         return json(route, [
@@ -344,6 +354,7 @@ async function saveVisibleCurrency(
   expect(fixture.creates).toHaveLength(1);
   expect(fixture.creates[0]).toMatchObject({
     origin_type: "CANDIDATE_EVALUATION",
+    warrant_id: warrant.id,
     candidate_id: candidateId,
     candidate_evaluation_id: evaluationId,
     entry: { currency, price: "100" },

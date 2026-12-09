@@ -30,6 +30,7 @@ class TradePlan:
     created_by: UUID
     candidate_id: UUID | None = None
     candidate_evaluation_id: UUID | None = None
+    warrant_id: UUID | None = None  # Unresolved historical plans retain their original identity.
 
     def __post_init__(self) -> None:
         has_candidate = self.candidate_id is not None or self.candidate_evaluation_id is not None

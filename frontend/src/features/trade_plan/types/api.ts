@@ -51,6 +51,7 @@ export interface TradePlanContentRequest {
 
 export interface CreateManualTradePlanRequest extends TradePlanContentRequest {
   origin_type: 'MANUAL';
+  warrant_id: Uuid;
   underlying_id: Uuid;
   candidate_id?: never;
   candidate_evaluation_id?: never;
@@ -58,6 +59,7 @@ export interface CreateManualTradePlanRequest extends TradePlanContentRequest {
 
 export interface CreateCandidateTradePlanRequest extends TradePlanContentRequest {
   origin_type: 'CANDIDATE_EVALUATION';
+  warrant_id: Uuid;
   candidate_id: Uuid;
   candidate_evaluation_id: Uuid;
   underlying_id?: never;
@@ -104,6 +106,7 @@ export interface RiskAssumptionsResponse {
 }
 
 export interface TradePlanSummaryResponse {
+  warrant_id?: Uuid | null;
   id: Uuid;
   underlying_id: Uuid;
   origin_type: TradePlanOriginType;

@@ -265,7 +265,8 @@ export function ProductSelectionPage() {
   const mounted = useRef(true);
   const tradePlanId = context?.detail.plan.id ?? '';
   const tradePlanVersionId = context?.version.id ?? '';
-  const canStart = context?.version.status === 'APPROVED';
+  const boundWarrantId = context?.detail.plan.warrant_id;
+  const canStart = Boolean(boundWarrantId) && context?.version.status === 'APPROVED';
   const [runs, setRuns] = useState<ProductSelectionRunSummaryResponse[]>([]);
   const [loadedRun, setLoadedRun] = useState<{
     routeKey: string;
@@ -323,6 +324,10 @@ export function ProductSelectionPage() {
       ) ?? null
     );
   }, [detail]);
+
+  const selectionMatchesPlan = Boolean(
+    boundWarrantId && selectedEvaluation?.warrant_id === boundWarrantId,
+  );
 
   useEffect(() => {
     mounted.current = true;
@@ -516,6 +521,18 @@ export function ProductSelectionPage() {
     }
   }
 
+  function runSearchParams(runId: string) {
+    const query = new URLSearchParams({
+      run_id: runId,
+      trade_plan_id: tradePlanId,
+      trade_plan_version_id: tradePlanVersionId,
+    });
+    return new URL(
+      withPlanListContext(`/product-selection?${query}`, searchParams),
+      window.location.origin,
+    ).searchParams;
+  }
+
   async function startRun(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
     if (!context || !canStart || contextLoading || interactionLock.current) return;
@@ -547,12 +564,7 @@ export function ProductSelectionPage() {
       setPurchaseCurrency(emptyExecutionCurrency());
       setExistingTradeId(null);
       setMessage('Produktsuche wurde als neuer historischer Bewertungslauf durchgeführt.');
-      const runSearch = new URLSearchParams(
-        withPlanListContext(
-          `/product-selection?run_id=${encodeURIComponent(created.run.id)}`,
-          searchParams,
-        ).split('?')[1],
-      );
+      const runSearch = runSearchParams(created.run.id);
       if (runSearch.toString() !== contextKey) {
         confirmedNavigation.current = {
           routeKey: runSearch.toString(),
@@ -586,12 +598,8 @@ export function ProductSelectionPage() {
   }
 
   function loadRun(runId: string) {
-    const next = new URLSearchParams(
-      withPlanListContext(
-        `/product-selection?run_id=${encodeURIComponent(runId)}`,
-        searchParams,
-      ).split('?')[1],
-    );
+    if (!context) return;
+    const next = runSearchParams(runId);
     const sameContext = next.toString() === contextKey;
     // Reloading this URL does not invoke the router's navigation blocker.
     if (!mayLeaveContext(!sameContext)) return;
@@ -608,6 +616,7 @@ export function ProductSelectionPage() {
     if (
       !detail ||
       !pendingSelection ||
+      pendingSelection.warrant_id !== boundWarrantId ||
       busy ||
       contextLoading ||
       contextError ||
@@ -657,6 +666,7 @@ export function ProductSelectionPage() {
     event.preventDefault();
     if (
       !detail?.selection ||
+      !selectionMatchesPlan ||
       busy ||
       contextLoading ||
       contextError ||
@@ -771,15 +781,29 @@ export function ProductSelectionPage() {
         >
           Vergleich und Auswahl
         </Link>
-        <Link
-          to={{ pathname: location.pathname, search: location.search, hash: '#purchase' }}
-          aria-current={purchaseView ? 'page' : undefined}
-          className="rounded-lg border border-slate-700 px-4 py-2 text-sm aria-[current=page]:border-sky-500 aria-[current=page]:bg-sky-950/50 focus-visible:outline focus-visible:outline-2 focus-visible:outline-sky-300"
-        >
-          Kauf erfassen
-        </Link>
+        {context && boundWarrantId && (!selectedEvaluation || selectionMatchesPlan) && (
+          <Link
+            to={{ pathname: location.pathname, search: location.search, hash: '#purchase' }}
+            aria-current={purchaseView ? 'page' : undefined}
+            className="rounded-lg border border-slate-700 px-4 py-2 text-sm aria-[current=page]:border-sky-500 aria-[current=page]:bg-sky-950/50 focus-visible:outline focus-visible:outline-2 focus-visible:outline-sky-300"
+          >
+            Kauf erfassen
+          </Link>
+        )}
       </nav>
 
+      {context && !boundWarrantId && (
+        <p role="alert">
+          Diesem Tradeplan ist kein Optionsschein eindeutig zugeordnet. Die Kauferfassung ist
+          gesperrt.
+        </p>
+      )}
+      {boundWarrantId && selectedEvaluation && !selectionMatchesPlan && (
+        <p role="alert">
+          Der historische Auswahlbeleg gehört zu einem anderen Optionsschein. Die Kauferfassung ist
+          gesperrt.
+        </p>
+      )}
       {message && !pendingSelection && (
         <p role="status" className="rounded-lg border border-slate-700 p-3 text-sm">
           {message}
@@ -803,7 +827,7 @@ export function ProductSelectionPage() {
           {contextError}
         </p>
       )}
-      {purchaseView && !detail?.selection && (
+      {purchaseView && context && boundWarrantId && !detail?.selection && (
         <section className="rounded-xl border border-slate-800 p-5">
           <h2 className="font-semibold">Noch kein Produkt ausgewählt</h2>
           <p className="mt-2 text-sm text-slate-400">
@@ -840,6 +864,13 @@ export function ProductSelectionPage() {
                   {references.plans[tradePlanId]?.underlying_name ||
                     'Basiswertname nicht verfügbar'}
                 </p>
+                {boundWarrantId && (
+                  <SelectionProductIdentity
+                    productId={boundWarrantId}
+                    product={references.products[boundWarrantId]}
+                    loading={references.loading}
+                  />
+                )}
                 <p className="mt-2 text-sm">
                   Version {context.version.version} · {planStatusLabel(context.version.status)}
                 </p>
@@ -848,7 +879,7 @@ export function ProductSelectionPage() {
                     ? 'Manueller Ursprung'
                     : 'Ursprung aus gespeicherter Kandidatenbewertung'}
                 </p>
-                {!canStart && (
+                {context.version.status !== 'APPROVED' && (
                   <p className="mt-3 text-sm text-amber-200">
                     Diese Version ist nicht mehr freigegeben. Historische Bewertungsläufe bleiben
                     lesbar. Für eine neue Bewertung eine freigegebene Version auswählen.
@@ -987,7 +1018,7 @@ export function ProductSelectionPage() {
                 </dl>
               </section>
 
-              {detail.selection && (
+              {detail.selection && (!purchaseView || selectionMatchesPlan) && (
                 <section className="rounded-xl border border-emerald-800 bg-emerald-950/20 p-5">
                   <p className="text-xs uppercase tracking-wide text-emerald-400">
                     Benutzerentscheidung
@@ -1033,7 +1064,7 @@ export function ProductSelectionPage() {
                     <p className="mt-3 text-sm text-slate-300">{detail.selection.rationale}</p>
                   )}
 
-                  {!purchaseView && (
+                  {!purchaseView && selectionMatchesPlan && (
                     <Link
                       to={{
                         pathname: location.pathname,
@@ -1112,7 +1143,7 @@ export function ProductSelectionPage() {
                               />
                             </label>
                           </div>
-                          {selectedEvaluation && (
+                          {selectionMatchesPlan && selectedEvaluation && (
                             <InitialPurchaseCurrencyPreview
                               productId={selectedEvaluation.warrant_id}
                               date={purchaseDate}
@@ -1254,7 +1285,11 @@ export function ProductSelectionPage() {
                       references={references}
                       selected={detail.selection?.product_evaluation_id === evaluation.id}
                       disabled={
-                        busy || contextLoading || Boolean(contextError) || detail.selection !== null
+                        busy ||
+                        contextLoading ||
+                        Boolean(contextError) ||
+                        evaluation.warrant_id !== boundWarrantId ||
+                        detail.selection !== null
                       }
                       onChoose={(evaluation) => {
                         setMessage(null);

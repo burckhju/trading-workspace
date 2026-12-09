@@ -278,6 +278,9 @@ describe('catalogue route context', () => {
     );
     render(<RouterProvider router={router} />);
     await readyForTerms(warrantB.display_name);
+    expect(
+      screen.getByRole('link', { name: 'Tradeplan für diesen Optionsschein anlegen' }),
+    ).toHaveAttribute('href', `/trade-plans?warrant_id=${warrantB.id}`);
     expect(screen.getByLabelText('Produkte suchen')).toHaveValue('Beta');
     expect(warrants.get).not.toHaveBeenCalledWith(warrantA.id, expect.anything());
     await editLoadedTerms();

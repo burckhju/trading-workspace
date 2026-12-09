@@ -39,7 +39,7 @@ test('existing administration records a symbol-less listing and unblocks the exi
   }));
   const plan = await body(await request.post(`${root}/trade-plans`, {
     data: {
-      origin_type: 'MANUAL', underlying_id: underlying.id,
+      origin_type: 'MANUAL', underlying_id: underlying.id, warrant_id: warrant.id,
       thesis: 'Synthetic listing regression, not an investment recommendation',
       entry: { type: 'PRICE', currency: 'EUR', price: '100' },
       invalidation: { stop_price: '95' }, targets: [{ sequence: 1, price: '110' }],
@@ -101,7 +101,7 @@ test('existing administration records a symbol-less listing and unblocks the exi
   );
   await page.getByRole('button', { name: 'Produkte neu bewerten', exact: true }).click();
   const after = await body(await reevaluated);
-  await expect(page).toHaveURL(`/product-selection?run_id=${after.run.id}`);
+  await expect(page).toHaveURL(`/product-selection?run_id=${after.run.id}&trade_plan_id=${plan.plan.id}&trade_plan_version_id=${plan.latest_version.id}`);
   expect(after.run).toMatchObject({ trade_plan_id: plan.plan.id, trade_plan_version_id: plan.latest_version.id });
   expect(after.universe_omissions).toEqual([]);
   expect(after.evaluations).toHaveLength(1);
@@ -114,7 +114,7 @@ test('existing administration records a symbol-less listing and unblocks the exi
   await dialog.getByLabel(/Begründung/).fill('Synthetic executed purchase; quote data remains missing.');
   await dialog.getByRole('button', { name: 'Auswahl dokumentieren' }).click();
   await page.getByRole('link', { name: 'Tatsächlichen Kauf erfassen', exact: true }).click();
-  await expect(page).toHaveURL(`/product-selection?run_id=${after.run.id}#purchase`);
+  await expect(page).toHaveURL(`/product-selection?run_id=${after.run.id}&trade_plan_id=${plan.plan.id}&trade_plan_version_id=${plan.latest_version.id}#purchase`);
   await expect(page.getByRole('heading', { name: 'Tatsächlichen Kauf erfassen', exact: true })).toBeVisible();
   await page.getByLabel('Kaufdatum', { exact: true }).fill('2026-08-17');
   await page.getByLabel('Kaufmenge').fill('10');
@@ -169,52 +169,63 @@ for (const viewport of [
         },
       }),
     );
-    const plan = await body(
-      await request.post(`${root}/trade-plans`, {
+    const previousWarrant = await body(
+      await request.post(`${root}/warrants`, {
         data: {
-          origin_type: "MANUAL",
+          issuer_id: issuer.id,
           underlying_id: underlying.id,
-          thesis: "Synthetic empty selection repair only",
-          entry: { type: "PRICE", currency: "EUR", price: "100" },
-          invalidation: { stop_price: "95" },
-          targets: [{ sequence: 1, price: "110" }],
-          risk_assumptions: { thesis_risk: "Synthetic risk" },
+          display_name: `Synthetic unlisted warrant ${token}`,
+          option_direction: "CALL",
+          strike: "95",
+          maturity_date: "2099-12-31",
+          ratio: "0.1",
         },
       }),
     );
-    const versionUrl = `${root}/trade-plans/${plan.plan.id}/versions/${plan.latest_version.id}`;
-    await body(await request.post(`${versionUrl}/submit-review`), 200);
-    await body(await request.post(`${versionUrl}/approve`), 200);
+    async function approvedVersion(warrantId: string) {
+      const plan = await body(
+        await request.post(`${root}/trade-plans`, {
+          data: {
+            origin_type: "MANUAL",
+            underlying_id: underlying.id,
+            warrant_id: warrantId,
+            thesis: "Synthetic listing qualification",
+            entry: { type: "PRICE", currency: "EUR", price: "100" },
+            invalidation: { stop_price: "95" },
+            targets: [{ sequence: 1, price: "110" }],
+            risk_assumptions: { thesis_risk: "Synthetic risk" },
+          },
+        }),
+      );
+      const versionUrl = `${root}/trade-plans/${plan.plan.id}/versions/${plan.latest_version.id}`;
+      await body(await request.post(`${versionUrl}/submit-review`), 200);
+      await body(await request.post(`${versionUrl}/approve`), 200);
+      return {
+        trade_plan_id: plan.plan.id,
+        trade_plan_version_id: plan.latest_version.id,
+      };
+    }
+    const previousPlan = await approvedVersion(previousWarrant.id);
     const before = await body(
-      await request.post(`${root}/product-selection-runs`, {
-        data: {
-          trade_plan_id: plan.plan.id,
-          trade_plan_version_id: plan.latest_version.id,
-        },
-      }),
+      await request.post(`${root}/product-selection-runs`, { data: previousPlan }),
     );
     expect(before.evaluations).toEqual([]);
-    expect(before.universe_omissions).toEqual([]);
+    expect(before.universe_omissions).toEqual([
+      expect.objectContaining({ warrant_id: previousWarrant.id, reason: "NO_LISTING" }),
+    ]);
     const writes: string[] = [];
     page.on("request", (outgoing) => {
       if (outgoing.method() === "POST") writes.push(outgoing.url());
     });
-    await page.goto(`/product-selection?run_id=${before.run.id}`);
-    await page
-      .getByRole("link", { name: "Optionsscheinstammdaten prüfen" })
-      .click();
+    await page.goto("/warrants-admin");
     await expect(page.getByLabel("Anzeigename *", { exact: true })).toHaveCount(0);
     await page.getByRole("button", { name: "Neues Produkt", exact: true }).click();
-    const underlyingField = page.getByRole("combobox", {
-      name: "Basiswert *",
-      exact: true,
-    });
-    await expect(underlyingField).toHaveValue(underlying.id);
-    await expect(underlyingField).toBeDisabled();
+    const underlyingField = page.getByRole("combobox", { name: "Basiswert *", exact: true });
+    await expect(underlyingField).toBeEnabled();
     await page.reload();
     await expect(page.getByLabel("Anzeigename *", { exact: true })).toHaveCount(0);
     await page.getByRole("button", { name: "Neues Produkt", exact: true }).click();
-    await expect(underlyingField).toHaveValue(underlying.id);
+    await underlyingField.selectOption(underlying.id);
     expect(writes).toEqual([]);
     await page
       .getByLabel("Anzeigename *", { exact: true })
@@ -334,20 +345,25 @@ for (const viewport of [
         body: await page.screenshot({ fullPage: true }),
         contentType: "image/png",
       });
-    await page.getByRole("link", { name: "Zurück zur Produktauswahl" }).click();
-    await expect(page).toHaveURL(`/product-selection?run_id=${before.run.id}`);
     await expect(
-      page.getByRole("link", { name: "Optionsscheinstammdaten prüfen" }),
-    ).toBeVisible();
+      page.getByRole("link", { name: "Tradeplan für diesen Optionsschein anlegen" }),
+    ).toHaveAttribute("href", `/trade-plans?warrant_id=${created.id}`);
     expect(
-      await body(
-        await request.get(`${root}/product-selection-runs/${before.run.id}`),
-        200,
-      ),
+      await body(await request.get(`${root}/product-selection-runs/${before.run.id}`), 200),
     ).toEqual(before);
+    // Creating another warrant on this underlying cannot repair or retarget the old plan.
+    const rechecked = await body(
+      await request.post(`${root}/product-selection-runs`, { data: previousPlan }),
+    );
+    expect(rechecked.evaluations).toEqual([]);
+    expect(rechecked.universe_omissions).toEqual([
+      expect.objectContaining({ warrant_id: previousWarrant.id, reason: "NO_LISTING" }),
+    ]);
+    const newPlan = await approvedVersion(created.id);
+    await page.goto(`/product-selection?${new URLSearchParams(newPlan)}`);
     expect(writes).toHaveLength(1);
     expect(writes[0]).toMatch(/\/warrants$/);
-    // Re-evaluation consumes the stored listing, no repeat input or extra listing POST.
+    // The new plan consumes the stored listing, no repeat input or extra listing POST.
     const evaluatedResponse = page.waitForResponse(
       (response) =>
         response.request().method() === "POST" &&
@@ -357,7 +373,7 @@ for (const viewport of [
       .getByRole("button", { name: "Produkte neu bewerten", exact: true })
       .click();
     const evaluated = await body(await evaluatedResponse);
-    await expect(page).toHaveURL(`/product-selection?run_id=${evaluated.run.id}`);
+    await expect(page).toHaveURL(`/product-selection?run_id=${evaluated.run.id}&${new URLSearchParams(newPlan)}`);
     expect(evaluated.universe_omissions).toEqual([]);
     expect(evaluated.evaluations).toHaveLength(1);
     expect(evaluated.evaluations[0]).toMatchObject({

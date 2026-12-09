@@ -20,6 +20,7 @@ function plan(overrides: Partial<TradePlanOverviewItem> = {}): TradePlanOverview
   return {
     id: '12345678-0000-4000-8000-000000000001',
     underlying_id: 'synthetic-stock',
+    warrant_id: 'selected-warrant',
     underlying_name: 'Synthetischer Basiswert',
     underlying_isin: 'US000SYN0001',
     underlying_wkn: 'BAS001',
@@ -81,7 +82,7 @@ describe('TradePlan overview warrant identity', () => {
     show();
     expect(await screen.findByText('Synthetischer Call Alpha')).toBeVisible();
     const selection = screen.getByRole('region', { name: 'Optionsschein-Auswahl' });
-    expect(within(selection).getByText('Ausgewählter Optionsschein · Version 2')).toBeVisible();
+    expect(within(selection).getByText('Auswahl im Bewertungslauf · Version 2')).toBeVisible();
     expect(selection).toHaveTextContent('WKN SYN001 · ISIN DE000SYN0001');
     expect(selection).not.toHaveTextContent('US000SYN0001');
     expect(screen.getByText('Basiswert')).toBeVisible();
@@ -92,7 +93,10 @@ describe('TradePlan overview warrant identity', () => {
     );
     expect(
       within(selection).getByRole('link', { name: 'Ausgewählten Optionsschein prüfen' }),
-    ).toHaveAttribute('href', '/product-selection?run_id=selected-run-2');
+    ).toHaveAttribute(
+      'href',
+      '/product-selection?run_id=selected-run-2&trade_plan_id=12345678-0000-4000-8000-000000000001&trade_plan_version_id=version-2',
+    );
     expect(screen.queryByRole('link', { name: 'Produkt auswählen' })).not.toBeInTheDocument();
     expect(screen.getByRole('link', { name: 'Produktauswahl öffnen' })).toBeVisible();
     expect(api.list).toHaveBeenCalledTimes(1);
@@ -101,6 +105,7 @@ describe('TradePlan overview warrant identity', () => {
 
   it('does not mix different selections for the same underlying or replace a historical purchase', async () => {
     const second = plan({ id: '87654321-0000-4000-8000-000000000002' });
+    second.warrant_id = 'other-warrant';
     second.selected_product = {
       ...second.selected_product!,
       run_id: 'other-run',
@@ -128,12 +133,25 @@ describe('TradePlan overview warrant identity', () => {
     ).toHaveAttribute('href', '/trade-management?trade_id=purchased-trade');
   });
 
+  it('keeps an unresolved legacy plan and its purchase visible without an execution handoff', async () => {
+    api.list.mockResolvedValue([
+      plan({ warrant_id: null, selected_product: null, execution: purchased }),
+    ]);
+    show();
+    expect(await screen.findByText(/Optionsschein nicht eindeutig zugeordnet/)).toBeVisible();
+    expect(
+      screen.queryByRole('link', { name: /Produkt auswählen|Produktauswahl öffnen/ }),
+    ).not.toBeInTheDocument();
+    expect(screen.getByRole('link', { name: 'Öffnen' })).toBeVisible();
+    expect(screen.getByRole('region', { name: 'Kaufstatus' })).toHaveTextContent('SYN002');
+  });
+
   it('shows no selection for the current version without borrowing an older purchased warrant', async () => {
     api.list.mockResolvedValue([plan({ selected_product: null, execution: purchased })]);
     show();
     const selection = await screen.findByRole('region', { name: 'Optionsschein-Auswahl' });
     expect(selection).toHaveTextContent(
-      'Für diese Planversion wurde noch kein Optionsschein ausgewählt.',
+      'Für diese Planversion liegt noch kein Auswahlbeleg aus einem Bewertungslauf vor.',
     );
     expect(selection).not.toHaveTextContent('SYN002');
     expect(within(selection).queryByRole('link')).not.toBeInTheDocument();
@@ -145,7 +163,7 @@ describe('TradePlan overview warrant identity', () => {
     show();
     const selection = await screen.findByRole('region', { name: 'Optionsschein-Auswahl' });
     expect(selection).toHaveTextContent('Optionsschein-Auswahl nicht verfügbar.');
-    expect(selection).not.toHaveTextContent('noch kein Optionsschein ausgewählt');
+    expect(selection).not.toHaveTextContent('noch kein Auswahlbeleg');
     expect(selection).not.toHaveTextContent('SYN001');
     expect(within(selection).queryByRole('link')).not.toBeInTheDocument();
   });
@@ -171,7 +189,7 @@ describe('TradePlan overview warrant identity', () => {
       expect(selection).not.toHaveTextContent('SYN002');
       expect(within(selection).getByRole('link')).toHaveAttribute(
         'href',
-        '/product-selection?run_id=selected-run-2',
+        '/product-selection?run_id=selected-run-2&trade_plan_id=12345678-0000-4000-8000-000000000001&trade_plan_version_id=version-2',
       );
     },
   );
@@ -191,7 +209,7 @@ describe('TradePlan overview warrant identity', () => {
       }),
     ]);
     await user.click(screen.getByRole('button', { name: 'Übersicht aktualisieren' }));
-    expect(await screen.findByText('Ausgewählter Optionsschein · Version 3')).toBeVisible();
+    expect(await screen.findByText('Auswahl im Bewertungslauf · Version 3')).toBeVisible();
     expect(screen.queryByText('Synthetischer Call Alpha')).not.toBeInTheDocument();
     expect(
       screen.queryByRole('link', { name: 'Ausgewählten Optionsschein prüfen' }),
@@ -225,7 +243,9 @@ describe('TradePlan overview warrant identity', () => {
     api.list.mockResolvedValue([plan({ selected_product: null })]);
     show();
     expect(
-      await screen.findByText('Für diese Planversion wurde noch kein Optionsschein ausgewählt.'),
+      await screen.findByText(
+        'Für diese Planversion liegt noch kein Auswahlbeleg aus einem Bewertungslauf vor.',
+      ),
     ).toBeVisible();
     await act(async () => {
       finish([plan()]);

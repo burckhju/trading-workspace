@@ -171,12 +171,14 @@ async def test_purchase_consumes_current_selection_and_never_reopens_initial_buy
             await connection.execute(
                 text(
                     "INSERT INTO trade_plans "
-                    "(id, workspace_id, underlying_id, origin_type, candidate_id, "
+                    "(id, workspace_id, underlying_id, warrant_id, origin_type, candidate_id, "
                     "candidate_evaluation_id, created_at, created_by) VALUES "
-                    "(:id, :workspace_id, :underlying_id, 'MANUAL', NULL, NULL, :now, 'test')"
+                    "(:id, :workspace_id, :underlying_id, :warrant_id, 'MANUAL', "
+                    "NULL, NULL, :now, 'test')"
                 ),
                 {
                     "id": trade_plan_id,
+                    "warrant_id": warrant_id,
                     "workspace_id": workspace_id,
                     "underlying_id": underlying_id,
                     "now": now,
@@ -277,6 +279,21 @@ async def test_purchase_consumes_current_selection_and_never_reopens_initial_buy
                 assert overview.execution.status == "NOT_STARTED"
                 assert overview.execution.trades == ()
                 workspace = OperationalWorkspaceReadModel(session)
+                # Legacy evidence remains readable, even when it cannot authorize a new BUY.
+                resolver = SqlAlchemyWorkspaceSelectionResolver(session)
+                async with session.begin_nested() as legacy:
+                    await session.execute(
+                        text("UPDATE trade_plans SET warrant_id = NULL WHERE id = :id"),
+                        {"id": trade_plan_id},
+                    )
+                    assert await workspace._initial_purchase_actions(workspace_id) == []
+                    historical = await resolver.resolve(
+                        workspace_id, current_selection_id, for_capture=False
+                    )
+                    assert historical is not None and historical.product_id == warrant_id
+                    with pytest.raises(ValueError, match="Planschein"):
+                        await resolver.resolve(workspace_id, current_selection_id)
+                    await legacy.rollback()
                 before = await workspace._initial_purchase_actions(workspace_id)
                 assert [action.resource_id for action in before] == [current_selection_id]
                 assert before[0].product_id == warrant_id

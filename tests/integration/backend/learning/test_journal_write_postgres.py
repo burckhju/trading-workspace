@@ -110,6 +110,7 @@ async def planned_purchase(client, pid):
         "/api/v1/trade-plans",
         json={
             "origin_type": "MANUAL",
+            "warrant_id": pid,
             "underlying_id": underlying_id,
             "thesis": "Synthetic planned journal and retention qualification",
             "entry": {"type": "PRICE", "currency": "EUR", "price": "100"},
@@ -410,7 +411,7 @@ def test_actual_exit_to_journal_evidence_lesson_and_execution_correction(journal
             assert (await command(client, cancelled, first(rid), status=404))[
                 "code"
             ] == "JOURNAL_NOT_FOUND"
-        with pytest.raises(AssertionError, match="journal provenance exists"):
+        with pytest.raises(AssertionError, match="Stored TradePlan warrant bindings exist"):
             await asyncio.to_thread(_migrate, url, "20261012_0045", action="downgrade")
 
     asyncio.run(exercise())
@@ -465,6 +466,9 @@ def test_parallel_commands_have_one_winner_or_exact_retry_receipt(journal_databa
             )
             assert sorted(r.status_code for r in responses) == [200, 409]
             assert len((await history(client, tid))["versions"]) == 2
+        # The external trade has no plan binding, so the journal's own guard is reached.
+        with pytest.raises(AssertionError, match="journal provenance exists"):
+            await asyncio.to_thread(_migrate, url, "20261012_0045", action="downgrade")
 
     asyncio.run(exercise())
 

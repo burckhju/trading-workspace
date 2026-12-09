@@ -93,6 +93,7 @@ test("historical currency is reused through an explicit initial BUY, additional 
       data: {
         origin_type: "MANUAL",
         underlying_id: underlying.id,
+        warrant_id: warrant.id,
         thesis: "Synthetic UX1 workflow",
         entry: { type: "PRICE", currency: "EUR", price: "100" },
         invalidation: { stop_price: "95" },

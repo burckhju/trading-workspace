@@ -5,9 +5,10 @@ from __future__ import annotations
 from collections.abc import Sequence
 from uuid import UUID
 
-from sqlalchemy import select
+from sqlalchemy import Subquery, select
 from sqlalchemy.ext.asyncio import AsyncSession
 
+from app.features.product.persistence.models import WarrantModel
 from app.features.product_selection.domain.models import (
     ProductEvaluation,
     ProductSelection,
@@ -34,6 +35,30 @@ from app.features.product_selection.persistence.models import (
     ProductUniverseOmissionModel,
 )
 from app.features.product_selection.service.universe import UniverseOmission
+from app.features.trade_plan.persistence.models import TradePlanModel, TradePlanVersionModel
+
+
+def bound_run_warrants(workspace_id: UUID) -> Subquery:
+    """Resolve plan identity for actionable runs across FT-008 and FT-009."""
+    return (
+        select(ProductSelectionRunModel.id.label("run_id"), TradePlanModel.warrant_id)
+        .select_from(ProductSelectionRunModel)
+        .join(
+            TradePlanVersionModel,
+            TradePlanVersionModel.id == ProductSelectionRunModel.trade_plan_version_id,
+        )
+        .join(TradePlanModel, TradePlanModel.id == TradePlanVersionModel.trade_plan_id)
+        .join(WarrantModel, WarrantModel.id == TradePlanModel.warrant_id)
+        .where(
+            ProductSelectionRunModel.workspace_id == workspace_id,
+            TradePlanModel.workspace_id == workspace_id,
+            TradePlanModel.id == ProductSelectionRunModel.trade_plan_id,
+            TradePlanModel.underlying_id == ProductSelectionRunModel.underlying_id,
+            WarrantModel.workspace_id == workspace_id,
+            WarrantModel.underlying_id == TradePlanModel.underlying_id,
+        )
+        .subquery("bound_run_warrants")
+    )
 
 
 class SqlAlchemyProductSelectionRunRepository:
@@ -51,6 +76,12 @@ class SqlAlchemyProductSelectionRunRepository:
             )
         )
         return run_from_model(model) if model else None
+
+    async def bound_warrant_id(self, workspace_id: UUID, run_id: UUID) -> UUID | None:
+        bindings = bound_run_warrants(workspace_id)
+        return await self._session.scalar(
+            select(bindings.c.warrant_id).where(bindings.c.run_id == run_id)
+        )
 
     async def list_for_trade_plan_version(
         self, workspace_id: UUID, version_id: UUID

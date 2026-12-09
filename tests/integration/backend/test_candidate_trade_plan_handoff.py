@@ -43,6 +43,7 @@ class CandidateOriginGateway:
     def __init__(self, underlying_id: UUID) -> None:
         self.underlying_id = underlying_id
         self.candidate_origin = AsyncMock(return_value=underlying_id)
+        self.require_warrant = AsyncMock()
         self.manual_underlying = AsyncMock(return_value=underlying_id)
 
 
@@ -80,6 +81,7 @@ async def test_qualified_ready_candidate_handoff_keeps_exact_evaluation_provenan
     workspace_id = uuid4()
     underlying_id = uuid4()
     candidate_id = uuid4()
+    warrant_id = uuid4()
     first_evaluation_id = uuid4()
     later_evaluation_id = uuid4()
     actor = uuid4()
@@ -98,11 +100,14 @@ async def test_qualified_ready_candidate_handoff_keeps_exact_evaluation_provenan
         workspace_id=workspace_id,
         candidate_id=candidate_id,
         candidate_evaluation_id=first_evaluation_id,
+        warrant_id=warrant_id,
         actor=actor,
         correlation_id="post-d01-golden-path-extension-02",
         **_trade_plan_payload(),
     )
 
+    assert plan.warrant_id == warrant_id
+    origins.require_warrant.assert_awaited_once_with(workspace_id, underlying_id, warrant_id)
     assert plan.workspace_id == workspace_id
     assert plan.underlying_id == underlying_id
     assert plan.origin_type is TradePlanOriginType.CANDIDATE_EVALUATION

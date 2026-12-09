@@ -40,6 +40,12 @@ class ProductSelectionCommandService:
             if evaluation is None:
                 raise ValueError("product evaluation not found for run")
 
+            bound_warrant = await self._uow.runs.bound_warrant_id(workspace_id, run.id)
+            if bound_warrant != evaluation.warrant_id:
+                raise ValueError(
+                    "Product evaluation does not belong to the trade plan's bound warrant"
+                )
+
             selection = ProductSelection.from_user_decision(
                 id=uuid4(),
                 run=run,

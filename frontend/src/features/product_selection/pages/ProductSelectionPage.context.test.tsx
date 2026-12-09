@@ -48,7 +48,7 @@ const run: ProductSelectionRunDetailResponse = {
     {
       id: 'evaluation',
       run_id: '00000000-0000-4000-8000-000000000101',
-      warrant_id: 'warrant',
+      warrant_id: selectionPlanFixture.plan.warrant_id!,
       warrant_terms_version_id: 'terms-v1',
       warrant_listing_id: 'listing',
       evaluated_at: '2026-10-25T12:00:00Z',
@@ -63,6 +63,18 @@ const run: ProductSelectionRunDetailResponse = {
   ],
   universe_omissions: [],
   selection: null,
+};
+
+const savedSelection: ProductSelectionRunDetailResponse = {
+  ...run,
+  selection: {
+    id: 'saved-selection',
+    run_id: run.run.id,
+    product_evaluation_id: run.evaluations[0].id,
+    selected_at: run.run.evaluated_at,
+    selected_by: 'actor',
+    rationale: 'Bereits ausdrücklich ausgewählt',
+  },
 };
 
 function deferred<T>() {
@@ -357,18 +369,23 @@ describe('reuse of a single saved selection run', () => {
     expect(purchase).not.toHaveBeenCalled();
   });
 
+  it.each([null, 'different-warrant'])(
+    'blocks purchase deep links when the plan binding is %s',
+    async (warrantId) => {
+      vi.mocked(tradePlanApiClient.get).mockResolvedValue({
+        ...plan,
+        plan: { ...plan.plan, warrant_id: warrantId },
+      });
+      vi.mocked(productSelectionApiClient.get).mockResolvedValue(savedSelection);
+      renderContext(`/product-selection?run_id=${run.run.id}#purchase`);
+      expect(await screen.findByRole('alert')).toHaveTextContent('Kauferfassung ist gesperrt');
+      expect(screen.queryByRole('link', { name: 'Kauf erfassen' })).not.toBeInTheDocument();
+      expect(screen.queryByLabelText('Kaufmenge')).not.toBeInTheDocument();
+      expect(tradeManagementApiClient.executionCurrencyPreview).not.toHaveBeenCalled();
+    },
+  );
+
   it('reuses the saved explicit selection without pre-filling purchase quantity or execution price', async () => {
-    const savedSelection: ProductSelectionRunDetailResponse = {
-      ...run,
-      selection: {
-        id: 'saved-selection',
-        run_id: run.run.id,
-        product_evaluation_id: run.evaluations[0].id,
-        selected_at: run.run.evaluated_at,
-        selected_by: 'actor',
-        rationale: 'Bereits ausdrücklich ausgewählt',
-      },
-    };
     vi.mocked(productSelectionApiClient.get).mockResolvedValue(savedSelection);
     vi.mocked(productSelectionApiClient.listForTradePlanVersion).mockResolvedValue([run.run]);
     const purchase = vi.spyOn(tradeManagementApiClient, 'purchaseFromSelection');
@@ -432,6 +449,24 @@ describe('reuse of a single saved selection run', () => {
       expect(productSelectionApiClient.select).not.toHaveBeenCalled();
     },
   );
+
+  it('keeps the original plan pinned when explicitly opening a historical run with contradictory references', async () => {
+    vi.mocked(productSelectionApiClient.listForTradePlanVersion).mockResolvedValue([
+      run.run,
+      { ...run.run, id: 'another-run' },
+    ]);
+    vi.mocked(productSelectionApiClient.get).mockResolvedValue({
+      ...run,
+      run: { ...run.run, trade_plan_id: 'another-plan' },
+    });
+    const user = userEvent.setup();
+    renderContext();
+    await ready();
+    await user.click(screen.getByRole('button', { name: new RegExp(run.run.id) }));
+    expect(await screen.findByRole('alert')).toHaveTextContent('Der gespeicherte Run passt nicht');
+    expect(tradePlanApiClient.get).toHaveBeenCalledTimes(1);
+    expect(screen.queryByRole('link', { name: 'Kauf erfassen' })).not.toBeInTheDocument();
+  });
 
   it('allows an explicit read retry after the automatic read fails without creating a new run', async () => {
     vi.mocked(productSelectionApiClient.listForTradePlanVersion).mockResolvedValue([run.run]);
@@ -692,10 +727,9 @@ it('discards the old purchase date explicitly when evaluating a new run and rout
     run: { ...run.run, id: 'new-saved-run' },
     evaluations: run.evaluations.map((evaluation) => ({ ...evaluation, run_id: 'new-saved-run' })),
   };
-  vi.mocked(productSelectionApiClient.get).mockResolvedValue({
-    ...run,
-    selection: originalSelection,
-  });
+  vi.mocked(productSelectionApiClient.get).mockImplementation(async (id) =>
+    id === nextRun.run.id ? nextRun : { ...run, selection: originalSelection },
+  );
   vi.mocked(productSelectionApiClient.start).mockResolvedValue(nextRun);
   vi.mocked(productSelectionApiClient.select).mockResolvedValue({
     ...nextRun,
@@ -716,7 +750,7 @@ it('discards the old purchase date explicitly when evaluating a new run and rout
   await ready();
   expect(confirm).toHaveBeenCalledOnce();
   expect(screen.getByTestId('current-route')).toHaveTextContent('?run_id=new-saved-run');
-  await user.click(screen.getByRole('button', { name: 'Dieses Produkt auswählen' }));
+  await user.click(await screen.findByRole('button', { name: 'Dieses Produkt auswählen' }));
   await user.type(
     screen.getByLabelText('Begründung (erforderlich bei nicht bewertbar)'),
     'Neu geprüft',

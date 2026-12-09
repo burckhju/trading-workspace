@@ -3,11 +3,16 @@ import { MemoryRouter, useNavigate } from 'react-router-dom';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 
 import { candidateApiClient } from '../../candidate/services/client';
+import { warrantApiClient } from '../../product/services/client';
+import { warrantFixture } from '../test/warrantFixture';
 import { marketApiClient } from '../../market/services/client';
 import type { UnderlyingDetailResponse } from '../../market/types/api';
 import { tradePlanApiClient } from '../services/client';
 import { TradePlanWorkflowPage } from './TradePlanWorkflowPage';
 
+vi.mock('../../product/services/client', () => ({
+  warrantApiClient: { list: vi.fn(), get: vi.fn() },
+}));
 vi.mock('../../market/services/client', () => ({
   marketApiClient: { searchUnderlyings: vi.fn(), getUnderlying: vi.fn() },
 }));
@@ -69,6 +74,8 @@ describe('TradePlanWorkflowPage', () => {
       offset: 0,
       limit: 10,
     });
+    vi.mocked(warrantApiClient.list).mockResolvedValue([warrantFixture(apple.id)]);
+    vi.mocked(warrantApiClient.get).mockResolvedValue(warrantFixture(apple.id));
     marketApi.getUnderlying.mockResolvedValue(apple);
     candidateApi.list.mockResolvedValue([
       {
@@ -101,6 +108,49 @@ describe('TradePlanWorkflowPage', () => {
     expect(screen.getByLabelText('Handelsidee und Begründung')).toBeInTheDocument();
   });
 
+  it('requires an explicit choice between warrants on the same underlying', async () => {
+    const other = warrantFixture(apple.id, 'warrant-b');
+    vi.mocked(warrantApiClient.list).mockResolvedValue([
+      warrantFixture(apple.id),
+      other,
+      warrantFixture('other-underlying', 'outside'),
+      { ...warrantFixture(apple.id, 'inactive'), lifecycle_status: 'INACTIVE' },
+    ]);
+    mount('/trade-plans?underlying_id=underlying-apple');
+    const select = await screen.findByLabelText('Optionsschein für diesen Tradeplan');
+    expect(select).toHaveValue('');
+    expect(
+      screen.getByRole('option', { name: /Synthetischer Schein warrant-a · ISIN DE000SYN0001/ }),
+    ).toBeVisible();
+    expect(
+      screen.getByRole('option', { name: /Synthetischer Schein warrant-b · ISIN DE000SYN0002/ }),
+    ).toBeVisible();
+    expect(screen.queryByRole('option', { name: /outside/ })).not.toBeInTheDocument();
+    expect(screen.getByRole('option', { name: /inactive.*Inaktiv/ })).toBeVisible();
+    const save = screen.getByRole('button', { name: 'Tradeplan als Entwurf speichern' });
+    expect(save).toBeDisabled();
+    fireEvent.change(select, { target: { value: other.id } });
+    expect(select).toHaveValue(other.id);
+    expect(save).toBeEnabled();
+  });
+
+  it('reuses the exact catalogue warrant without searching or choosing again', async () => {
+    vi.mocked(warrantApiClient.get).mockResolvedValue(warrantFixture(apple.id, 'warrant-b'));
+    mount('/trade-plans?warrant_id=warrant-b');
+    const select = await screen.findByLabelText('Optionsschein für diesen Tradeplan');
+    expect(select).toHaveValue('warrant-b');
+    expect(select).toBeDisabled();
+    expect(warrantApiClient.list).not.toHaveBeenCalled();
+    expect(screen.queryByLabelText('Basiswert suchen')).not.toBeInTheDocument();
+  });
+
+  it('rejects contradicting catalogue and underlying references before displaying the form', async () => {
+    mount('/trade-plans?warrant_id=warrant-a&underlying_id=another-stock');
+    expect(await screen.findByRole('alert')).toHaveTextContent('Optionsschein');
+    expect(warrantApiClient.list).not.toHaveBeenCalled();
+    expect(screen.queryByLabelText('Handelsidee und Begründung')).not.toBeInTheDocument();
+  });
+
   it('shows the exact candidate evaluation and its underlying as readable context', async () => {
     mount('/trade-plans?candidate_id=candidate-1&candidate_evaluation_id=evaluation-1');
     expect(screen.queryByLabelText('Basiswert suchen')).not.toBeInTheDocument();
@@ -115,6 +165,8 @@ describe('TradePlanWorkflowPage', () => {
     '?candidate_evaluation_id=evaluation-1',
     '?candidate_id=&candidate_evaluation_id=evaluation-1',
     '?underlying_id=',
+    '?warrant_id=',
+    '?warrant_id=warrant-a&warrant_id=warrant-b',
     '?underlying_id=underlying-apple&underlying_id=other',
   ])(
     'rejects incomplete or ambiguous origin %s without silently selecting another one',

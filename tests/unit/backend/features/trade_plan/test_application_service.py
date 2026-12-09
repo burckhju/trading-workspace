@@ -79,6 +79,7 @@ class FakeUow:
 class FakeOrigins:
     def __init__(self, underlying_id=None):
         self.underlying_id = underlying_id or uuid4()
+        self.require_warrant = AsyncMock()
         self.manual_underlying = AsyncMock(return_value=self.underlying_id)
         self.candidate_origin = AsyncMock(return_value=self.underlying_id)
 
@@ -89,10 +90,17 @@ async def test_create_manual_persists_durable_plan_and_first_draft_version():
     service = TradePlanService(uow=uow, origins=origins)
     workspace_id, underlying_id, actor = uuid4(), origins.underlying_id, uuid4()
 
+    warrant_id = uuid4()
     plan, current = await service.create_manual(
-        workspace_id=workspace_id, underlying_id=underlying_id, actor=actor, **payload()
+        workspace_id=workspace_id,
+        underlying_id=underlying_id,
+        warrant_id=warrant_id,
+        actor=actor,
+        **payload(),
     )
 
+    assert plan.warrant_id == warrant_id
+    origins.require_warrant.assert_awaited_once_with(workspace_id, underlying_id, warrant_id)
     assert plan.origin_type is TradePlanOriginType.MANUAL
     assert current.version == 1 and current.status is TradePlanStatus.DRAFT
     origins.manual_underlying.assert_awaited_once_with(workspace_id, underlying_id)
@@ -108,14 +116,20 @@ async def test_create_from_candidate_keeps_exact_evaluation_provenance():
     service = TradePlanService(uow=uow, origins=origins)
     workspace_id, candidate_id, evaluation_id, actor = (uuid4() for _ in range(4))
 
+    warrant_id = uuid4()
     plan, _ = await service.create_from_candidate(
         workspace_id=workspace_id,
         candidate_id=candidate_id,
         candidate_evaluation_id=evaluation_id,
+        warrant_id=warrant_id,
         actor=actor,
         **payload(),
     )
 
+    assert plan.warrant_id == warrant_id
+    origins.require_warrant.assert_awaited_once_with(
+        workspace_id, origins.underlying_id, warrant_id
+    )
     assert plan.candidate_id == candidate_id
     assert plan.candidate_evaluation_id == evaluation_id
     assert plan.underlying_id == origins.underlying_id

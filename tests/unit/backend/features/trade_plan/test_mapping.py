@@ -29,6 +29,7 @@ def test_trade_plan_mapping_round_trip_preserves_candidate_provenance() -> None:
         id=uuid4(),
         workspace_id=uuid4(),
         underlying_id=uuid4(),
+        warrant_id=uuid4(),
         origin_type=TradePlanOriginType.CANDIDATE_EVALUATION,
         candidate_id=uuid4(),
         candidate_evaluation_id=uuid4(),

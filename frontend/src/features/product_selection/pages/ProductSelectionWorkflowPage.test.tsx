@@ -7,6 +7,9 @@ import { selectionPlanFixture } from '../test/planContextFixtures';
 import { ProductSelectionWorkflowPage } from './ProductSelectionWorkflowPage';
 
 const approvedPlan = {
+  warrant_name: 'Synthetic Plan Call',
+  warrant_id: 'warrant',
+  warrant_isin: 'DE000DX12345',
   id: '00000000-0000-4000-8000-000000000201',
   underlying_id: '00000000-0000-4000-8000-000000000301',
   origin_type: 'MANUAL',
@@ -69,7 +72,7 @@ describe('ProductSelectionWorkflowPage', () => {
       </MemoryRouter>,
     );
 
-    expect(await screen.findByRole('heading', { name: 'DAX' })).toBeInTheDocument();
+    expect(await screen.findByRole('heading', { name: 'Synthetic Plan Call' })).toBeInTheDocument();
     expect(screen.getByText('TP-00000000')).toBeInTheDocument();
     expect(screen.queryByLabelText('TradePlan-ID')).not.toBeInTheDocument();
     expect(screen.queryByLabelText('TradePlanVersion-ID')).not.toBeInTheDocument();
@@ -110,6 +113,7 @@ it('uses the exact selected product name with WKN/ISIN, not the plan reference o
     underlying_name: 'DAX',
     underlying_isin: 'DE0008469008',
     underlying_wkn: '846900',
+    warrant_name: 'Selected DAX Call',
     selected_product: {
       run_id: 'selected-run',
       product_evaluation_id: 'evaluation',
@@ -129,10 +133,10 @@ it('uses the exact selected product name with WKN/ISIN, not the plan reference o
   );
   expect(await screen.findByRole('heading', { name: 'Selected DAX Call' })).toBeInTheDocument();
   expect(screen.getByText(/WKN DX1234/)).toHaveTextContent('DE000DX12345');
-  expect(screen.getByText('Basiswert: DAX')).toBeInTheDocument();
+  expect(screen.getByText(/Basiswert: DAX/)).toBeInTheDocument();
   expect(screen.getByRole('link', { name: 'Ausgewähltes Produkt öffnen' })).toHaveAttribute(
     'href',
-    '/product-selection?run_id=selected-run',
+    `/product-selection?run_id=selected-run&trade_plan_id=${approvedPlan.id}&trade_plan_version_id=${approvedPlan.latest_version_id}`,
   );
   expect(fetchMock).toHaveBeenCalledTimes(1);
 });
@@ -181,7 +185,7 @@ it('offers the earlier approved version explicitly while latest is a draft, with
       <ProductSelectionWorkflowPage />
     </MemoryRouter>,
   );
-  expect(await screen.findByRole('heading', { name: 'DAX' })).toBeInTheDocument();
+  expect(await screen.findByRole('heading', { name: 'Synthetic Plan Call' })).toBeInTheDocument();
   expect(
     screen.getByRole('link', { name: 'Produktauswahl für diesen Tradeplan öffnen' }),
   ).toHaveAttribute(
@@ -195,5 +199,36 @@ it('offers the earlier approved version explicitly while latest is a draft, with
   expect(screen.getByText('3')).toBeInTheDocument();
   expect(
     screen.queryByRole('link', { name: 'Ausgewähltes Produkt öffnen' }),
+  ).not.toBeInTheDocument();
+});
+
+it('keeps a legacy selection available as history while its plan has no bound warrant', async () => {
+  vi.spyOn(globalThis, 'fetch').mockResolvedValue(
+    Response.json([
+      {
+        ...approvedPlan,
+        underlying_name: 'Synthetic stock',
+        warrant_id: null,
+        selected_product: {
+          run_id: 'old-run',
+          warrant_id: 'historical-warrant',
+          isin: 'DE000SYN0001',
+        },
+      },
+    ]),
+  );
+  render(
+    <MemoryRouter>
+      <ProductSelectionWorkflowPage />
+    </MemoryRouter>,
+  );
+  expect(
+    await screen.findByRole('link', { name: 'Historischen Auswahlbeleg ansehen' }),
+  ).toHaveAttribute(
+    'href',
+    `/product-selection?run_id=old-run&trade_plan_id=${approvedPlan.id}&trade_plan_version_id=${approvedPlan.latest_version_id}`,
+  );
+  expect(
+    screen.queryByRole('link', { name: 'Produktauswahl für diesen Tradeplan öffnen' }),
   ).not.toBeInTheDocument();
 });

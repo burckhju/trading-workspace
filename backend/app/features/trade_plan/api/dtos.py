@@ -6,7 +6,7 @@ from datetime import datetime
 from decimal import Decimal
 from uuid import UUID
 
-from pydantic import BaseModel, Field, model_validator
+from pydantic import BaseModel, ConfigDict, Field, model_validator
 
 from app.features.trade_plan.domain.enums import (
     EntryType,
@@ -46,6 +46,8 @@ class RiskAssumptionsRequest(BaseModel):
 
 
 class TradePlanContentRequest(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+
     thesis: str = Field(min_length=1, max_length=12000)
     entry: EntryPlanRequest
     invalidation: InvalidationPlanRequest
@@ -54,6 +56,7 @@ class TradePlanContentRequest(BaseModel):
 
 
 class CreateTradePlanRequest(TradePlanContentRequest):
+    warrant_id: UUID
     origin_type: TradePlanOriginType
     underlying_id: UUID | None = None
     candidate_id: UUID | None = None
@@ -119,6 +122,7 @@ class RiskAssumptionsResponse(BaseModel):
 
 class TradePlanSummaryResponse(BaseModel):
     id: UUID
+    warrant_id: UUID | None
     underlying_id: UUID
     origin_type: TradePlanOriginType
     candidate_id: UUID | None
