@@ -244,11 +244,17 @@ test("synthetic post-trade review keeps plan, year-boundary result and separate 
   for (const width of [1280, 390, 320]) {
     await page.setViewportSize({ width, height: 900 });
     await expect(bookings).toBeVisible();
-    expect(
-      await page.evaluate(
-        () => document.documentElement.scrollWidth <= window.innerWidth,
-      ),
-    ).toBe(true);
+    // ResponsiveContainer applies ResizeObserver updates after the viewport change.
+    // Keep the strict no-overflow condition while awaiting the rendered layout.
+    await expect
+      .poll(
+        () =>
+          page.evaluate(
+            () => document.documentElement.scrollWidth - window.innerWidth,
+          ),
+        { message: `Kein horizontaler Überlauf bei ${width}px` },
+      )
+      .toBeLessThanOrEqual(0);
   }
   await expect(firstAssessment).toHaveValue("NOT_ASSESSABLE");
   expect(audit.contextReads).toHaveLength(1);

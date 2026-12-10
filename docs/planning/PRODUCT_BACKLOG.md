@@ -3885,7 +3885,7 @@ historischer PR von diesem Auftrag unberührt.
 
 <a id="pb-019-review-context"></a>
 
-**Beauftragter Übersichtsschritt vom 09.12.2026 — eigener Branch, keine Auslieferung:**
+**Beauftragter Übersichtsschritt vom 09.12.2026 — integriert, PC-Lieferschnitt v1.5.64:**
 Vor den bestehenden Bewertungsfeldern werden die exakt gebundene ursprüngliche
 Planversion, getrennte datierte Änderungen, tatsächliche Käufe/Teilverkäufe,
 getrennte Optionsschein-/Basiswertdiagramme und das vollständige Bruttoergebnis
@@ -3898,17 +3898,36 @@ Finalisierungen, Quellenfingerprints oder Erkenntnisübergaben.
 dokumentieren diesen abgegrenzten Auftrag. Genau ein späterer Vergleich
 „erste Teilverkaufsmenge bis zum tatsächlichen Vollausstieg halten“ ist dort
 vorbereitet; fehlende Preis-/Zeit-/Produktstatusbasis bleibt „Nicht belastbar
-berechenbar“. Dieser Branch führt noch keine Szenariorechnung ein. Der allgemeine
+berechenbar“. Dieser Schnitt führt noch keine Szenariorechnung ein. Der allgemeine
 M7-Bewertungsmaßstab und die menschliche Fachabnahme bleiben offen. Der
-Übergabenachweis liegt in [Entwurfs-PR #392](https://github.com/burckhju/trading-workspace/pull/392)
-auf `feature/post-trade-plan-verlauf-ergebnis`: dort sind der abschließende
-Head und dessen tatsächliche CI-Ergebnisse getrennt gebunden. Die lokale
-Qualifikation umfasst 2.898 Frontendtests mit vollständigem Qualitätsgate,
-882 betroffene Backend-Ownerfälle, zusätzliche Kontextfälle und 16 synthetische
-Browserfälle. Der vollständige Backend-/PostgreSQL-Nachweis bleibt an die
-regulären PR-Gates gebunden; der lokale Volltest wurde wegen der unverändert
-greifenden Grenze für private Ausgaben außerhalb von Git-Checkouts beendet.
-Main, Version und PC-Betrieb sind dadurch nicht geändert.
+Übergabenachweis liegt in [PR #392](https://github.com/burckhju/trading-workspace/pull/392):
+Head `8f49eb780d55041e2ea27a39318f3620590a652d` bestand 6.754 Backendtests
+mit 90,27 % Coverage, 2.898 Frontendtests und sämtliche regulären CI-Gates.
+Der vollständige Smoke enthält einen ausgewiesenen Warrant-Admin-Fall, der erst
+im vorgesehenen Wiederholungsversuch bestand; seine Ursache ist nicht festgestellt.
+Die neuen Kontextfälle, der Chart-Fallback und die beiden nativen Journal-/Historyfälle
+bestanden ohne Wiederholung. Fünf lesende Abschnitte ließen die Datenbank unverändert.
+Die Nachweise bleiben an diesen Head gebunden.
+
+Nach der Nutzerfreigabe „wenn grün mergen und für den pc bereitstellen“ wurde
+PR #392 mit `0d21146549b913fb3cf126c2e143280f3a18ec7e` in Main integriert.
+Der danach integrierte [gemeinsame Versionsschnitt v1.5.64](../releases/V1.5.64-MANAGED-GETTEX-OPT-IN.md)
+aus [PR #390](https://github.com/burckhju/trading-workspace/pull/390) enthält den
+Nachbereitungsschritt vollständig. Sein Main-Commit ist
+`5fda1a7f0f9cda6f3339abeee0d1a8baf074e46c`; seine eigenen drei erfolgreichen
+Main-Pushgates sind Voraussetzung für den unveränderten Publisher. Erst der
+zurückgelesene Tag mit vollständigem Commit wird mit dem dazu qualifizierten
+neuen Linux-Launcher übergeben. Der normale Updateaufruf erhält die Einstellungen;
+eine gettex-Aktivierung folgt nicht aus diesem Nachbereitungsauftrag.
+
+Der verbleibende [PR #393](https://github.com/burckhju/trading-workspace/pull/393)
+beschränkt sich auf die Reflow-Synchronisierung der bestehenden strikten
+Überlaufprüfung im synthetischen Browsertest und diese Statusdokumentation.
+Anwendungscode, Paketversionen, Migrationen und Updatevertrag bleiben dabei
+unverändert. Seine Qualifikation auf dem gemeinsamen Stand und sein Merge
+folgen getrennt; der Merge erfolgt nach Veröffentlichung von v1.5.64.
+Integration, Veröffentlichung und tatsächlich bestätigte PC-Installation
+bleiben getrennte Nachweise; dieser Auftrag führt keinen Eingriff auf dem PC aus.
 
 <details>
 <summary>Historische Nachträge – damaliger Umfang, keine aktuelle Handlungsanweisung</summary>

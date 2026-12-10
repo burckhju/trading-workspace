@@ -10,6 +10,17 @@ aus PR #389. Der separate Branch heißt
 `feature/post-trade-plan-verlauf-ergebnis`. Arbeits- und Abnahmestatus bleiben
 im [Product Backlog, PB-019](../planning/PRODUCT_BACKLOG.md#pb-019-review-context).
 
+Der anschließende Nutzerauftrag gibt den Merge bei grünen Prüfungen und die
+PC-Bereitstellung frei. PR #392 wurde mit
+`0d21146549b913fb3cf126c2e143280f3a18ec7e` integriert. Der danach parallel
+integrierte [gemeinsame Versionsschnitt v1.5.64](../releases/V1.5.64-MANAGED-GETTEX-OPT-IN.md)
+aus PR #390 enthält diese Nachbereitung vollständig; sein Main-Commit ist
+`5fda1a7f0f9cda6f3339abeee0d1a8baf074e46c`. Dessen eigene Main-Gates und
+zurückgelesener Tag bestimmen die PC-Bereitstellung. Wegen des gleichzeitig
+geänderten Updatehelfervertrags ist der dazu qualifizierte neue Launcher nötig.
+Der normale Updateaufruf erhält die bestehenden Einstellungen; der
+Nachbereitungsauftrag aktiviert keine zusätzliche gettex-Automatik.
+
 Die Erweiterung verwendet bestehende Quellen und Berechnungen. Sie ergänzt
 keine Handelsentscheidung und keinen Bewertungsmaßstab. Die spätere
 Kursentwicklung dient dem Lernen; die vier Bewertungen werden weiterhin nur
@@ -212,10 +223,23 @@ Nichtmutation.
 
 ### Technische Prüfungen und Ergebnisbindung
 
-Die Brancharbeit wird in [Entwurfs-PR #392](https://github.com/burckhju/trading-workspace/pull/392)
-übergeben. Dessen Prüfprotokoll nennt den abschließenden vollständigen Head,
+Die Umsetzung ist in [PR #392](https://github.com/burckhju/trading-workspace/pull/392)
+integriert. Dessen Prüfprotokoll nennt den abschließenden vollständigen Head,
 die tatsächlichen CI-Läufe und deren Ergebnisse. Nur zum jeweiligen Head
 gehörende Prüfungen gelten als Nachweis; ältere grüne Läufe sind kein Ersatz.
+
+Der nachfolgende [PR #393](https://github.com/burckhju/trading-workspace/pull/393)
+wartet im vorhandenen Browsertest nach einem Viewportwechsel auf das gerenderte
+Layout: Die Bedingung bleibt `scrollWidth - innerWidth <= 0`, ohne Pixeltoleranz
+oder geänderte Test-Timeouts und Retryregeln. Eine frühere Einzelmessung rund
+fünf Millisekunden nach dem Wechsel auf 320 Pixel war einmal fehlgeschlagen;
+der automatische Retry bestand. Auf dem isolierten Korrekturhead `282ee5b8`
+bestand der Smoke mit 211 Fällen ohne Flake. Die anschließende Aktualisierung
+auf den gemeinsamen Versionsstand benötigt eigene PR-Gates. Dieser Test- und
+Statusnachtrag wird erst nach Veröffentlichung von v1.5.64 integriert, damit
+er den bestehenden Publisher nicht durch einen neueren Main ohne die drei
+erforderlichen natürlichen Pushläufe blockiert. Er ändert keinen Anwendungscode,
+keine Version und keinen Updatevertrag.
 
 Bei der lokalen Qualifikation am 09.12.2026 wurden folgende Prüfungen
 erfolgreich ausgeführt:
