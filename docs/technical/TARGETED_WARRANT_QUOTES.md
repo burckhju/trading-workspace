@@ -112,6 +112,37 @@ einzelne Backendinstanz vorgesehen. Ein expliziter Monitoringlauf über
 unabhängig gestartete Backendprozesse teilen dieses Register nicht. Der rein
 lesende Linux-Helper ruft keinen Monitoringlauf auf.
 
+### Anbieterwartefrist und fällige Depotpositionen
+
+Der private Issuer-Renderer gibt seine verbleibende gemeinsame Anbieterfrist
+als begrenzte ganze Sekunden weiter. `ISSUER_RENDERER_THROTTLED` benennt eine
+lokale Pause; `cause_reason` erhält den ursprünglichen sicheren Fehlercode.
+`ISSUER_RENDERER_BUSY` bezeichnet die belegte lokale Belegung und verwendet
+den bestehenden Mindestabstand von 15 Sekunden. Während einer bekannten
+Anbieterpause beginnt der Discovery-Client weder einen weiteren öffentlichen
+HTTP-Produktabruf noch einen Rendereraufruf. Ein wartender Aufruf verlängert
+die ursprüngliche Rendererfrist nicht.
+
+Die Transportgrenze akzeptiert nur Restfristen von 1 bis 3.600 ganzen Sekunden
+und bekannte Ursachencodes. Antworten älterer Renderer ohne Restfrist behalten
+den konservativen bisherigen Fehlerpfad. Tatsächliche Zugangs-, Terms- und
+Transportfehler bleiben Fehler; ihr reguläres Wiederholungsintervall wird nur
+bei einer längeren erforderlichen Anbieterpause verlängert. Bloß wartende
+Folgejobs werden `DEFERRED`, behalten den konkreten Grund und erhalten ihren
+nächsten Termin anhand der verbleibenden Frist. Warten erhöht keine Fehlerzahl
+und behauptet keine Erholung. Der unbeaufsichtigte Renderer akzeptiert keine
+Bedingungen und schreibt keinen Zustimmungszustand.
+
+Die beiden Quote-Lanes prüfen nach einer Katalogaufgabe ohne offene Position
+einen endlichen Snapshot inzwischen fälliger gehaltener Produkte. Dabei gilt
+die neueste Katalogzuordnung; vorhandene Jobfristen und die einzelne laufende
+Aufgabe pro Lane bleiben maßgeblich. Anschließend wird die ursprüngliche
+Katalogliste fortgesetzt. Dadurch kann ihr langer Rest eine erneut fällige
+Depotposition nicht bis zum nächsten vollständigen Durchlauf zurückstellen.
+Ein bereits laufender langsamer Anbieterjob oder ein langer Block ausschließlich
+gehaltener Produkte wird nicht unterbrochen; dies ist keine allgemeine harte
+Laufzeitgarantie.
+
 ### API und Zwecke
 
 `GET /api/v1/position-monitoring/trades/{trade_id}/quote-acquisition` liest die
@@ -197,6 +228,13 @@ ausdrücklichen POST mit dem angezeigten Zweck. Die automatische Versorgung
 benötigt diesen Button nicht. Bei fehlender Route oder einem fehlenden Fachbeleg
 erscheint der konkrete Grund; die Anzeige fordert keine erneute Produkteingabe.
 
+Der bestehende allgemeine Monitoringstatus wird ebenfalls rein lesend erneuert,
+15 Sekunden nach Abschluss des vorherigen Reads. Ein einzelner Statusread hat
+ein Zeitbudget von zehn Sekunden. Es gibt keine überlappenden Reads; beim
+Verlassen der Ansicht werden Request und Timer beendet. Bei einem Lesefehler
+verschwinden frühere positive Laufangaben, bis wieder ein erfolgreicher Read
+vorliegt. Dieser GET startet weder Kursabruf noch Monitoring oder Zustellung.
+
 ## Spätere Linux-Abnahme: ausschließlich lesen
 
 Diese Befehle sind für die spätere freigegebene Installation des neuen Standes
@@ -241,13 +279,43 @@ Pro Schein sind diese Felder maßgeblich:
 | `purpose_assessment.reference_price`, `reference_price_type` | Bei `INDICATIVE_RULE` der getrennt ausgewiesene Referenzwert samt Kursart. |
 | `purpose_assessment.next_retry_at` | Bekannter Wiederholungstermin; er belegt keinen geeigneten Kurs und löst keinen Abruf aus. |
 
+Der gleiche Helper liest zusätzlich den eigenständigen Monitoringdienst und
+die jüngste gespeicherte indikative Bewertung jeder bestehenden Position:
+
+| Feld | Nachweis und Grenze |
+|---|---|
+| `monitoring_runtime.enabled`, `running`, `review_scope`, `hebeltrader_scope` | Tatsächliche getrennte Aktivierungen und fachliche Umfänge des Monitoringdienstes. Ein laufender Kursdienst belegt diese nicht. |
+| `monitoring_runtime.last_cycle_started_at`, `last_cycle_completed_at`, `last_cycle_duration_seconds`, `next_run_at` | Prozesslokale Laufzeiten. Das Intervall beginnt nach Abschluss eines Zyklus. |
+| `monitoring_runtime.last_result`, `last_error`, `last_error_at` | Zähler des letzten abgeschlossenen Zyklus neben einem gegebenenfalls jüngeren Fehler. `LAST_COMPLETED_CYCLE_NOT_CURRENT_POSITION_COVERAGE` schließt eine Einzelpositionsabnahme aus diesen Summen aus. |
+| `indicative_review.activation_status`, `runner_enabled`, `scope` | Bestehende Aktivierung der separat gelesenen indikativen Prüfung; kein neuer Einschaltvorgang. |
+| `indicative_review.latest_assessment` | Gespeichertes Ergebnis, Gründe und Regelversion; Quelle und Notierung sowie Original-BID-Zeit, Quellzeit, Empfang, Bewertung und Speicherung bleiben getrennt. |
+| `indicative_review.active_episodes` | Gespeicherte offene Episoden einschließlich Datenlücken. Eine Kurslücke behauptet keine Erholung einer früheren Verlustepisode. |
+
+`STORED_REVIEW_NOT_CURRENT_QUOTE_QUALIFICATION` kennzeichnet die gespeicherte
+Bewertung. Sie ist unabhängig von der aktuell angefragten Zweckqualifikation:
+Ein inzwischen brauchbarer Kurs ändert durch den GET keine frühere Bewertung.
+Der Runtimeumfang `PROCESS_LOCAL_ALL_WORKSPACES` stammt aus dem vorhandenen
+API-Vertrag; seine Summen werden keinem einzelnen Workspace oder Schein
+zugeschrieben. Ein Neustart setzt prozesslokale Laufdaten zurück, nicht die
+persistierten Bewertungen.
+
+Für die spätere Betriebsabnahme mindestens zwei automatisch abgeschlossene
+Monitoringzyklen während einer geeigneten Handelsphase beobachten. Pro Position
+die aktuelle Zweckqualifikation mit der tatsächlich gespeicherten Prüfung und
+deren Zeiten verbinden. Eine gültig gelesene deaktivierte Prüfung oder noch
+fehlende Bewertung ist ein Diagnosebefund, keine erfolgreiche Überwachung.
+Fehlende Fachbelege und feste Quellenbindungen bleiben maßgeblich. Der Helper
+führt keine Einmalläufe und keinen Benachrichtigungsversand aus.
+
 Auf einem älteren Backend ohne den neuen GET bleibt die Zweckqualifikation
 `null` mit `PURPOSE_ENDPOINT_UNAVAILABLE`. Der Helper liest dann weiterhin die
 vorhandenen Routen und Auswahlgründe, behauptet aber keine Regeleignung.
 Fehlgeschlagene oder widersprüchliche Reads ergeben ebenfalls keinen positiven
 Nachweis. Exitcode 0 bedeutet vollständig gelesene Diagnosen; er bedeutet nicht,
 dass alle Kurse geeignet sind. Exitcode 2 kennzeichnet einen unvollständigen
-oder ungültigen Read.
+oder ungültigen Read einschließlich Runtime- und Reviewnachweis. Ein nicht
+vorhandener Review-Endpunkt beziehungsweise eine inzwischen fehlende Position
+bleibt `UNKNOWN`; es wird kein aktiver Ersatzaufruf versucht.
 
 Der Helper verwendet ausschließlich:
 
@@ -255,6 +323,8 @@ Der Helper verwendet ausschließlich:
 - `GET /market-data/positions/quote-coverage`
 - `GET /market-data/warrants/quote-coverage`
 - `GET /position-monitoring/trades/{trade_id}/quote-acquisition`
+- `GET /position-monitoring/runtime/status`
+- `GET /position-monitoring/trades/{trade_id}/indicative-entry?position_id={position_id}`
 
 Er ruft weder Provider noch Refresh-/Monitoring-Commands auf, folgt keinen
 HTTP-Weiterleitungen und benötigt keine Browseranmeldung. Die verschiedenen
@@ -281,4 +351,6 @@ belegt keine Abdeckung der lokal gehaltenen Scheine.
 
 Neue Anbieter, Verträge und Freigaben sind ein separater, nach diesem Befund zu
 entscheidender Schritt. Dieser Abrufschnitt enthält keine Änderung an Buchungen,
-Orders, Stopps oder Zielen und führt keinen Merge, Release oder PC-Eingriff aus.
+Orders, Stopps oder Zielen. Die freigegebene Softwarebereitstellung und ihre
+Prüfbedingungen stehen in der [Versionsnotiz](../releases/V1.5.65-TARGETED-WARRANT-QUOTES.md).
+Eine Veröffentlichung ist weiterhin kein PC-Installations- oder Versorgungsnachweis.

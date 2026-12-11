@@ -1,5 +1,33 @@
 # Product Backlog
 
+## Gezielte Kursversorgung und Depotprüfung · Arbeitsstand 11.12.2026
+
+Der Nutzer hat den ergänzten Schnitt aus [PR #394](https://github.com/burckhju/trading-workspace/pull/394)
+bei erfolgreichen Prüfungen zum Merge und zur PC-Bereitstellung freigegeben.
+Die [Versionsvorbereitung v1.5.65](../releases/V1.5.65-TARGETED-WARRANT-QUOTES.md)
+baut auf Main `fb714d11f4c4d69426e5e16ef11079ef5b26337c` auf. Eigene neue PR-Gates,
+natürliche Main-Pushprüfungen, Tagveröffentlichung und spätere PC-Abnahme bleiben
+getrennte Arbeitsschritte. Frühere CI-Ergebnisse werden keinem neuen Head
+zugeschrieben.
+
+Implementiert werden der gemeinsame gespeicherten-Kurs-zuerst-Abruf innerhalb
+bestätigter zulässiger Routen, konkrete Zweckqualifikation, passive Anzeige-/
+Diagnosepfade, weitergereichte lokale Rendererfristen, ein endlicher erneuter
+Depotdurchgang zwischen Katalogaufgaben und der kombinierte lesende Nachweis von
+Kursversorgung, eigenständigem Monitoringlauf und gespeicherter indikativer
+Bewertung. Bestehende feste Quellenbindungen und fehlende Fachbelege bleiben
+verbindlich. Der Schnitt aktiviert keine Anbieter, Zustimmung oder Regel und
+enthält keine privaten Depotdaten.
+
+**Nächster Liefernachweis:** Den vollständigen ergänzten Versionshead qualifizieren,
+bei grünen Pflichtgates mergen, die natürlichen Mainläufe abwarten und den vom
+bestehenden Publisher veröffentlichten Tag direkt zurücklesen. Anschließend den
+normalen gepinnten PC-Updatebefehl und den rein lesenden Abnahmehelper übergeben.
+Die tatsächliche Installation und Versorgung jeder bestehenden Position sind
+dadurch nicht vorweggenommen. Eine echte verbleibende Quellenlücke wird erst nach
+dieser lokalen Abnahme bewertet. Die folgenden datierten Einträge behalten ihren
+historischen Umfang.
+
 ## Neue Optionsscheine mit ISIN · Arbeitsstand 07.12.2026
 
 Der Schnitt baut auf Main und Softwaretag `v1.5.61` (`1e798dc6`) auf. Er betrifft neu angelegte
