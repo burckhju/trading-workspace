@@ -77,7 +77,7 @@ def test_valuation_json_preserves_selection_metadata(monkeypatch, selection, rea
     assert data["quote_time_basis"] == value.quote_time_basis
     assert data["quote_observed_at"] is None
     assert data["execution_usable"] is False
-    for_trade.assert_awaited_once_with(trade_id)
+    for_trade.assert_awaited_once_with(trade_id, quote_source=None, quote_listing_id=None)
 
 
 async def test_bidless_refresh_diagnostics_survive_api_and_backend_reader(monkeypatch):
@@ -131,4 +131,4 @@ async def test_bidless_refresh_diagnostics_survive_api_and_backend_reader(monkey
     assert exposed["provider_reason"] == "QUOTE_TIMESTAMP_UNKNOWN_INDICATIVE_ANALYSIS_ONLY"
     assert exposed["quote_time_basis"] == "DATE_AND_TIMEZONE_UNKNOWN"
     assert exposed["observed_at"] is None
-    for_trade.assert_awaited_once_with(trade_id)
+    for_trade.assert_awaited_once_with(trade_id, quote_source=None, quote_listing_id=None)
