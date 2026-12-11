@@ -52,6 +52,7 @@ from app.features.product.persistence.models import GettexSetupRequestModel, War
 from app.providers.frankfurt_quotes.configure import configure_warrant as configure_frankfurt
 from app.providers.frankfurt_quotes.schema import FrankfurtSourceError
 from app.providers.issuer_pages import DiscoveryDeferred, IssuerPageClient, provider_for_issuer
+from app.providers.issuer_rendered import RenderedPageError
 from app.providers.vontobel_markets.configure import configure_warrant as configure_vontobel
 from app.providers.vontobel_markets.issuer import supports_issuer_probe
 
@@ -96,6 +97,7 @@ class MarketDataRefreshRuntime:
         self.timer = timer
         self.jobs: dict[str, dict[str, Any]] = {}
         self._due: dict[str, float] = {}
+        self._scheduled_jobs: dict[str, ScheduledJob] = {}
         self._lock = asyncio.Lock()
         self._next_request = 0.0
         self._next_underlying_request = 0.0
@@ -365,6 +367,7 @@ class MarketDataRefreshRuntime:
                         )
                     )
                 schedule.sort(key=lambda job: not job[1].held)
+                self._scheduled_jobs = {job[0]: job for job in schedule}
                 self.jobs = {
                     key: {
                         "job": key,
@@ -411,10 +414,15 @@ class MarketDataRefreshRuntime:
         flights = getattr(self.container, "quote_flights", None)
         with flights.owner(self) if flights is not None else nullcontext():
             try:
-                for key, item, interval, operation in schedule:
+                for key, _item, _interval, _operation in schedule:
                     # A later catalog scan can remove queued inactive instruments.
-                    if key in self.jobs:
-                        await self._job(key, item, interval, operation, catalog_job=True)
+                    current = self._scheduled_jobs.get(key)
+                    if current is not None:
+                        await self._job(*current, catalog_job=True)
+                        if lane in {RefreshLane.WARRANTS, RefreshLane.ISSUER_QUOTES} and not (
+                            self.jobs.get(key, {}).get("held", False)
+                        ):
+                            await self._recheck_due_held_quotes(lane)
                 if lane is RefreshLane.WARRANT_DISCOVERY:
                     await self._retry_quotes_after_discovery(schedule)
             except asyncio.CancelledError:
@@ -422,6 +430,26 @@ class MarketDataRefreshRuntime:
             except Exception as exc:
                 self._lane_errors[lane] = type(exc).__name__
                 logger.exception("market_data_lane_failed", extra={"lane": lane.value})
+
+    async def _recheck_due_held_quotes(self, lane: RefreshLane) -> None:
+        """Revisit due positions between catalog jobs without restarting the catalog tail.
+
+        One finite snapshot per completed catalog job keeps both groups progressing.
+        The latest catalog owns held membership; _job retains all deadlines and the
+        single active job per lane, including same-cycle discovery retries.
+        """
+        now = self.timer()
+        due = sorted(
+            (self._due.get(key, 0), key)
+            for key in self._scheduled_jobs
+            if _job_lane(key) is lane
+            and self.jobs.get(key, {}).get("held", False)
+            and self._due.get(key, 0) <= now
+        )
+        for _deadline, key in due:
+            current = self._scheduled_jobs.get(key)
+            if current is not None and self.jobs.get(key, {}).get("held", False):
+                await self._job(*current, catalog_job=True)
 
     async def _retry_quotes_after_discovery(self, schedule: list[ScheduledJob]) -> None:
         """Retry quotes that missed a route before same-cycle discovery succeeded."""
@@ -532,6 +560,14 @@ class MarketDataRefreshRuntime:
             if isinstance(exc, DiscoveryDeferred):
                 retry_delay = exc.retry_after_seconds
                 status = "DEFERRED"
+                details["retry_after_seconds"] = retry_delay
+                cause = safe_reason(exc.cause_reason)
+                if cause is not None:
+                    details["cause_reason"] = cause
+            elif isinstance(exc, RenderedPageError) and exc.retry_after_seconds is not None:
+                # An actual failed request retains its ordinary retry policy,
+                # extended only when the renderer requires a longer cooldown.
+                retry_delay = max(retry_delay, exc.retry_after_seconds)
                 details["retry_after_seconds"] = retry_delay
             if isinstance(exc, FrankfurtSourceError) and str(exc) == "FRANKFURT_REQUEST_THROTTLED":
                 # A competing API request may consume the slot after _pace().

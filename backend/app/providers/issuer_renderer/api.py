@@ -60,5 +60,9 @@ async def render(request: RenderRequest) -> JSONResponse:
     try:
         return JSONResponse(await renderer.render(request.provider, request.isin))
     except RenderFailure as exc:
-        reason = str(exc)
-        return JSONResponse({"reason": reason}, status_code=503)
+        payload: dict[str, object] = {"reason": str(exc)}
+        if exc.retry_after_seconds is not None:
+            payload["retry_after_seconds"] = exc.retry_after_seconds
+        if exc.cause_reason is not None:
+            payload["cause_reason"] = exc.cause_reason
+        return JSONResponse(payload, status_code=503)
