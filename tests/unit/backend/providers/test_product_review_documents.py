@@ -1,6 +1,7 @@
 """Synthetic original-document shapes; every HTTP transport is intercepted."""
 
 from datetime import date
+from decimal import Decimal
 from types import SimpleNamespace
 from unittest.mock import AsyncMock, Mock
 
@@ -126,6 +127,53 @@ def test_investment_examples_ratio_and_unrelated_dates_are_not_price_scale_evide
     assert result.maturity_on is None
 
 
+def test_unlabelled_comparison_isin_cannot_become_the_underlying_identity():
+    result = documents.extract_kid_text(
+        f"Basisinformationsblatt Optionsschein {ISIN}; "
+        f"Vergleichsbeispiel eines anderen Wertpapiers: {UNDERLYING}",
+        isin=ISIN,
+        source_url=BNP_URL,
+    )
+    assert result.underlying_isin is None
+    assert "PRODUCT_DOCUMENT_UNDERLYING_AMBIGUOUS" in result.issues
+
+
+@pytest.mark.parametrize("label", ["Produkt-ISIN", "ISIN des Produkts", "ISIN"])
+def test_expected_isin_in_a_comparison_does_not_override_explicit_other_product_identity(label):
+    with pytest.raises(ValueError, match="IDENTITY_UNVERIFIED"):
+        documents.extract_kid_text(
+            f"Basisinformationsblatt Optionsschein; {label}: {SECOND_UNDERLYING}; "
+            f"Vergleichsbeispiel {ISIN}; Basiswert-ISIN: {UNDERLYING}",
+            isin=ISIN,
+            source_url=BNP_URL,
+        )
+
+
+@pytest.mark.parametrize(
+    "underlying_label", ["Basiswert-ISIN", "Basiswert ISIN", "ISIN des Basiswerts"]
+)
+def test_explicit_product_and_underlying_identity_labels_stay_separate(underlying_label):
+    result = documents.extract_kid_text(
+        f"Basisinformationsblatt Optionsschein; ISIN: {ISIN}; " f"{underlying_label}: {UNDERLYING}",
+        isin=ISIN,
+        source_url=BNP_URL,
+    )
+    assert result.isin == ISIN
+    assert result.underlying_isin == UNDERLYING
+
+
+@pytest.mark.parametrize("label", ["Basiswert-ISIN:", "Basiswert ISIN:", "ISIN des Basiswerts:"])
+def test_explicit_underlying_identity_ignores_an_unrelated_comparison_isin(label):
+    result = documents.extract_kid_text(
+        f"Basisinformationsblatt Optionsschein {ISIN}; {label} {UNDERLYING}; "
+        f"Vergleichsbeispiel eines anderen Wertpapiers: {SECOND_UNDERLYING}",
+        isin=ISIN,
+        source_url=BNP_URL,
+    )
+    assert result.underlying_isin == UNDERLYING
+    assert "PRODUCT_DOCUMENT_UNDERLYING_CONFLICT" not in result.issues
+
+
 def test_ambiguous_fields_remain_unproven_instead_of_choosing_the_first_match():
     result = documents.extract_kid_text(
         f"{IDENTITY} Weiterer Basiswert {SECOND_UNDERLYING}. "
@@ -140,7 +188,14 @@ def test_ambiguous_fields_remain_unproven_instead_of_choosing_the_first_match():
     assert result.currency is None
     assert result.reference_venue_mic is None
     assert result.maturity_on is None
-    assert result.issues == ("PRODUCT_DOCUMENT_UNDERLYING_AMBIGUOUS",)
+    assert set(result.issues) == {
+        "PRODUCT_DOCUMENT_UNDERLYING_AMBIGUOUS",
+        "PRODUCT_DOCUMENT_UNDERLYING_CONFLICT",
+        "PRODUCT_DOCUMENT_CURRENCY_CONFLICT",
+        "PRODUCT_DOCUMENT_REFERENCE_VENUE_CONFLICT",
+        "PRODUCT_DOCUMENT_PRODUCT_END_CONFLICT",
+    }
+    assert dict(result.field_conflicts)["product_currency"] == ("EUR", "USD")
 
 
 @pytest.mark.parametrize(
@@ -339,3 +394,133 @@ def test_payment_before_the_product_end_remains_a_hard_document_contradiction():
     assert facts.product_end_on == facts.maturity_on == date(2031, 5, 16)
     assert facts.payment_on == date(2031, 5, 15)
     assert facts.issues == ("PRODUCT_DOCUMENT_PAYMENT_BEFORE_END",)
+
+
+def test_explicit_master_fields_keep_all_currency_and_date_roles_separate():
+    text = (
+        f"{IDENTITY}; Produktname: Synthetischer Schein A; WKN: TEST12; "
+        "Emittent: BNP Paribas; Name des Basiswerts: Synthetische Aktie; "
+        "Optionsart: Put; Basispreis: 1.250,50 USD; Bezugsverhältnis: 0,01; "
+        "Basiswertwährung: CHF; "
+        "Währung des Produkts: EUR; Kursnotierung: Stücknotiz; "
+        "Bewertungstag: 15.01.2027; Fälligkeitstag: 20.01.2027; "
+        "Letzter Handelstag: 14.01.2027; Handelsplatz des letzten Handelstags: XSTU; "
+        "Referenzstelle: New York Stock Exchange"
+    )
+    facts = documents.extract_kid(synthetic_kid_pdf(text), isin=ISIN, source_url=BNP_URL)
+    assert facts.display_name == "Synthetischer Schein A"
+    assert facts.wkn == "TEST12"
+    assert facts.issuer_name == "BNP Paribas"
+    assert facts.underlying_name == "Synthetische Aktie"
+    assert facts.underlying_isin == UNDERLYING
+    assert facts.option_direction == "PUT"
+    assert facts.strike == Decimal("1250.50")
+    assert facts.strike_currency_code == "USD"
+    assert facts.underlying_currency == "CHF"
+    assert facts.ratio == Decimal("0.01")
+    assert facts.currency == "EUR"
+    assert facts.product_end_on == date(2027, 1, 15)
+    assert facts.payment_on == date(2027, 1, 20)
+    assert facts.last_trading_on == date(2027, 1, 14)
+    assert facts.last_trading_venue_mic == "XSTU"
+    assert facts.reference_venue_mic == "XNYS"
+    assert facts.issues == ()
+
+
+def test_adjacent_labelled_fields_without_line_breaks_do_not_leak_into_names():
+    facts = documents.extract_kid_text(
+        f"{IDENTITY} Produktname: Synthetischer Call WKN: TEST12 "
+        "Emittentin: BNP Paribas Optionsart: Call Basispreis: 100 CHF "
+        "Bezugsverhältnis: 0.1 Währung des Produkts: EUR",
+        isin=ISIN,
+        source_url=BNP_URL,
+    )
+    assert facts.display_name == "Synthetischer Call"
+    assert facts.issuer_name == "BNP Paribas"
+    assert facts.wkn == "TEST12"
+    assert facts.option_direction == "CALL"
+    assert facts.strike == Decimal(100)
+    assert facts.strike_currency_code == "CHF"
+    assert facts.ratio == Decimal("0.1")
+
+
+def test_unlabelled_name_and_direction_and_currency_are_never_inferred():
+    facts = documents.extract_kid_text(
+        f"{IDENTITY} Synthetischer Call Optionsschein. Anlagebetrag 10.000 EUR. "
+        "Beispielpreis 1,25 USD. Basispreis: 100; Bezugsverhältnis: 0,1",
+        isin=ISIN,
+        source_url=BNP_URL,
+    )
+    assert facts.display_name is None
+    assert facts.issuer_name is None
+    assert facts.wkn is None
+    assert facts.option_direction is None
+    assert facts.strike == Decimal(100)
+    assert facts.strike_currency_code is facts.currency is None
+    assert facts.underlying_currency is None
+
+
+def test_contradictory_master_fields_preserve_every_alternative_without_picking_one():
+    facts = documents.extract_kid_text(
+        f"{IDENTITY}; Produktname: Schein A; Produktname: Schein B; "
+        "WKN: TEST12; WKN: TEST13; Optionsart: Call; Optionsart: Put; "
+        "Basispreis: 100 USD; Basispreis: 101 EUR; Bezugsverhältnis: 0,1; "
+        "Bezugsverhältnis: 0,01; Letzter Handelstag: 14.01.2027; "
+        "Letzter Handelstag: 13.01.2027; Fälligkeitstag: 20.01.2027; "
+        "Fälligkeitstag: 21.01.2027",
+        isin=ISIN,
+        source_url=BNP_URL,
+    )
+    assert facts.display_name is facts.wkn is facts.option_direction is None
+    assert facts.strike is facts.strike_currency_code is facts.ratio is None
+    assert facts.last_trading_on is facts.payment_on is None
+    alternatives = dict(facts.field_conflicts)
+    assert alternatives["display_name"] == ("Schein A", "Schein B")
+    assert alternatives["option_direction"] == ("CALL", "PUT")
+    assert alternatives["strike"] == ("100", "101")
+    assert alternatives["strike_currency_code"] == ("EUR", "USD")
+    assert alternatives["ratio"] == ("0.01", "0.1")
+    assert alternatives["payment_on"] == ("20.01.2027", "21.01.2027")
+    assert "PRODUCT_DOCUMENT_PAYMENT_CONFLICT" in facts.issues
+    assert "PRODUCT_DOCUMENT_LAST_TRADING_DAY_CONFLICT" in facts.issues
+
+
+@pytest.mark.parametrize("value", ["1.250", "-10", "NaN", "1:10"])
+def test_ambiguous_or_unsupported_number_conventions_do_not_become_terms(value):
+    facts = documents.extract_kid_text(
+        f"{IDENTITY}; Basispreis: {value}; Bezugsverhältnis: {value}",
+        isin=ISIN,
+        source_url=BNP_URL,
+    )
+    assert facts.strike is facts.ratio is None
+    assert "PRODUCT_DOCUMENT_STRIKE_UNPROVEN" in facts.issues
+    assert "PRODUCT_DOCUMENT_RATIO_UNPROVEN" in facts.issues
+
+
+def test_identical_repeated_values_do_not_create_a_conflict():
+    facts = documents.extract_kid_text(
+        f"{IDENTITY}; Basispreis: 100,00 USD; Basispreis: 100.00 USD; "
+        "Optionsart: Call; Optionsart: CALL; Bezugsverhältnis: 0,1; Bezugsverhältnis: 0.1",
+        isin=ISIN,
+        source_url=BNP_URL,
+    )
+    assert facts.strike == Decimal("100")
+    assert facts.ratio == Decimal("0.1")
+    assert facts.option_direction == "CALL"
+    assert facts.issues == ()
+
+
+def test_official_host_for_another_isin_does_not_bind_the_document():
+    with pytest.raises(ValueError, match="PRODUCT_DOCUMENT_SOURCE_BINDING_MISMATCH"):
+        documents.extract_kid_text(
+            IDENTITY, isin=ISIN, source_url=BNP_URL.replace(ISIN, SECOND_UNDERLYING)
+        )
+
+
+def test_labelled_other_product_isin_is_not_hidden_by_a_target_identifier_in_prose():
+    with pytest.raises(ValueError, match="PRODUCT_DOCUMENT_IDENTITY_UNVERIFIED"):
+        documents.extract_kid_text(
+            f"{IDENTITY}; Produkt-ISIN: {SECOND_UNDERLYING}; Produktname: Fremder Schein",
+            isin=ISIN,
+            source_url=BNP_URL,
+        )

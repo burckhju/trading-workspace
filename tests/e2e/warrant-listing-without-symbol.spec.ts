@@ -220,11 +220,13 @@ for (const viewport of [
     await page.goto("/warrants-admin");
     await expect(page.getByLabel("Anzeigename *", { exact: true })).toHaveCount(0);
     await page.getByRole("button", { name: "Neues Produkt", exact: true }).click();
+    await page.getByRole("button", { name: "Stammdaten manuell eingeben", exact: true }).click();
     const underlyingField = page.getByRole("combobox", { name: "Basiswert *", exact: true });
     await expect(underlyingField).toBeEnabled();
     await page.reload();
     await expect(page.getByLabel("Anzeigename *", { exact: true })).toHaveCount(0);
     await page.getByRole("button", { name: "Neues Produkt", exact: true }).click();
+    await page.getByRole("button", { name: "Stammdaten manuell eingeben", exact: true }).click();
     await underlyingField.selectOption(underlying.id);
     expect(writes).toEqual([]);
     await page

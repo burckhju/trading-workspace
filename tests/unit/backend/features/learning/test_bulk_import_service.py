@@ -280,7 +280,8 @@ async def test_ingest_guards_filename_content_and_completed_job() -> None:
         )
 
 
-async def test_resolve_review_row_validates_and_marks_file_parsed() -> None:
+@pytest.mark.parametrize("commit", [True, False])
+async def test_resolve_review_row_validates_and_marks_file_parsed(commit: bool) -> None:
     session = _session()
     job = _job(status="REVIEW_REQUIRED")
     batch_id = uuid4()
@@ -310,6 +311,7 @@ async def test_resolve_review_row_validates_and_marks_file_parsed() -> None:
         underlying_id=underlying.id,
         product_id=warrant.id,
         actor_id=ACTOR_ID,
+        commit=commit,
     )
 
     assert result.validation_status == "VALID"
@@ -318,6 +320,11 @@ async def test_resolve_review_row_validates_and_marks_file_parsed() -> None:
     assert file_model.status == "PARSED"
     assert "review_resolution" in result.raw_payload
     assert job.status == "READY"
+    assert session.commit.await_count == int(commit)
+    if not commit:
+        session.flush.assert_awaited()
+    query = session.execute.call_args.args[0]
+    assert query.get_execution_options()["populate_existing"] is True
 
 
 async def test_resolve_rejects_warrant_for_different_underlying() -> None:
