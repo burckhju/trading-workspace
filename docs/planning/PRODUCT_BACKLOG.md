@@ -1,5 +1,18 @@
 # Product Backlog
 
+## Vorhandene Aktie als Optionsschein-Basiswert · Arbeitsstand 11.12.2026
+
+Der aktuelle Fehlerkorrekturauftrag wird auf Main `72c1e85` in
+`fix/existing-warrant-underlying` umgesetzt. Belegt sind die auf 100 aktive
+Einträge begrenzte einmalige Formularladung und eine abweichende Normalisierung
+formatierter Kennungen gegenüber der Duplikatprüfung. Serverseitige Suche und
+Folgeseiten, bewusste Übernahme der bestehenden ID bei eindeutigem Duplikat und
+konkrete Sperrgründe sind implementiert; fachliche Abnahme und Integration bleiben
+separate Schritte. [Ursache, Schutzgrenzen und synthetische Prüfungen](../implementation/WARRANT_UNDERLYING_SELECTION.md).
+PR #395 wurde isoliert auf exakte Wiederverwendung geprüft und bleibt separat.
+Dieser Auftrag erlaubt keinen Merge, Release oder Eingriff am Linux-PC; die
+folgenden älteren Lieferaufträge werden dadurch nicht erneut ausgeführt.
+
 ## Gezielte Kursversorgung und Depotprüfung · Arbeitsstand 11.12.2026
 
 Der Nutzer hat den ergänzten Schnitt aus [PR #394](https://github.com/burckhju/trading-workspace/pull/394)

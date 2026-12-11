@@ -12,9 +12,20 @@ from datetime import datetime
 from typing import Annotated, Self
 from uuid import UUID
 
-from pydantic import BaseModel, ConfigDict, Field, StringConstraints, model_validator
+from pydantic import (
+    BaseModel,
+    ConfigDict,
+    Field,
+    StringConstraints,
+    computed_field,
+    model_validator,
+)
 from pydantic_core import PydanticCustomError
 
+from app.features.market.contracts import (
+    UnderlyingReferenceEligibility,
+    underlying_reference_eligibility,
+)
 from app.features.market.domain.enums import (
     LifecycleStatus,
     QualityStatus,
@@ -264,6 +275,10 @@ class UnderlyingSummaryResponse(ResponseDto):
     created_at: datetime
     updated_at: datetime
     primary_listing: PrimaryListingSummaryResponse | None = None
+
+    @computed_field
+    def reference_eligibility(self) -> UnderlyingReferenceEligibility:
+        return underlying_reference_eligibility(self.lifecycle_status)
 
 
 class UnderlyingDetailResponse(UnderlyingSummaryResponse):

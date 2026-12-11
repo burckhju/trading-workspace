@@ -95,6 +95,12 @@ export interface UnderlyingSummaryResponse {
   created_at: IsoDateTime;
   updated_at: IsoDateTime;
   primary_listing: PrimaryListingSummaryResponse | null;
+  reference_eligibility?: {
+    eligible: boolean;
+    code: string | null;
+    reason: string | null;
+    next_step: string | null;
+  };
 }
 
 export interface UnderlyingDetailResponse extends UnderlyingSummaryResponse {

@@ -14,13 +14,12 @@ from sqlalchemy.ext.asyncio import AsyncSession
 from sqlalchemy.orm.exc import StaleDataError
 from sqlalchemy.sql.elements import ColumnElement
 
-from app.features.market.contracts import is_canonical_isin
+from app.features.market.contracts import is_canonical_isin, underlying_reference_eligibility
 from app.features.market.domain.enums import (
     ActorType,
     AggregateType,
     ChangeType,
     DataOrigin,
-    LifecycleStatus,
 )
 from app.features.market.domain.normalization import normalize_isin, normalize_wkn
 from app.features.market.persistence.models import (
@@ -503,8 +502,11 @@ class WarrantService:
             raise WarrantServiceError(
                 "Underlying does not exist in workspace", field="underlying_id"
             )
-        if underlying.lifecycle_status != LifecycleStatus.ACTIVE:
-            raise InactiveWarrantReference("Underlying is inactive", field="underlying_id")
+        eligibility = underlying_reference_eligibility(underlying.lifecycle_status)
+        if not eligibility.eligible:
+            raise InactiveWarrantReference(
+                f"{eligibility.reason} {eligibility.next_step}", field="underlying_id"
+            )
 
     async def _require_strike_currency(self, value: str | None) -> str | None:
         try:

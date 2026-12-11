@@ -77,6 +77,9 @@ export function WarrantAdminPage({
     },
     [viewKey],
   );
+  const rememberUnderlying = useCallback((item: UnderlyingSummaryResponse) => {
+    setUnderlyings((items) => [...items.filter((current) => current.id !== item.id), item]);
+  }, []);
 
   const refreshCatalogue = useCallback(
     async (initial = false, scopeKey?: string) => {
@@ -179,6 +182,26 @@ export function WarrantAdminPage({
       catalogueController.current?.abort();
     };
   }, [selectionContext, refreshCatalogue]);
+
+  const openedUnderlyingId = view.kind === 'product' ? view.product.underlying_id : null;
+  useEffect(() => {
+    if (
+      !openedUnderlyingId ||
+      loading ||
+      underlyings.some((item) => item.id === openedUnderlyingId)
+    )
+      return;
+    const controller = new AbortController();
+    // The catalogue's initial label cache is paged. Resolve the saved reference
+    // by its exact ID even when it was outside that page or is now inactive.
+    void Promise.resolve()
+      .then(() => marketApiClient.getUnderlying(openedUnderlyingId, controller.signal))
+      .then((item) => {
+        if (!controller.signal.aborted && item.id === openedUnderlyingId) rememberUnderlying(item);
+      })
+      .catch(() => undefined); // The persisted ID remains visible if its optional label cannot be read.
+    return () => controller.abort();
+  }, [openedUnderlyingId, loading, underlyings, rememberUnderlying]);
 
   // Browser back/forward restores the same catalog selection. Route navigation
   // has already passed the existing form guard; a local search never remounts it.
@@ -427,6 +450,7 @@ export function WarrantAdminPage({
               switchView(returnView.current);
             }}
             onGuardChange={reportGuard}
+            onUnderlyingSelected={rememberUnderlying}
           />
         ) : view.kind === 'product' ? (
           <WarrantProductDetail
