@@ -1,5 +1,12 @@
 # Automatic market-data refresh
 
+For purpose-specific stored-quote reuse, bounded targeted acquisition and the
+passive Linux acceptance helper, see
+[Gezielter Kursabruf für bestehende Optionsscheine](technical/TARGETED_WARRANT_QUOTES.md).
+That guide distinguishes configured routes, persisted source selection and the
+requirements of the concrete check; general quote coverage is not strict rule
+qualification.
+
 The active workspace catalog drives discovery and retrieval. An open position is
 not required. Products held in open positions and their underlyings are processed
 first within their respective queues; the remaining active catalog follows in

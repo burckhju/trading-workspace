@@ -498,7 +498,9 @@ async def test_api_retains_analysis_permission_warning_and_quote_provenance(
         ),
     )
     monkeypatch.setattr(monitoring_api, "ProductPositionValuationService", lambda **_: service)
-    monkeypatch.setattr(monitoring_api, "build_warrant_quote_resolver", lambda _: None)
+    monkeypatch.setattr(
+        monitoring_api, "build_warrant_quote_resolver", lambda _, *, stored_only: None
+    )
 
     response = await monitoring_api.get_trade_product_valuation(
         trade.id, SimpleNamespace(database=None)

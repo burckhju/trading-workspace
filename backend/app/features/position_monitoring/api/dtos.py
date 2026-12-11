@@ -190,6 +190,7 @@ class ProductPositionValuationResponse(BaseModel):
     ask: Decimal | None
     currency: str | None
     quote_observed_at: datetime | None
+    quote_original_bid_at: datetime | None = None
     quote_age_seconds: int | None
     max_quote_age_seconds: int | None
     market_value: Decimal | None

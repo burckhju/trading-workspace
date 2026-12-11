@@ -5,6 +5,7 @@ from __future__ import annotations
 import asyncio
 import logging
 from collections.abc import Awaitable, Callable, Iterable
+from contextlib import nullcontext
 from dataclasses import asdict
 from datetime import UTC, datetime, timedelta
 from enum import StrEnum
@@ -51,6 +52,7 @@ from app.features.product.persistence.models import GettexSetupRequestModel, War
 from app.providers.frankfurt_quotes.configure import configure_warrant as configure_frankfurt
 from app.providers.frankfurt_quotes.schema import FrankfurtSourceError
 from app.providers.issuer_pages import DiscoveryDeferred, IssuerPageClient, provider_for_issuer
+from app.providers.issuer_rendered import RenderedPageError
 from app.providers.vontobel_markets.configure import configure_warrant as configure_vontobel
 from app.providers.vontobel_markets.issuer import supports_issuer_probe
 
@@ -95,10 +97,13 @@ class MarketDataRefreshRuntime:
         self.timer = timer
         self.jobs: dict[str, dict[str, Any]] = {}
         self._due: dict[str, float] = {}
+        self._scheduled_jobs: dict[str, ScheduledJob] = {}
         self._lock = asyncio.Lock()
         self._next_request = 0.0
         self._next_underlying_request = 0.0
         self._next_other_request = 0.0
+        self._frankfurt_pacing = asyncio.Lock()
+        self._other_pacing = asyncio.Lock()
         self._lane_tasks: dict[RefreshLane, asyncio.Task[None]] = {}
         self._current_jobs: dict[RefreshLane, str | None] = dict.fromkeys(RefreshLane)
         self._lane_errors: dict[RefreshLane, str | None] = dict.fromkeys(RefreshLane)
@@ -108,6 +113,16 @@ class MarketDataRefreshRuntime:
         self.leader = False
         self.wake = asyncio.Event()
         self._resolver = build_warrant_quote_resolver(container)
+        flights = getattr(container, "quote_flights", None)
+        self._coordinated_pacing = flights is not None
+        if flights is not None:
+            if (
+                container.frankfurt is not None
+                and container.frankfurt.settings.source_mode is FrankfurtSourceMode.PUBLIC_WEBSITE
+            ):
+                flights.set_pacing(MarketDataProvider.FRANKFURT_QUOTES, lambda: self._pace())
+            if container.vontobel is not None:
+                flights.set_pacing(MarketDataProvider.VONTOBEL_MARKETS, lambda: self._pace_other())
         self._issuer_pages = IssuerPageClient(
             timer=timer, renderer_enabled=self.settings.issuer_renderer_enabled
         )
@@ -352,6 +367,7 @@ class MarketDataRefreshRuntime:
                         )
                     )
                 schedule.sort(key=lambda job: not job[1].held)
+                self._scheduled_jobs = {job[0]: job for job in schedule}
                 self.jobs = {
                     key: {
                         "job": key,
@@ -395,18 +411,45 @@ class MarketDataRefreshRuntime:
 
     async def _run_lane(self, lane: RefreshLane, schedule: list[ScheduledJob]) -> None:
         self._lane_errors[lane] = None
-        try:
-            for key, item, interval, operation in schedule:
-                # A later catalog scan can remove queued inactive instruments.
-                if key in self.jobs:
-                    await self._job(key, item, interval, operation, catalog_job=True)
-            if lane is RefreshLane.WARRANT_DISCOVERY:
-                await self._retry_quotes_after_discovery(schedule)
-        except asyncio.CancelledError:
-            raise
-        except Exception as exc:
-            self._lane_errors[lane] = type(exc).__name__
-            logger.exception("market_data_lane_failed", extra={"lane": lane.value})
+        flights = getattr(self.container, "quote_flights", None)
+        with flights.owner(self) if flights is not None else nullcontext():
+            try:
+                for key, _item, _interval, _operation in schedule:
+                    # A later catalog scan can remove queued inactive instruments.
+                    current = self._scheduled_jobs.get(key)
+                    if current is not None:
+                        await self._job(*current, catalog_job=True)
+                        if lane in {RefreshLane.WARRANTS, RefreshLane.ISSUER_QUOTES} and not (
+                            self.jobs.get(key, {}).get("held", False)
+                        ):
+                            await self._recheck_due_held_quotes(lane)
+                if lane is RefreshLane.WARRANT_DISCOVERY:
+                    await self._retry_quotes_after_discovery(schedule)
+            except asyncio.CancelledError:
+                raise
+            except Exception as exc:
+                self._lane_errors[lane] = type(exc).__name__
+                logger.exception("market_data_lane_failed", extra={"lane": lane.value})
+
+    async def _recheck_due_held_quotes(self, lane: RefreshLane) -> None:
+        """Revisit due positions between catalog jobs without restarting the catalog tail.
+
+        One finite snapshot per completed catalog job keeps both groups progressing.
+        The latest catalog owns held membership; _job retains all deadlines and the
+        single active job per lane, including same-cycle discovery retries.
+        """
+        now = self.timer()
+        due = sorted(
+            (self._due.get(key, 0), key)
+            for key in self._scheduled_jobs
+            if _job_lane(key) is lane
+            and self.jobs.get(key, {}).get("held", False)
+            and self._due.get(key, 0) <= now
+        )
+        for _deadline, key in due:
+            current = self._scheduled_jobs.get(key)
+            if current is not None and self.jobs.get(key, {}).get("held", False):
+                await self._job(*current, catalog_job=True)
 
     async def _retry_quotes_after_discovery(self, schedule: list[ScheduledJob]) -> None:
         """Retry quotes that missed a route before same-cycle discovery succeeded."""
@@ -456,6 +499,9 @@ class MarketDataRefreshRuntime:
             task.cancel()
         await asyncio.gather(*tasks, return_exceptions=True)
         self._lane_tasks.clear()
+        flights = getattr(self.container, "quote_flights", None)
+        if flights is not None:
+            await flights.cancel_owner(self)
 
     async def _job(
         self,
@@ -515,6 +561,14 @@ class MarketDataRefreshRuntime:
                 retry_delay = exc.retry_after_seconds
                 status = "DEFERRED"
                 details["retry_after_seconds"] = retry_delay
+                cause = safe_reason(exc.cause_reason)
+                if cause is not None:
+                    details["cause_reason"] = cause
+            elif isinstance(exc, RenderedPageError) and exc.retry_after_seconds is not None:
+                # An actual failed request retains its ordinary retry policy,
+                # extended only when the renderer requires a longer cooldown.
+                retry_delay = max(retry_delay, exc.retry_after_seconds)
+                details["retry_after_seconds"] = retry_delay
             if isinstance(exc, FrankfurtSourceError) and str(exc) == "FRANKFURT_REQUEST_THROTTLED":
                 # A competing API request may consume the slot after _pace().
                 # No provider request failed: retry after the shared cooldown,
@@ -564,23 +618,25 @@ class MarketDataRefreshRuntime:
         }
 
     async def _pace(self) -> None:
-        delay = self._next_request - self.timer()
-        if self.container.frankfurt is not None:
-            delay = max(delay, self.container.frankfurt.snapshots.request_delay_seconds())
-        if delay > 0:
-            await asyncio.sleep(delay)
-        spacing = self.settings.request_spacing_seconds
-        if self.container.frankfurt is not None:
-            spacing = max(spacing, self.container.frankfurt.settings.refresh_interval_seconds)
-        self._next_request = self.timer() + spacing
+        async with self._frankfurt_pacing:
+            delay = self._next_request - self.timer()
+            if self.container.frankfurt is not None:
+                delay = max(delay, self.container.frankfurt.snapshots.request_delay_seconds())
+            if delay > 0:
+                await asyncio.sleep(delay)
+            spacing = self.settings.request_spacing_seconds
+            if self.container.frankfurt is not None:
+                spacing = max(spacing, self.container.frankfurt.settings.refresh_interval_seconds)
+            self._next_request = self.timer() + spacing
 
     async def _pace_other(self) -> None:
         # Local snapshots and issuer batch streams have their own caches/limits.
         # Vontobel's public HTTP reads use a separate spacing clock.
-        delay = self._next_other_request - self.timer()
-        if delay > 0:
-            await asyncio.sleep(delay)
-        self._next_other_request = self.timer() + self.settings.request_spacing_seconds
+        async with self._other_pacing:
+            delay = self._next_other_request - self.timer()
+            if delay > 0:
+                await asyncio.sleep(delay)
+            self._next_other_request = self.timer() + self.settings.request_spacing_seconds
 
     async def _pace_underlying(self) -> None:
         # Licensed EODHD work is independent of the public Frankfurt cooldown.
@@ -714,14 +770,16 @@ class MarketDataRefreshRuntime:
             )
             for provider in providers:
                 if (
-                    provider == MarketDataProvider.FRANKFURT_QUOTES
+                    not self._coordinated_pacing
+                    and provider == MarketDataProvider.FRANKFURT_QUOTES
                     and self.container.frankfurt is not None
                     and self.container.frankfurt.settings.source_mode
                     is FrankfurtSourceMode.PUBLIC_WEBSITE
                 ):
                     await self._pace()
                 elif (
-                    provider == MarketDataProvider.VONTOBEL_MARKETS
+                    not self._coordinated_pacing
+                    and provider == MarketDataProvider.VONTOBEL_MARKETS
                     and self.container.vontobel is not None
                 ):
                     await self._pace_other()

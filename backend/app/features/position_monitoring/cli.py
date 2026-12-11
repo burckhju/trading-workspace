@@ -10,15 +10,16 @@ import httpx
 
 from app.core.config import get_settings
 from app.core.di import ApplicationContainer
+from app.features.market_data.service.quote_suitability import QuotePurpose
+from app.features.market_data.service.refresh import MarketDataRefreshRuntime
 from app.features.position_monitoring.backend_valuations import (
     BackendProductValuations,
     backend_origin,
 )
 from app.features.position_monitoring.bootstrap import build_position_monitoring_runtime
-from app.features.position_monitoring.service.product_valuation import (
-    ProductPositionValuationService,
+from app.features.position_monitoring.service.quote_acquisition import (
+    PositionQuoteAcquisitionService,
 )
-from app.features.position_monitoring.service.quote_runtime import build_warrant_quote_resolver
 from app.features.position_monitoring.service.rule_prices import ProductValuationReader
 from app.features.position_monitoring.service.runtime import PositionMonitoringRuntimeResult
 
@@ -115,6 +116,14 @@ async def run_once(
     try:
         async with AsyncExitStack() as stack:
             products: ProductValuationReader
+            review_products: ProductValuationReader
+            original_bid_products: ProductValuationReader
+            scope = settings.position_monitoring.review_scope
+            review_purpose = (
+                QuotePurpose(scope)
+                if scope in {"INDICATIVE_ENTRY_V1", "INDICATIVE_ENTRY_V2"}
+                else QuotePurpose.INDICATIVE_DISPLAY
+            )
             if backend_url is not None:
                 client = await stack.enter_async_context(
                     httpx.AsyncClient(
@@ -124,19 +133,30 @@ async def run_once(
                         trust_env=False,
                     )
                 )
-                remote = BackendProductValuations(client, diagnostics=quote_diagnostics)
+                remote = BackendProductValuations(
+                    client, diagnostics=quote_diagnostics, purpose=QuotePurpose.INDICATIVE_RULE
+                )
                 await remote.check_ready()
                 products = remote
-            else:
-                products = ProductPositionValuationService(
-                    database=container.database,
-                    quote_resolver=build_warrant_quote_resolver(container),
+                review_products = BackendProductValuations(
+                    client, diagnostics=quote_diagnostics, purpose=review_purpose
                 )
+                original_bid_products = BackendProductValuations(
+                    client, diagnostics=quote_diagnostics, purpose=QuotePurpose.ORIGINAL_BID
+                )
+            else:
+                refresh = MarketDataRefreshRuntime(container)
+                acquisition = PositionQuoteAcquisitionService(container, scheduler=refresh.status)
+                products = acquisition.products(QuotePurpose.INDICATIVE_RULE)
+                review_products = acquisition.products(review_purpose)
+                original_bid_products = acquisition.products(QuotePurpose.ORIGINAL_BID)
             runtime = build_position_monitoring_runtime(
                 settings=settings,
                 database=container.database,
                 market_data=container.eodhd.adapter if container.eodhd else None,
                 products=products,
+                review_products=review_products,
+                original_bid_products=original_bid_products,
             )
             return await runtime.run()
     finally:

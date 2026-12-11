@@ -127,7 +127,11 @@ async def test_unmapped_routes_are_skipped_and_issuer_routes_are_isolated():
     value._pace_other.assert_not_awaited()
     normal = await value._warrant(item)
     assert normal["attempted_route_count"] == 2
-    value._pace.assert_awaited_once()
+    # This resolver stub never enters shared transport. The scheduling loop
+    # routes only; provider pacing belongs to its real shared-flight boundary.
+    value._pace.assert_not_awaited()
+    value._pace_other.assert_not_awaited()
+    assert value.container.quote_flights.status() == ()
     assert [c.args[0] for c in value._resolver.resolve_selected.await_args_list] == [
         "JPMORGAN",
         "FRANKFURT_QUOTES",

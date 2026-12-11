@@ -10,6 +10,7 @@ from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.core.di import ApplicationContainer, get_container
 from app.database.dependencies import get_database_session
+from app.features.market_data.service.saved_daily_prices import SavedDailyPriceReader
 from app.features.operational_workspace.api.dtos import (
     OperationalActionResponse,
     OperationalPositionResponse,
@@ -35,7 +36,7 @@ WORKSPACE_ID = UUID("00000000-0000-4000-8000-000000000001")
 def _health_service(container: ApplicationContainer) -> PositionMonitoringHealthService:
     return PositionMonitoringHealthService(
         database=container.database,
-        market_data=container.eodhd.adapter if container.eodhd is not None else None,
+        market_data=SavedDailyPriceReader(container.database),
         max_completed_price_age_days=(
             container.settings.position_monitoring.max_completed_price_age_days
         ),
@@ -45,7 +46,7 @@ def _health_service(container: ApplicationContainer) -> PositionMonitoringHealth
 def _valuation_service(container: ApplicationContainer) -> ProductPositionValuationService:
     return ProductPositionValuationService(
         database=container.database,
-        quote_resolver=build_warrant_quote_resolver(container),
+        quote_resolver=build_warrant_quote_resolver(container, stored_only=True),
     )
 
 

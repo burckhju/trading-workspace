@@ -1,5 +1,5 @@
-import { render, screen, within } from '@testing-library/react';
-import { beforeEach, describe, expect, it, vi } from 'vitest';
+import { act, cleanup, render, screen, within } from '@testing-library/react';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
 import { alertApiClient } from '../services/client';
 import type { MonitoringRuntimeStatusResponse } from '../types/api';
@@ -30,6 +30,143 @@ const value: MonitoringRuntimeStatusResponse = {
 describe('MonitoringRuntimePanel', () => {
   beforeEach(() => {
     vi.clearAllMocks();
+    vi.mocked(alertApiClient.monitoringRuntime).mockReset();
+  });
+
+  afterEach(() => {
+    cleanup();
+    vi.useRealTimers();
+  });
+
+  it('updates the saved monitoring result without a click or an activation command', async () => {
+    vi.useFakeTimers();
+    vi.mocked(alertApiClient.monitoringRuntime)
+      .mockResolvedValueOnce(value)
+      .mockResolvedValue({
+        ...value,
+        last_cycle_completed_at: '2026-09-14T13:15:20Z',
+        last_result: {
+          positions_seen: 52,
+          positions_checked: 52,
+          subject_errors: 0,
+          rules_evaluated: 104,
+        },
+      });
+    render(<MonitoringRuntimePanel />);
+    await act(async () => Promise.resolve());
+    expect(
+      screen.getByText('Prüfung aktiv · Daten- oder Regelfehler im letzten Durchlauf'),
+    ).toBeInTheDocument();
+
+    await act(async () => vi.advanceTimersByTimeAsync(15_000));
+
+    expect(screen.getByText('Automatische Prüfung aktiv')).toBeInTheDocument();
+    expect(
+      screen.getByText(/52 von 52 Positionen mit Kursdaten geprüft; 104 Regeln/),
+    ).toBeVisible();
+    expect(alertApiClient.monitoringRuntime).toHaveBeenCalledTimes(2);
+    expect(alertApiClient.monitoringRuntime).toHaveBeenNthCalledWith(2, expect.any(AbortSignal));
+    expect(screen.queryByRole('button')).not.toBeInTheDocument();
+  });
+
+  it('waits for a slow read to finish before scheduling another read', async () => {
+    vi.useFakeTimers();
+    let finish: ((result: MonitoringRuntimeStatusResponse) => void) | undefined;
+    vi.mocked(alertApiClient.monitoringRuntime)
+      .mockReturnValueOnce(
+        new Promise((resolve) => {
+          finish = resolve;
+        }),
+      )
+      .mockResolvedValue(value);
+    const view = render(<MonitoringRuntimePanel />);
+    await act(async () => vi.advanceTimersByTimeAsync(9_000));
+    expect(alertApiClient.monitoringRuntime).toHaveBeenCalledOnce();
+    await act(async () => {
+      finish?.(value);
+      await Promise.resolve();
+    });
+    await act(async () => vi.advanceTimersByTimeAsync(14_999));
+    expect(alertApiClient.monitoringRuntime).toHaveBeenCalledOnce();
+    await act(async () => vi.advanceTimersByTimeAsync(1));
+    expect(alertApiClient.monitoringRuntime).toHaveBeenCalledTimes(2);
+
+    view.unmount();
+    await act(async () => vi.advanceTimersByTimeAsync(30_000));
+    expect(alertApiClient.monitoringRuntime).toHaveBeenCalledTimes(2);
+    expect(vi.getTimerCount()).toBe(0);
+  });
+
+  it('removes an earlier status after a read failure and automatically recovers', async () => {
+    vi.useFakeTimers();
+    vi.mocked(alertApiClient.monitoringRuntime)
+      .mockResolvedValueOnce(value)
+      .mockRejectedValueOnce(new Error('synthetic status read failure'))
+      .mockResolvedValue(value);
+    render(<MonitoringRuntimePanel />);
+    await act(async () => Promise.resolve());
+    expect(screen.getByText(/50 von 52 Positionen mit Kursdaten geprüft/)).toBeInTheDocument();
+    await act(async () => vi.advanceTimersByTimeAsync(15_000));
+
+    expect(screen.getByText('Laufstatus nicht verfügbar')).toBeInTheDocument();
+    expect(
+      screen.queryByText(/50 von 52 Positionen mit Kursdaten geprüft/),
+    ).not.toBeInTheDocument();
+    expect(
+      screen.queryByRole('region', { name: 'Indikative Einstandsbeobachtung' }),
+    ).not.toBeInTheDocument();
+
+    await act(async () => vi.advanceTimersByTimeAsync(15_000));
+    expect(screen.queryByText('Laufstatus nicht verfügbar')).not.toBeInTheDocument();
+    expect(screen.getByText(/50 von 52 Positionen mit Kursdaten geprüft/)).toBeInTheDocument();
+    expect(alertApiClient.monitoringRuntime).toHaveBeenCalledTimes(3);
+  });
+
+  it('bounds a stalled status read and retries after the passive polling interval', async () => {
+    vi.useFakeTimers();
+    vi.mocked(alertApiClient.monitoringRuntime)
+      .mockImplementationOnce(
+        (signal) =>
+          new Promise((_resolve, reject) => {
+            signal?.addEventListener('abort', () =>
+              reject(new DOMException('Aborted', 'AbortError')),
+            );
+          }),
+      )
+      .mockResolvedValue(value);
+    render(<MonitoringRuntimePanel />);
+    await act(async () => vi.advanceTimersByTimeAsync(10_000));
+
+    expect(screen.getByText('Laufstatus nicht verfügbar')).toBeInTheDocument();
+    expect(vi.mocked(alertApiClient.monitoringRuntime).mock.calls[0][0]?.aborted).toBe(true);
+    await act(async () => vi.advanceTimersByTimeAsync(14_999));
+    expect(alertApiClient.monitoringRuntime).toHaveBeenCalledOnce();
+    await act(async () => vi.advanceTimersByTimeAsync(1));
+    expect(alertApiClient.monitoringRuntime).toHaveBeenCalledTimes(2);
+    expect(screen.queryByText('Laufstatus nicht verfügbar')).not.toBeInTheDocument();
+  });
+
+  it('aborts on unmount and ignores a late result without leaving a timer', async () => {
+    vi.useFakeTimers();
+    let finish: ((result: MonitoringRuntimeStatusResponse) => void) | undefined;
+    vi.mocked(alertApiClient.monitoringRuntime).mockReturnValueOnce(
+      new Promise((resolve) => {
+        finish = resolve;
+      }),
+    );
+    const view = render(<MonitoringRuntimePanel />);
+    const signal = vi.mocked(alertApiClient.monitoringRuntime).mock.calls[0][0];
+
+    view.unmount();
+    expect(signal?.aborted).toBe(true);
+    await act(async () => {
+      finish?.(value);
+      await Promise.resolve();
+    });
+    await act(async () => vi.advanceTimersByTimeAsync(60_000));
+
+    expect(alertApiClient.monitoringRuntime).toHaveBeenCalledOnce();
+    expect(vi.getTimerCount()).toBe(0);
   });
 
   it('makes incomplete coverage visible despite a running scheduler', async () => {

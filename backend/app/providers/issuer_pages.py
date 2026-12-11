@@ -264,9 +264,16 @@ def parse_product_page(
 
 
 class DiscoveryDeferred(ValueError):
-    def __init__(self, retry_after_seconds: float):
-        super().__init__("ISSUER_DISCOVERY_COOLDOWN")
+    def __init__(
+        self,
+        retry_after_seconds: float,
+        *,
+        reason: str = "ISSUER_DISCOVERY_COOLDOWN",
+        cause_reason: str | None = None,
+    ) -> None:
+        super().__init__(reason)
         self.retry_after_seconds = max(1.0, retry_after_seconds)
+        self.cause_reason = cause_reason
 
 
 class IssuerPageClient:
@@ -281,7 +288,36 @@ class IssuerPageClient:
     ) -> None:
         self.client_factory, self.timer = client_factory, timer
         self.next_request: dict[str, float] = {}
+        self._wait_reason: dict[str, str] = {}
+        self._cooldown_cause: dict[str, str] = {}
         self.renderer_enabled = renderer_enabled
+
+    def _schedule_cooldown(
+        self,
+        provider: str,
+        delay: float,
+        *,
+        reason: str = "ISSUER_DISCOVERY_COOLDOWN",
+        cause_reason: str | None = None,
+    ) -> None:
+        deadline = self.timer() + delay
+        previous = self.next_request.get(provider, 0)
+        # Preserve a longer actual HTTP failure backoff if rendering only
+        # reports shorter local contention. Ordinary spacing has no cause.
+        if deadline >= previous or provider not in self._cooldown_cause:
+            self._wait_reason[provider] = reason
+            if cause_reason is None:
+                self._cooldown_cause.pop(provider, None)
+            else:
+                self._cooldown_cause[provider] = cause_reason
+        self.next_request[provider] = max(previous, deadline)
+
+    def _deferred(self, provider: str) -> DiscoveryDeferred:
+        return DiscoveryDeferred(
+            self.next_request[provider] - self.timer(),
+            reason=self._wait_reason.get(provider, "ISSUER_DISCOVERY_COOLDOWN"),
+            cause_reason=self._cooldown_cause.get(provider),
+        )
 
     async def fetch(self, provider: str, isin: str) -> PageEvidence:
         try:
@@ -299,26 +335,53 @@ class IssuerPageClient:
                 "ISSUER_PAGE_TERMS_REQUIRED",
             }:
                 raise
-            from app.providers.issuer_rendered import fetch_rendered_page
+            from app.providers.issuer_rendered import (
+                RenderedPageError,
+                RendererDeferred,
+                fetch_rendered_page,
+            )
 
             try:
                 raw, url, captured_at = await fetch_rendered_page(
                     provider, isin, client_factory=self.client_factory
                 )
-            except ValueError:
-                self.next_request[provider] = max(
-                    self.next_request.get(provider, 0), self.timer() + 300
+            except RenderedPageError as exc:
+                if exc.retry_after_seconds is None:
+                    # A legacy/malformed response does not establish a
+                    # renderer deadline. Keep the existing backend backoff.
+                    self._schedule_cooldown(provider, 300)
+                    raise
+                self._schedule_cooldown(
+                    provider,
+                    exc.retry_after_seconds,
+                    reason=(
+                        str(exc)
+                        if isinstance(exc, RendererDeferred)
+                        else "ISSUER_RENDERER_THROTTLED"
+                    ),
+                    cause_reason=(
+                        exc.cause_reason if isinstance(exc, RendererDeferred) else str(exc)
+                    ),
                 )
+                if isinstance(exc, RendererDeferred) and exc.retry_after_seconds is not None:
+                    raise self._deferred(provider) from None
+                raise
+            except ValueError:
+                self._schedule_cooldown(provider, 300)
                 raise
             proof = parse_product_page(raw, provider, isin, url, now=captured_at)
             self.next_request[provider] = self.timer() + 15
+            self._wait_reason.pop(provider, None)
+            self._cooldown_cause.pop(provider, None)
             return replace(proof, acquisition_mode="RENDERED_DOM")
 
     async def _fetch_http(self, provider: str, isin: str) -> PageEvidence:
         now = self.timer()
         if now < self.next_request.get(provider, 0):
-            raise DiscoveryDeferred(self.next_request[provider] - now)
+            raise self._deferred(provider)
         self.next_request[provider] = now + 15
+        self._wait_reason.pop(provider, None)
+        self._cooldown_cause.pop(provider, None)
         url = product_url(provider, isin)
         try:
             async with asyncio.timeout(20):
@@ -336,7 +399,9 @@ class IssuerPageClient:
                                 url = redirect
                                 continue
                             if response.status_code in {401, 403, 429}:
-                                self.next_request[provider] = self.timer() + 3600
+                                self._schedule_cooldown(
+                                    provider, 3600, cause_reason="ISSUER_PAGE_ACCESS_OR_RATE_LIMIT"
+                                )
                                 raise ValueError("ISSUER_PAGE_ACCESS_OR_RATE_LIMIT")
                             if response.status_code != 200:
                                 raise ValueError(f"ISSUER_PAGE_HTTP_{response.status_code}")
@@ -351,5 +416,5 @@ class IssuerPageClient:
                             return parse_product_page(b"".join(parts), provider, isin, url)
                     raise ValueError("ISSUER_REDIRECT_LIMIT")
         except (httpx.HTTPError, TimeoutError):
-            self.next_request[provider] = self.timer() + 300
+            self._schedule_cooldown(provider, 300, cause_reason="ISSUER_PAGE_TRANSPORT_ERROR")
             raise ValueError("ISSUER_PAGE_TRANSPORT_ERROR") from None

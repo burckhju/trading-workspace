@@ -4,6 +4,7 @@ from dataclasses import dataclass, replace
 from datetime import UTC, datetime
 from decimal import Decimal
 from enum import StrEnum
+from typing import TYPE_CHECKING
 from uuid import UUID, uuid4
 
 from sqlalchemy import select, text
@@ -42,6 +43,9 @@ from app.features.trade_position.service.valuation_basis import (
     read_position_valuation_basis,
 )
 
+if TYPE_CHECKING:
+    from app.features.market_data.service.quote_acquisition import QuoteAcquisitionResult
+
 DEFAULT_MAX_PRODUCT_QUOTE_AGE_SECONDS = 3600
 
 
@@ -69,6 +73,7 @@ class ProductPositionValuation:
     ask: Decimal | None = None
     currency: str | None = None
     quote_observed_at: datetime | None = None
+    quote_original_bid_at: datetime | None = None
     quote_age_seconds: int | None = None
     max_quote_age_seconds: int | None = None
     market_value: Decimal | None = None
@@ -113,6 +118,77 @@ class ProductPositionValuation:
     source_selection_reason: str | None = None
     source_selection_policy_version: str | None = None
     source_attempts: tuple[QuoteSourceAttempt, ...] = ()
+    quote_acquisition_usable: bool | None = None
+    quote_acquisition_reason: str | None = None
+
+
+def matches_acquired_quote(
+    value: ProductPositionValuation, outcome: QuoteAcquisitionResult
+) -> bool:
+    """Keep the subsequent consumer on the exact qualified persisted observation.
+
+    A concurrent update can make another observation usable too, but that newer
+    observation must receive its own purpose assessment. Shared quote timestamps
+    never stand in for the original BID-side timestamp in this comparison.
+    """
+    basis = value.position_basis
+    observed_at = (
+        value.quote_original_bid_at
+        if outcome.time_basis == "ORIGINAL_BID_TIME"
+        else value.quote_observed_at
+    )
+    if (
+        outcome.retrieved_at is None
+        or outcome.retrieved_at.utcoffset() is None
+        or outcome.assessed_at.utcoffset() is None
+        or outcome.retrieved_at > outcome.assessed_at
+        or (
+            observed_at is None
+            and (
+                outcome.time_basis == "ORIGINAL_BID_TIME"
+                or outcome.purpose in {"ORIGINAL_BID", "INDICATIVE_DISPLAY"}
+            )
+        )
+        or (
+            observed_at is not None
+            and (observed_at.utcoffset() is None or observed_at > outcome.retrieved_at)
+        )
+    ):
+        return False
+    price_matches = (
+        outcome.reference_price is not None
+        and outcome.reference_price == value.reference_price
+        and outcome.reference_price_type == value.reference_price_type
+        and outcome.bid == value.bid
+        if outcome.purpose == "INDICATIVE_RULE"
+        else (
+            outcome.bid is not None
+            and outcome.bid == value.bid == value.reference_price
+            and value.reference_price_type == "BID"
+        )
+    )
+    return (
+        outcome.status == "USABLE"
+        and outcome.trade_id == value.trade_id
+        and outcome.position_id == value.position_id
+        and basis is not None
+        and basis.position.id == value.position_id
+        and basis.position.trade_id == value.trade_id
+        and basis.position.product_id == outcome.warrant_id
+        and outcome.selected_source is not None
+        and outcome.selected_source == value.selected_source
+        and outcome.selected_source == value.quote_provider
+        and outcome.listing_id is not None
+        and outcome.listing_id == value.quote_listing_id
+        and outcome.currency is not None
+        and outcome.currency == value.currency
+        and price_matches
+        and observed_at == outcome.observed_at
+        and outcome.retrieved_at is not None
+        and value.quote_retrieved_at == outcome.retrieved_at
+        and not value.quote_refresh_error
+        and not value.quote_retained
+    )
 
 
 @dataclass(frozen=True, slots=True)
@@ -163,7 +239,15 @@ class ProductPositionValuationService:
                 (NamedWarrantQuoteSource("PRIMARY", quote_provider),)
             )
 
-    async def for_trade(self, trade_id: UUID) -> ProductPositionValuation | None:
+    async def for_trade(
+        self,
+        trade_id: UUID,
+        *,
+        quote_source: str | None = None,
+        quote_listing_id: UUID | None = None,
+    ) -> ProductPositionValuation | None:
+        if (quote_source is None) != (quote_listing_id is None):
+            raise ValueError("QUOTE_VALUATION_ROUTE_INCOMPLETE")
         context = await self._read_context(trade_id)
         if context is None:
             return None
@@ -172,6 +256,26 @@ class ProductPositionValuationService:
                 context,
                 unrealized_pnl_reason=context.reason,
                 analysis_unrealized_pnl_reason=context.reason,
+            )
+        if quote_source is not None:
+            candidates = tuple(
+                item for item in context.candidate_listings if item.id == quote_listing_id
+            )
+            if not candidates or context.bound_source_name not in {None, quote_source}:
+                return ProductPositionValuation(
+                    trade_id=trade_id,
+                    position_id=context.basis.position.id,
+                    position_basis=context.basis,
+                    status=ProductValuationStatus.UNAVAILABLE,
+                    reason="WARRANT_QUOTE_ACQUISITION_CHANGED",
+                    source_selection_status=context.selection_status,
+                    source_selection_reason=context.selection_reason,
+                    source_selection_policy_version=context.selection_policy_version,
+                )
+            # This read narrows the already allowed candidates. It does not
+            # persist or replace a source/venue selection.
+            context = replace(
+                context, candidate_listings=candidates, bound_source_name=quote_source
             )
         # Database snapshots are short and finish before any existing quote read.
         value = await self._value_quotes(trade_id, context)
@@ -710,6 +814,11 @@ class ProductPositionValuationService:
             ask=quote.ask,
             currency=quote.currency,
             quote_observed_at=quote.observed_at,
+            quote_original_bid_at=(
+                quote.original_evidence.bid.observed_at
+                if quote.original_evidence is not None and quote.original_evidence.bid is not None
+                else None
+            ),
             quote_age_seconds=int(age) if age is not None else None,
             max_quote_age_seconds=max_age,
             selected_source=selected_source,
