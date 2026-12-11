@@ -14,6 +14,8 @@ from io import BytesIO
 
 from pypdf import PdfReader
 
+from app.features.market.contracts import is_canonical_isin
+
 
 class HebeltraderParseError(ValueError):
     """The document is not parseable as a supported Hebeltrader issue."""
@@ -60,6 +62,7 @@ class HebeltraderRecommendation:
     derivative_risk_pct: Decimal | None
     raw_text: str
     validation_issues: tuple[HebeltraderValidationIssue, ...]
+    derivative_isin: str | None = None
 
 
 _ISSUE_RE = re.compile(
@@ -67,6 +70,42 @@ _ISSUE_RE = re.compile(
 )
 _MONEY_RE = r"(?P<value>-?\d+(?:[.,]\d+)?)\s*(?P<currency>€|\$)"
 _WKN_RE = re.compile(r"\bWKN\s+([A-Z0-9]{6})\b")
+_ISIN_RE = re.compile(
+    r"^[ \t]*(?:(?:Produkt|Optionsschein)[ -]+)?ISIN\s*:?\s*([A-Z0-9]+)[ \t]*$",
+    re.IGNORECASE | re.MULTILINE,
+)
+
+
+def _derivative_isin(
+    derivative_section: str,
+) -> tuple[str | None, tuple[HebeltraderValidationIssue, ...]]:
+    """Only a whole product-identity field after the warrant heading is evidence."""
+    identity_section = re.split(
+        r"Akt\.\s*Kurs\*\*|^[ \t]*(?:Basiswert|Underlying|Aktie|Vergleich(?:sprodukt)?)"
+        r"(?:[ \t]+|:|$)",
+        derivative_section,
+        maxsplit=1,
+        flags=re.IGNORECASE | re.MULTILINE,
+    )[0]
+    values = {match.upper() for match in _ISIN_RE.findall(identity_section)}
+    if not values:
+        return None, ()
+    if len(values) != 1:
+        return None, (
+            HebeltraderValidationIssue(
+                "DERIVATIVE_ISIN_CONFLICT",
+                "derivative_isin",
+                "product section contains conflicting ISINs",
+            ),
+        )
+    value = next(iter(values))
+    if not is_canonical_isin(value):
+        return None, (
+            HebeltraderValidationIssue(
+                "DERIVATIVE_ISIN_INVALID", "derivative_isin", "product ISIN is invalid"
+            ),
+        )
+    return value, ()
 
 
 def _decimal(value: str) -> Decimal:
@@ -212,7 +251,8 @@ def parse_hebeltrader_text(text: str) -> HebeltraderRecommendation:
     if len(underlying_currencies) != 1:
         raise HebeltraderParseError("inconsistent underlying currencies")
 
-    issues: list[HebeltraderValidationIssue] = []
+    derivative_isin, identity_issues = _derivative_isin(page1[derivative_name_match.end() :])
+    issues: list[HebeltraderValidationIssue] = list(identity_issues)
     indication_match = re.search(
         r"Kursindikation,\s*Stand:\s*(\d{2}\.\d{2}\.\d{4})\s+um\s+(\d{2}:\d{2})\s+Uhr",
         page1,
@@ -285,4 +325,5 @@ def parse_hebeltrader_text(text: str) -> HebeltraderRecommendation:
         derivative_risk_pct=derivative_risk,
         raw_text=text,
         validation_issues=tuple(issues),
+        derivative_isin=derivative_isin,
     )

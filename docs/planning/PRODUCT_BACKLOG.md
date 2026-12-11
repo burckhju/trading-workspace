@@ -1,5 +1,35 @@
 # Product Backlog
 
+## Optionsschein aus exakter ISIN · Branch-Entwurf 11.12.2026
+
+Der separate Branch `feat/warrant-confirmed-onboarding` ergänzt einen gemeinsamen
+Vorschau- und Bestätigungsablauf für einmalige ISIN-Eingabe und bestehende
+Importzeilen. Nach dem zwischenzeitlichen Merge von #394 ist die Basis `main`
+auf `72c1e85c3b711db9eb1c64438c6c619d5a675274`; ursprünglicher Ausgangspunkt
+war `fb714d11f4c4d69426e5e16ef11079ef5b26337c`. Beim Abgleich war
+`v1.5.64` auf `5fda1a7f0f9cda6f3339abeee0d1a8baf074e46c` veröffentlicht,
+während `main` bereits 1.5.65 vorbereitet.
+Die zusammengeführten gettex-Schnitte #388/#390 werden wiederverwendet.
+Der offene Entwurf #391 bleibt getrennt. Die nun integrierte Kursversorgung aus
+#394 bleibt für die zweckgebundene Prüfung tatsächlicher Positionen zuständig.
+
+Stammdaten, Originalbelege, Notierungen und drei getrennte Kurs-/Prüfzustände
+werden vorgelegt. Erst eine Bestätigung übernimmt den geprüften Stand und
+gegebenenfalls die Importzuordnung atomar. Geänderte Grundlagen führen zu
+einer aktualisierten Vorschau; bestätigte Vorschläge bleiben idempotent.
+Die Produkt-ID führt zum bestehenden Tradeplan und zur ausdrücklich externen
+tatsächlichen Kauferfassung. Markt- oder Plankurse füllen keine Buchungsdaten.
+
+[Umfang, Quellen, echte Entscheidungen, Transaktionsvertrag und Prüfstand](../implementation/WARRANT_ONBOARDING.md).
+Die gezielten Backend-/PostgreSQL-Prüfungen und der Frontend-/Browserablauf sind
+dort getrennt dokumentiert. Die vollständige Qualifikation ist an die
+[regulären Prüfungen von PR #395](https://github.com/burckhju/trading-workspace/pull/395/checks)
+und dessen jeweiligen Head gebunden. Ein lokal wegen der temporären Ablage
+abgebrochener Komplettversuch zählt nicht als bestandener Gesamtnachweis.
+Keine eigene Versionsänderung gegenüber `main`, kein PR-Merge oder Release und kein Zugriff auf den
+Linux-PC. Die folgenden datierten gettex- und Betriebsnachweise behalten ihren
+historischen Geltungsbereich.
+
 ## Gezielte Kursversorgung und Depotprüfung · Arbeitsstand 11.12.2026
 
 Der Nutzer hat den ergänzten Schnitt aus [PR #394](https://github.com/burckhju/trading-workspace/pull/394)

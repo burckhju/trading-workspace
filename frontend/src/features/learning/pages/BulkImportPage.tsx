@@ -1,10 +1,12 @@
 import { ChangeEvent, useEffect, useMemo, useState } from 'react';
+import { Link } from 'react-router-dom';
 import { PendingNavigationGuard } from '../../../components/PendingNavigationGuard';
 
 import { marketApiClient } from '../../market/services/client';
 import type { UnderlyingSummaryResponse } from '../../market/types/api';
 import { warrantApiClient } from '../../product/services/client';
 import type { WarrantResponse } from '../../product/types/api';
+import { WarrantProposal, type ConfirmedWarrant } from '../../product';
 import {
   bulkImportClient,
   type BulkImportJob,
@@ -33,6 +35,14 @@ export function BulkImportPage() {
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [confirmedCount, setConfirmedCount] = useState<number | null>(null);
+  const [proposalRowId, setProposalRowId] = useState<string | null>(null);
+  const [proposalGuard, setProposalGuard] = useState({ dirty: false, busy: false });
+  const [confirmedProduct, setConfirmedProduct] = useState<{
+    rowId: string;
+    product: ConfirmedWarrant;
+    refreshed: boolean;
+  } | null>(null);
+  const controlsBusy = busy || proposalGuard.busy;
 
   useEffect(() => {
     void Promise.all([
@@ -78,6 +88,7 @@ export function BulkImportPage() {
     setBusy(true);
     setError(null);
     setConfirmedCount(null);
+    setConfirmedProduct(null);
     try {
       const response = await bulkImportClient.upload(files);
       setUploadedFiles(files);
@@ -156,12 +167,34 @@ export function BulkImportPage() {
     }
   }
 
+  async function refreshConfirmedProduct(rowId: string, product: ConfirmedWarrant) {
+    if (!job) return;
+    setConfirmedProduct({ rowId, product, refreshed: false });
+    setBusy(true);
+    setError(null);
+    try {
+      // Product confirmation also commits the reviewed import identity atomically.
+      // This reconciliation is read-only and never overwrites a later manual assignment.
+      await refresh(job.job_id);
+      setConfirmedProduct({ rowId, product, refreshed: true });
+      setProposalRowId(null);
+      setProposalGuard({ dirty: false, busy: false });
+    } catch (value: unknown) {
+      setError(
+        `Optionsschein und Importzuordnung sind bestätigt. Die Importanzeige konnte nicht aktualisiert werden: ${value instanceof Error ? value.message : 'Bitte die Anzeige erneut laden.'}`,
+      );
+    } finally {
+      setBusy(false);
+    }
+  }
+
   return (
     <div className="w-full space-y-8">
       <PendingNavigationGuard
-        busy={busy}
+        busy={controlsBusy}
         shouldBlock={() =>
-          busy ||
+          controlsBusy ||
+          proposalGuard.dirty ||
           (files.length > 0 && files !== uploadedFiles) ||
           reviewRows.some((row) => {
             const selection = selections[row.id];
@@ -186,6 +219,42 @@ export function BulkImportPage() {
         </p>
       </header>
 
+      {confirmedProduct && (
+        <section className="space-y-3 rounded-xl border border-sky-800 p-4">
+          <p role="status">
+            {confirmedProduct.refreshed
+              ? 'Bestätigter Optionsschein der Importzeile zugeordnet.'
+              : 'Optionsschein und Importzuordnung bereits bestätigt. Die Produkt-ID bleibt erhalten.'}
+          </p>
+          {!confirmedProduct.refreshed && (
+            <button
+              type="button"
+              disabled={controlsBusy}
+              onClick={() =>
+                void refreshConfirmedProduct(confirmedProduct.rowId, confirmedProduct.product)
+              }
+              className="rounded border border-slate-700 px-3 py-2 text-sm disabled:opacity-50"
+            >
+              Importanzeige erneut laden
+            </button>
+          )}
+          <div className="flex flex-wrap gap-3 text-sm text-sky-300">
+            <Link
+              to={`/trade-plans?${new URLSearchParams({ warrant_id: confirmedProduct.product.product_id })}`}
+              className="underline"
+            >
+              Tradeplan für diesen Optionsschein anlegen
+            </Link>
+            <Link
+              to={`/executions?${new URLSearchParams({ product_id: confirmedProduct.product.product_id })}`}
+              className="underline"
+            >
+              Tatsächlichen externen Kauf erfassen
+            </Link>
+          </div>
+        </section>
+      )}
+
       {error && (
         <p role="alert" className="rounded-lg border border-rose-800 p-3 text-sm text-rose-200">
           {error}
@@ -207,6 +276,7 @@ export function BulkImportPage() {
         </p>
         <div className="mt-4 flex flex-wrap items-center gap-4">
           <input
+            disabled={controlsBusy || proposalRowId !== null}
             aria-label="Hebeltrader PDFs"
             type="file"
             accept="application/pdf,.pdf"
@@ -216,7 +286,7 @@ export function BulkImportPage() {
           />
           <button
             type="button"
-            disabled={busy || files.length === 0}
+            disabled={controlsBusy || proposalRowId !== null || files.length === 0}
             onClick={() => void upload()}
             className="rounded-lg bg-slate-100 px-4 py-2 text-sm font-medium text-slate-950 disabled:opacity-50"
           >
@@ -289,7 +359,7 @@ export function BulkImportPage() {
               (item) => !selection.underlyingId || item.underlying_id === selection.underlyingId,
             );
             return (
-              <article key={row.id} className="rounded-xl border border-amber-900/70 p-5">
+              <article key={row.id} className="space-y-4 rounded-xl border border-amber-900/70 p-5">
                 <div className="grid gap-4 lg:grid-cols-[1fr_1fr]">
                   <div>
                     <div className="text-xs uppercase tracking-wide text-amber-400">
@@ -303,6 +373,8 @@ export function BulkImportPage() {
                       <dd>{payloadText(row, 'underlying_wkn')}</dd>
                       <dt className="text-slate-500">Produkt-WKN</dt>
                       <dd>{payloadText(row, 'derivative_wkn')}</dd>
+                      <dt className="text-slate-500">Produkt-ISIN</dt>
+                      <dd>{payloadText(row, 'derivative_isin')}</dd>
                       <dt className="text-slate-500">Ausgabe</dt>
                       <dd>
                         #{payloadText(row, 'issue_number')} · {payloadText(row, 'issue_date')}
@@ -313,6 +385,7 @@ export function BulkImportPage() {
                     <label className="text-sm">
                       Basiswert
                       <select
+                        disabled={controlsBusy || proposalRowId !== null}
                         value={selection.underlyingId}
                         onChange={(event) =>
                           setSelections((current) => ({
@@ -333,6 +406,7 @@ export function BulkImportPage() {
                     <label className="text-sm">
                       Optionsschein
                       <select
+                        disabled={controlsBusy || proposalRowId !== null}
                         value={selection.productId}
                         onChange={(event) =>
                           setSelections((current) => ({
@@ -356,7 +430,7 @@ export function BulkImportPage() {
                     <div className="flex gap-3 pt-1">
                       <button
                         type="button"
-                        disabled={busy}
+                        disabled={controlsBusy || proposalRowId !== null}
                         onClick={() => void resolve(row)}
                         className="rounded-lg bg-amber-200 px-3 py-2 text-sm font-medium text-slate-950 disabled:opacity-50"
                       >
@@ -364,7 +438,7 @@ export function BulkImportPage() {
                       </button>
                       <button
                         type="button"
-                        disabled={busy}
+                        disabled={controlsBusy || proposalRowId !== null}
                         onClick={() => void discard(row)}
                         className="rounded-lg border border-slate-700 px-3 py-2 text-sm disabled:opacity-50"
                       >
@@ -373,6 +447,35 @@ export function BulkImportPage() {
                     </div>
                   </div>
                 </div>
+                {proposalRowId === row.id ? (
+                  <WarrantProposal
+                    key={row.id}
+                    importRowId={row.id}
+                    onGuardChange={setProposalGuard}
+                    onConfirmed={(product) => void refreshConfirmedProduct(row.id, product)}
+                    onCancel={() => {
+                      if (proposalGuard.busy) return;
+                      if (
+                        proposalGuard.dirty &&
+                        !window.confirm('Unbestätigten Produktvorschlag schließen?')
+                      )
+                        return;
+                      setProposalRowId(null);
+                      setProposalGuard({ dirty: false, busy: false });
+                    }}
+                  />
+                ) : (
+                  <button
+                    type="button"
+                    disabled={
+                      controlsBusy || proposalRowId !== null || confirmedProduct?.rowId === row.id
+                    }
+                    onClick={() => setProposalRowId(row.id)}
+                    className="rounded border border-sky-700 px-3 py-2 text-sm disabled:opacity-50"
+                  >
+                    Optionsschein aus Import vorbereiten
+                  </button>
+                )}
               </article>
             );
           })}
@@ -390,7 +493,7 @@ export function BulkImportPage() {
           </div>
           <button
             type="button"
-            disabled={busy || !readyForConfirmation}
+            disabled={controlsBusy || proposalRowId !== null || !readyForConfirmation}
             onClick={() => void confirm()}
             className="shrink-0 rounded-lg bg-emerald-200 px-4 py-2 text-sm font-medium text-slate-950 disabled:opacity-40"
           >

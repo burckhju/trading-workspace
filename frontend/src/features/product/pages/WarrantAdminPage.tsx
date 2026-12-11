@@ -6,7 +6,7 @@ import type {
   TradingVenueResponse,
   UnderlyingSummaryResponse,
 } from '../../market/types/api';
-import { WarrantCreateForm } from '../components/WarrantCreateForm';
+import { WarrantCreateEntry } from '../components/WarrantCreateEntry';
 import { WarrantProductDetail } from '../components/WarrantProductDetail';
 import {
   DISCARD_PRODUCT_DRAFT,
@@ -416,13 +416,23 @@ export function WarrantAdminPage({
           </section>
         )}
         {view.kind === 'create' ? (
-          <WarrantCreateForm
+          <WarrantCreateEntry
             key={viewKey}
             issuers={issuers}
             underlyings={underlyings}
             venues={venues}
             selectionContext={selectionContext}
             onCreated={productCreated}
+            onProposalConfirmed={() => {
+              if (currentViewKey.current !== viewKey) return;
+              // Preserve the reviewed result while reconciling its new catalogue identity.
+              void refreshCatalogue(false, viewKey).catch(() => {
+                if (currentViewKey.current === viewKey)
+                  setNotice(
+                    'Optionsschein bereits bestätigt. Der Katalog konnte nicht aktualisiert werden. Bitte den Katalog neu laden; die Produkt-ID bleibt für Tradeplan und Kauferfassung verfügbar.',
+                  );
+              });
+            }}
             onCancel={() => {
               switchView(returnView.current);
             }}

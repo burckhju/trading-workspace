@@ -16,6 +16,7 @@ from app.features.product.api.deadline_choice import router as deadline_choice_r
 from app.features.product.api.deadline_listing_terms import router as deadline_listing_terms_router
 from app.features.product.api.errors import translate_product_error
 from app.features.product.api.listing_unit_evidence import router as listing_unit_evidence_router
+from app.features.product.api.onboarding import router as onboarding_router
 from app.features.product.api.price_scale_evidence import router as price_scale_evidence_router
 from app.features.product.api.valuation_evidence import router as valuation_evidence_router
 from app.features.product.domain.models import (
@@ -28,6 +29,7 @@ from app.features.product.service.hard_delete import WarrantHardDeleteService
 from app.features.trade_position.api.currency_evidence import router as currency_evidence_router
 
 router = APIRouter(prefix="/api/v1/warrants", tags=["warrants"])
+router.include_router(onboarding_router)
 router.include_router(valuation_evidence_router)
 router.include_router(price_scale_evidence_router)
 router.include_router(currency_evidence_router)

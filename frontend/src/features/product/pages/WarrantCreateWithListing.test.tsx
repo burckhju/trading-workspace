@@ -120,6 +120,7 @@ async function fillCreation(withListing = true) {
     expect(screen.getByRole('button', { name: 'Produktbedingungen ändern' })).toBeEnabled(),
   );
   fireEvent.click(screen.getByRole('button', { name: 'Neues Produkt' }));
+  fireEvent.click(screen.getByRole('button', { name: 'Stammdaten manuell eingeben' }));
   fireEvent.change(screen.getByLabelText('Anzeigename *'), {
     target: { value: 'Synthetic new Call' },
   });
@@ -138,6 +139,17 @@ async function fillCreation(withListing = true) {
     target: { value: 'eur' },
   });
 }
+
+it('starts new products with one ISIN input and keeps manual entry an explicit alternative', async () => {
+  render(<WarrantAdminPage />);
+  await screen.findByText('Aktuelle Produktbedingungen');
+  fireEvent.click(screen.getByRole('button', { name: 'Neues Produkt' }));
+  expect(screen.getByLabelText('ISIN des Optionsscheins')).toHaveValue('');
+  expect(screen.queryByLabelText('Anzeigename *')).not.toBeInTheDocument();
+  expect(screen.getByRole('button', { name: 'Daten zur ISIN vorbereiten' })).toBeEnabled();
+  expect(screen.getByRole('button', { name: 'Stammdaten manuell eingeben' })).toBeEnabled();
+  expect(warrants.create).not.toHaveBeenCalled();
+});
 
 it('sends the explicitly entered first listing with the product, never in a second POST', async () => {
   warrants.create.mockResolvedValue({
@@ -184,6 +196,7 @@ it('does not infer the product venue or currency from an underlying or the strik
   render(<WarrantAdminPage />);
   await screen.findByText('Aktuelle Produktbedingungen');
   fireEvent.click(screen.getByRole('button', { name: 'Neues Produkt' }));
+  fireEvent.click(screen.getByRole('button', { name: 'Stammdaten manuell eingeben' }));
   expect(screen.getByLabelText('Handelsplatz des Optionsscheins')).toHaveValue('');
   expect(screen.getByLabelText('Handelswährung des Optionsscheins')).toHaveValue('');
   expect(screen.getByLabelText('Handelsplatz des Optionsscheins')).toBeRequired();
@@ -250,6 +263,7 @@ it('starts a deliberately new product with empty listing fields instead of reusi
   await screen.findByText(/Optionsschein und Notierung gespeichert/);
   await waitFor(() => expect(screen.getByRole('button', { name: 'Neues Produkt' })).toBeEnabled());
   fireEvent.click(screen.getByRole('button', { name: 'Neues Produkt' }));
+  fireEvent.click(screen.getByRole('button', { name: 'Stammdaten manuell eingeben' }));
   expect(screen.getByLabelText('Anzeigename *')).toHaveValue('');
   expect(screen.getByLabelText('Handelsplatz des Optionsscheins')).toHaveValue('');
   expect(screen.getByLabelText('Handelswährung des Optionsscheins')).toHaveValue('');
@@ -316,6 +330,7 @@ it('requires an explicit next creation and ignores the previous confirmed produc
   await screen.findByRole('heading', { name: created.display_name });
   expect(screen.queryByRole('button', { name: 'Optionsschein anlegen' })).not.toBeInTheDocument();
   fireEvent.click(screen.getByRole('button', { name: 'Neues Produkt' }));
+  fireEvent.click(screen.getByRole('button', { name: 'Stammdaten manuell eingeben' }));
   expect(screen.getByLabelText('Handelsplatz des Optionsscheins')).toHaveValue('');
   fireEvent.change(screen.getByLabelText('Anzeigename *'), {
     target: { value: 'Explicit next product' },
