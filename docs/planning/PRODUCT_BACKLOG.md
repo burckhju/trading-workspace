@@ -1,5 +1,23 @@
 # Product Backlog
 
+## Optionsschein-Vorschlag · freigegebene PC-Bereitstellung v1.5.66 · 11.12.2026
+
+Der Nutzer hat [PR #395](https://github.com/burckhju/trading-workspace/pull/395)
+bei grünen Prüfungen zum Merge und zur PC-Bereitstellung freigegeben. Der
+Feature-Head `470fbba109847da0fa4a2309558602ac9665248b` auf Main
+`72c1e85c3b711db9eb1c64438c6c619d5a675274` hat seine regulären Prüfungen
+bestanden. Die nun ergänzte Versionsvorbereitung auf `1.5.66` benötigt ihre
+eigenen PR-Prüfungen und nach dem Merge die natürlichen Main-Pushprüfungen.
+Der veröffentlichte Tag `v1.5.65` bleibt unverändert auf `72c1e85c`.
+
+Die [Liefernotiz](../releases/V1.5.66-WARRANT-ONBOARDING.md) nennt Umfang,
+Migration `20261211_0065`, Veröffentlichungsfolge und die spätere gepinnte
+PC-Übergabe. Der bestehende Launcher erhält Konfiguration, Compose-Kette,
+Zustimmungen und Sicherungen. Diese Bereitstellung führt keine PC-Installation,
+Produktbestätigung, Buchung oder Anbieteraktivierung aus. #391 und #396 bleiben
+separate Entwürfe. Die folgenden datierten Einträge behalten ihren damaligen
+Nachweisumfang.
+
 ## Optionsschein aus exakter ISIN · Branch-Entwurf 11.12.2026
 
 Der separate Branch `feat/warrant-confirmed-onboarding` ergänzt einen gemeinsamen

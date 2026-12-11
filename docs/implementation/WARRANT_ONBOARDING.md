@@ -1,6 +1,11 @@
 # Optionsschein aus exakter ISIN vorbereiten und bestätigen
 
 **Arbeitsstand: 11.12.2026 · Branch-Entwurf `feat/warrant-confirmed-onboarding`.**
+Die anschließend freigegebene Versionsvorbereitung und PC-Bereitstellung stehen
+in der [Liefernotiz v1.5.66](../releases/V1.5.66-WARRANT-ONBOARDING.md).
+Die folgenden Abgleichs- und Implementierungsnachweise behalten ihren damaligen
+Stand; die endgültige Version benötigt ihre eigenen PR- und Main-Prüfungen.
+
 Dieser Schnitt verbindet die vorhandenen Product-, Import-, Dokument- und
 Marktdatenpfade zu einer deutschen Vorschau. Ein bestätigtes Produkt wird über
 seine interne Produkt-ID weitergegeben. Die Software trifft keine Kauf- oder

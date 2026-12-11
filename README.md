@@ -4,6 +4,16 @@ Trading Workspace unterstützt einen benutzergesteuerten Tradingprozess: Referen
 
 ## Softwarestand und Planung
 
+**PC-Lieferung v1.5.66 vorbereitet:** Einmalige genaue ISIN-Eingabe oder eine
+bestehende Importzeile führt zur belegten deutschen Produktvorschau. Die
+Bestätigung übernimmt Produkt, Belege und Importzuordnung gemeinsam; die
+Produkt-ID geht an Tradeplan und tatsächlichen externen Kauf. Der Nutzer hat
+Merge bei grünen Prüfungen und PC-Bereitstellung freigegeben. Der Versionsstand
+benötigt eigene PR-/Main-Prüfungen und einen zurückgelesenen Tag. Erwarteter
+Schemaabschluss ist `20261211_0065`; bestehende Produkte, Konfiguration und
+manuelle Zuordnungen bleiben erhalten.
+[Lieferumfang und PC-Abnahme](docs/releases/V1.5.66-WARRANT-ONBOARDING.md)
+
 **PC-Lieferung v1.5.65 vorbereitet:** Gemeinsame zweckgebundene Kursbeschaffung für
 manuelle und automatische Prüfungen, weitergereichte Issuer-Wartefristen,
 erneute Berücksichtigung fälliger Depotquotes während Katalogdurchläufen und ein
