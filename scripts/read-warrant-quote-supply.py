@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Read stored warrant supply from an existing backend; never request a refresh.
+"""Read stored warrant supply and monitoring evidence; never request a refresh.
 
 Only the Python standard library is needed. The report goes to stdout; no private
 inventory, credentials or application state is written. HTTP redirects are not
@@ -38,6 +38,7 @@ ACQUISITION_STATUSES = {
 MAX_RESPONSE_BYTES = 4 * 1024 * 1024
 JsonObject = dict[str, object]
 ReadJson = Callable[[str], JsonObject]
+REVIEW_SCOPES = {"INDICATIVE_ENTRY_V1", "INDICATIVE_ENTRY_V2"}
 
 
 class ReadError(Exception):
@@ -128,6 +129,162 @@ def coverage_items(report: JsonObject) -> list[JsonObject]:
 
 def fields(value: Mapping[str, object], names: tuple[str, ...]) -> JsonObject:
     return {name: value.get(name) for name in names}
+
+
+def monitoring_runtime(read: ReadJson) -> JsonObject:
+    """Keep the scheduler's last completed result separate from later failures."""
+    try:
+        result = read("/position-monitoring/runtime/status")
+        if (
+            any(
+                type(result.get(key)) is not bool for key in ("enabled", "running", "cycle_running")
+            )
+            or result.get("scope") != "PROCESS_LOCAL_ALL_WORKSPACES"
+            or not isinstance(result.get("review_scope"), str)
+            or result.get("review_scope") not in {"DISABLED", *REVIEW_SCOPES}
+            or not isinstance(result.get("hebeltrader_scope"), str)
+            or result.get("hebeltrader_scope") not in {"DISABLED", "B04_B57_V1"}
+        ):
+            raise ReadError("MONITORING_RUNTIME_CONTRACT_INVALID")
+        counters = result.get("last_result")
+        if counters is not None and any(
+            type(value) is not int or value < 0 for value in object_fields(counters).values()
+        ):
+            raise ReadError("MONITORING_RESULT_INVALID")
+        return {
+            **fields(
+                result,
+                (
+                    "scope",
+                    "enabled",
+                    "running",
+                    "cycle_running",
+                    "review_scope",
+                    "review_rule_version",
+                    "hebeltrader_scope",
+                    "interval_seconds",
+                    "parallel_positions",
+                    "last_cycle_started_at",
+                    "last_cycle_completed_at",
+                    "last_cycle_duration_seconds",
+                    "next_run_at",
+                    "last_error",
+                    "last_error_at",
+                    "last_result",
+                    "review_notifications_enabled",
+                    "telegram_enabled",
+                    "telegram_configured",
+                ),
+            ),
+            "last_result_scope": "LAST_COMPLETED_CYCLE_NOT_CURRENT_POSITION_COVERAGE",
+            "read_at": datetime.now(UTC).isoformat(),
+            "read_status": "READ_ONLY",
+            "read_error": None,
+        }
+    except ReadError as error:
+        return {
+            "read_status": "UNKNOWN",
+            "read_error": (
+                "MONITORING_ENDPOINT_UNAVAILABLE" if str(error) == "HTTP_404" else str(error)
+            ),
+        }
+
+
+def indicative_review(read: ReadJson, position: JsonObject) -> JsonObject:
+    """Read an existing assessment; its stored outcome is no current quote verdict."""
+    path = f"/position-monitoring/trades/{identifier(position['trade_id'])}/indicative-entry?"
+    path += urlencode({"position_id": identifier(position["position_id"])})
+    try:
+        result = read(path)
+        for key in ("trade_id", "position_id"):
+            if identifier(result.get(key)) != identifier(position[key]):
+                raise ReadError("REVIEW_IDENTITY_MISMATCH")
+        if (
+            result.get("read_status") != "READ_ONLY"
+            or not isinstance(result.get("activation_status"), str)
+            or result.get("activation_status") not in {"NOT_ACTIVATED", "SCOPE_ENABLED"}
+            or not isinstance(result.get("scope"), str)
+            or result.get("scope") not in REVIEW_SCOPES
+            or type(result.get("runner_enabled")) is not bool
+            or result.get("qualified_b04") is not False
+            or result.get("full_baseline_activated") is not False
+        ):
+            raise ReadError("REVIEW_PASSIVE_CONTRACT_INVALID")
+        latest = result.get("latest_assessment")
+        assessment = None
+        if latest is not None:
+            saved = object_fields(latest)
+            reasons = saved.get("reasons")
+            if (
+                not all(
+                    isinstance(saved.get(key), str) and saved[key]
+                    for key in ("evaluated_at", "recorded_at", "outcome", "rule_version")
+                )
+                or not isinstance(reasons, list)
+                or any(not isinstance(value, str) for value in reasons)
+            ):
+                raise ReadError("REVIEW_ASSESSMENT_INVALID")
+            assessment = {
+                **fields(
+                    saved,
+                    (
+                        "evaluated_at",
+                        "recorded_at",
+                        "outcome",
+                        "reasons",
+                        "rule_version",
+                        "evaluation_mode",
+                        "bid",
+                        "currency",
+                        "original_bid_at",
+                        "source_quote_at",
+                        "received_at",
+                        "source_time_basis",
+                        "source_freshness",
+                    ),
+                ),
+                "source": fields(
+                    object_fields(saved.get("source")),
+                    ("provider", "listing_id", "venue_mic", "source_mode", "quote_time_basis"),
+                ),
+            }
+        episodes = result.get("active_episodes")
+        if not isinstance(episodes, list):
+            raise ReadError("REVIEW_EPISODES_INVALID")
+        return {
+            **fields(
+                result,
+                (
+                    "activation_status",
+                    "runner_enabled",
+                    "notifications_enabled",
+                    "scope",
+                    "definition_version",
+                    "assessment_count",
+                    "read_at",
+                    "read_status",
+                    "qualified_b04",
+                    "full_baseline_activated",
+                ),
+            ),
+            "assessment_scope": "STORED_REVIEW_NOT_CURRENT_QUOTE_QUALIFICATION",
+            "latest_assessment": assessment,
+            "active_episodes": [
+                fields(object_fields(value), ("kind", "opened_at", "rule_version"))
+                for value in episodes
+            ],
+            "read_error": None,
+        }
+    except ReadError as error:
+        return {
+            "read_status": "UNKNOWN",
+            "latest_assessment": None,
+            "read_error": (
+                "REVIEW_ENDPOINT_OR_POSITION_UNAVAILABLE"
+                if str(error) == "HTTP_404"
+                else str(error)
+            ),
+        }
 
 
 def purpose_assessment(read: ReadJson, position: JsonObject, purpose: str | None) -> JsonObject:
@@ -247,6 +404,7 @@ def collect(
             raise ReadError("DUPLICATE_PRODUCT_COVERAGE")
         products[key] = product
 
+    monitoring = monitoring_runtime(read)
     items = []
     for position in positions:
         product_key = str(position["warrant_id"])
@@ -296,6 +454,7 @@ def collect(
                 "product_coverage": product.get("coverage"),
                 "discovery_reasons": product.get("discovery_reasons"),
                 "purpose_assessment": purpose_assessment(read, position, purpose),
+                "indicative_review": indicative_review(read, position),
             }
         )
     return {
@@ -306,6 +465,7 @@ def collect(
         "position_coverage_assessed_at": position_report.get("assessed_at"),
         "product_coverage_assessed_at": product_report.get("assessed_at"),
         "runtime": fields(runtime, ("enabled", "leader", "last_scan_at", "last_error")),
+        "monitoring_runtime": monitoring,
         "items": items,
     }
 
@@ -333,7 +493,12 @@ def main(argv: list[str] | None = None) -> int:
     items = cast(list[JsonObject], report["items"])
     return (
         2
-        if any(object_fields(item["purpose_assessment"]).get("read_error") for item in items)
+        if object_fields(report["monitoring_runtime"]).get("read_error")
+        or any(
+            object_fields(item[key]).get("read_error")
+            for item in items
+            for key in ("purpose_assessment", "indicative_review")
+        )
         else 0
     )
 
