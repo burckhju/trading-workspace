@@ -300,6 +300,33 @@ async function installReadonlyFixture(
         const projection = readonlyPositionDetail(path, [selected]);
         if (projection !== undefined) return json(route, projection);
       }
+      if (path === `${monitoringPath}/quote-acquisition` && !url.search)
+        return json(route, {
+          trade_id: selected.trade_id,
+          position_id: selected.position_id,
+          warrant_id: selected.product_id,
+          purpose: "INDICATIVE_DISPLAY",
+          status: "NO_CONFIRMED_ROUTE",
+          reason: "NO_CONFIRMED_QUOTE_ROUTE",
+          assessed_at: now,
+          route_count: 0,
+          selected_source: null,
+          listing_id: null,
+          observed_at: null,
+          retrieved_at: null,
+          time_basis: null,
+          from_store: false,
+          attempts: [],
+          prerequisite_reasons: [],
+          attempted_route_count: 0,
+          budget_exhausted: false,
+          execution_usable: false,
+          bid: null,
+          currency: null,
+          stored_bid_suitable: false,
+          selection_status: null,
+          selection_reason: null,
+        });
       if (path === `/alerts/trades/${selected.trade_id}` && !url.search)
         return json(route, []);
       if (path === `${monitoringPath}/health` && !url.search)
@@ -664,6 +691,7 @@ for (const width of [1440, 390]) {
         `${tradePath}/management`,
         `/warrants/${selected.product_id}`,
         `${monitoringPath}/product-valuation`,
+        `${monitoringPath}/quote-acquisition`,
         `${tradePath}/timeline`,
         `${tradePath}/price-history`,
         `/alerts/trades/${selected.trade_id}`,
@@ -790,6 +818,13 @@ for (const width of [1440, 390]) {
       await expect(
         page.getByRole("region", { name: "Kursversorgung der Position" }),
       ).toContainText("Keine verifizierte Kursroute für diese Position.");
+      const acquisition = page.getByRole("region", {
+        name: "Gezielte Kursprüfung",
+      });
+      await expect(acquisition).toContainText("Keine bestätigte Kursroute.");
+      await expect(
+        acquisition.getByRole("button", { name: "Kurs gezielt prüfen" }),
+      ).toHaveCount(0);
       await expect(
         page.getByRole("region", { name: "Letzter indikativer Prüfstand" }),
       ).toContainText("Noch keine indikative Bewertung gespeichert.");
