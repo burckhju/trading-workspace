@@ -8,6 +8,7 @@ from app.features.market.domain.errors import (
     DomainRuleViolation,
 )
 from app.features.market.service.errors import (
+    DuplicateUnderlyingIdentifier,
     IssuerNotFound,
     ListingNotFound,
     ServiceError,
@@ -18,6 +19,18 @@ from app.features.market.service.errors import (
 
 
 def translate_market_error(error: Exception) -> ApplicationError:
+    if isinstance(error, DuplicateUnderlyingIdentifier):
+        context: dict[str, str | bool] | None = None
+        if error.identity_conflict:
+            context = {"identity_conflict": True}
+        elif error.existing_underlying_id is not None:
+            context = {"existing_underlying_id": str(error.existing_underlying_id)}
+        return ApplicationError(
+            code=error.code,
+            message=str(error),
+            status_code=status.HTTP_409_CONFLICT,
+            details=(ErrorDetail(field=error.field, message=str(error), context=context),),
+        )
     if isinstance(error, UnderlyingDeleteReferenced):
         details = tuple(
             ErrorDetail(

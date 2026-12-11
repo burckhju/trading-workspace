@@ -44,6 +44,19 @@ def normalize_wkn(value: str | None) -> str | None:
     return normalized
 
 
+def normalized_search_identifiers(query: str | None) -> tuple[str | None, str | None]:
+    """Use create-time identifier rules without turning a name search into an error."""
+    try:
+        isin = normalize_isin(query)
+    except InvalidIsin:
+        isin = None
+    try:
+        wkn = normalize_wkn(query)
+    except InvalidWkn:
+        wkn = None
+    return isin, wkn
+
+
 def normalize_ticker(value: str) -> str:
     normalized = value.strip().upper()
     if not normalized:

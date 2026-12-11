@@ -1,5 +1,13 @@
 # FT-001 Changelog
 
+## 2026-12-11 – Vorhandene Aktie als Optionsschein-Basiswert
+
+- Serverseitige Suche und Folgeseiten ersetzen die einmalige begrenzte Auswahl.
+- Formatierte gültige Kennungen nutzen dieselbe Normalisierung wie die Anlage.
+- Eindeutige kompatible Duplikate bieten die bewusste Übernahme ihrer bestehenden ID.
+- Inaktive Treffer erhalten einen konkreten Grund und nächsten Schritt; keine Reaktivierung.
+- [Vertrag und synthetischer Nachweis](../../implementation/WARRANT_UNDERLYING_SELECTION.md).
+
 ## 1.0 – 2026-08-03
 
 - Initiales Feature Book erstellt.

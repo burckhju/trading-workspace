@@ -2,6 +2,8 @@
 
 from __future__ import annotations
 
+from uuid import UUID
+
 
 class ServiceError(RuntimeError):
     code = "SERVICE_ERROR"
@@ -55,15 +57,31 @@ class InactiveReferenceData(ServiceError):
     code = "REFERENCE_DATA_INACTIVE"
 
 
-class DuplicateIsin(ServiceError):
+class DuplicateUnderlyingIdentifier(ServiceError):
+    """A rejected write may identify one compatible existing workspace owner."""
+
+    def __init__(
+        self,
+        message: str,
+        *,
+        field: str | None = None,
+        existing_underlying_id: UUID | None = None,
+        identity_conflict: bool = False,
+    ) -> None:
+        super().__init__(message, field=field)
+        self.existing_underlying_id = existing_underlying_id
+        self.identity_conflict = identity_conflict
+
+
+class DuplicateIsin(DuplicateUnderlyingIdentifier):
     code = "UNDERLYING_DUPLICATE_ISIN"
 
 
-class DuplicateWkn(ServiceError):
+class DuplicateWkn(DuplicateUnderlyingIdentifier):
     code = "UNDERLYING_DUPLICATE_WKN"
 
 
-class DuplicateMarketTicker(ServiceError):
+class DuplicateMarketTicker(DuplicateUnderlyingIdentifier):
     code = "LISTING_DUPLICATE_MARKET_TICKER"
 
 

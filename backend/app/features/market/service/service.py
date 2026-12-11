@@ -8,6 +8,8 @@ from datetime import UTC, datetime
 from typing import Any
 from uuid import UUID, uuid4
 
+from sqlalchemy.exc import IntegrityError
+
 from app.features.market.domain.entities import (
     Listing,
     Underlying,
@@ -20,11 +22,13 @@ from app.features.market.domain.enums import (
     ChangeType,
     DataOrigin,
     LifecycleStatus,
+    UnderlyingType,
 )
 from app.features.market.domain.normalization import (
     normalize_isin,
     normalize_ticker,
     normalize_wkn,
+    normalized_search_identifiers,
 )
 from app.features.market.persistence.models import (
     AuditEventModel,
@@ -35,6 +39,7 @@ from app.features.market.service.errors import (
     CurrencyNotFound,
     DuplicateIsin,
     DuplicateMarketTicker,
+    DuplicateUnderlyingIdentifier,
     DuplicateWkn,
     InactiveReferenceData,
     TradingVenueNotFound,
@@ -75,6 +80,28 @@ class UnderlyingService:
         self._id_factory = id_factory
 
     async def create(self, command: CreateUnderlying) -> UnderlyingModel:
+        try:
+            return await self._create(command)
+        except IntegrityError as error:
+            # A concurrent creator may win after the preflight read. The failed
+            # unit of work has rolled back; resolve only known identity conflicts
+            # through the same workspace-scoped reads before offering reuse.
+            constraints = (
+                "uq_underlyings_workspace_isin",
+                "uq_underlyings_workspace_wkn",
+                "uq_listings_workspace_venue_ticker",
+            )
+            if not any(name in str(error.orig) for name in constraints):
+                raise
+            async with self._uow:
+                await self._ensure_unique_create(
+                    command,
+                    normalize_isin(command.isin),
+                    normalize_wkn(command.wkn),
+                )
+            raise
+
+    async def _create(self, command: CreateUnderlying) -> UnderlyingModel:
         now = self._clock()
         underlying_id = self._id_factory()
         listing_id = self._id_factory()
@@ -108,14 +135,7 @@ class UnderlyingService:
         async with self._uow:
             await self._ensure_workspace(command.workspace_id)
             await self._ensure_reference_data(listing.trading_venue_id, listing.currency_code)
-            await self._ensure_unique_underlying(
-                command.workspace_id,
-                underlying.isin,
-                underlying.wkn,
-            )
-            await self._ensure_unique_listing(
-                command.workspace_id, listing.trading_venue_id, listing.ticker
-            )
+            await self._ensure_unique_create(command, underlying.isin, underlying.wkn)
             underlying_model = UnderlyingModel(**asdict(underlying))
             listing_model = ListingModel(**asdict(listing))
             await self._uow.underlyings.add(underlying_model)
@@ -273,6 +293,7 @@ class UnderlyingService:
     async def search(self, query: SearchUnderlyings) -> tuple[Sequence[UnderlyingModel], int]:
         if query.offset < 0 or query.limit < 1 or query.limit > 200:
             raise ValueError("Pagination must use offset >= 0 and 1 <= limit <= 200")
+        exact_isin, exact_wkn = normalized_search_identifiers(query.query)
         async with self._uow:
             items = await self._uow.underlyings.search(
                 query.workspace_id,
@@ -282,6 +303,8 @@ class UnderlyingService:
                 query.currency_code,
                 offset=query.offset,
                 limit=query.limit,
+                exact_isin=exact_isin,
+                exact_wkn=exact_wkn,
             )
             total = await self._uow.underlyings.count_search(
                 query.workspace_id,
@@ -289,6 +312,8 @@ class UnderlyingService:
                 query.lifecycle_status,
                 query.trading_venue_id,
                 query.currency_code,
+                exact_isin=exact_isin,
+                exact_wkn=exact_wkn,
             )
             return items, total
 
@@ -394,35 +419,95 @@ class UnderlyingService:
         wkn: str | None,
         *,
         exclude_id: UUID | None = None,
+        listing_owner_id: UUID | None = None,
+        expected_type: UnderlyingType | None = None,
     ) -> None:
-        if isin:
-            duplicate = await self._uow.underlyings.find_by_isin(
-                workspace_id,
-                normalize_isin(isin) or "",
-            )
-            if duplicate is not None and duplicate.id != exclude_id:
-                raise DuplicateIsin("ISIN already exists", field="isin")
-        if wkn:
-            duplicate = await self._uow.underlyings.find_by_wkn(
-                workspace_id,
-                normalize_wkn(wkn) or "",
-            )
-            if duplicate is not None and duplicate.id != exclude_id:
-                raise DuplicateWkn("WKN already exists", field="wkn")
-
-    async def _ensure_unique_listing(
-        self,
-        workspace_id: UUID,
-        venue_id: UUID,
-        ticker: str,
-        *,
-        exclude_id: UUID | None = None,
-    ) -> None:
-        duplicate = await self._uow.listings.find_by_venue_ticker(
-            workspace_id, venue_id, normalize_ticker(ticker)
+        normalized_isin, normalized_wkn = normalize_isin(isin), normalize_wkn(wkn)
+        by_isin = (
+            await self._uow.underlyings.find_by_isin(workspace_id, normalized_isin)
+            if normalized_isin
+            else None
         )
-        if duplicate is not None and duplicate.id != exclude_id:
-            raise DuplicateMarketTicker("Ticker already exists at trading venue", field="ticker")
+        by_wkn = (
+            await self._uow.underlyings.find_by_wkn(workspace_id, normalized_wkn)
+            if normalized_wkn
+            else None
+        )
+        for field, duplicate, error_type in (
+            ("isin", by_isin, DuplicateIsin),
+            ("wkn", by_wkn, DuplicateWkn),
+        ):
+            if duplicate is not None and duplicate.id != exclude_id:
+                conflict = any(
+                    other is not None and other.id != duplicate.id for other in (by_isin, by_wkn)
+                ) or (listing_owner_id is not None and listing_owner_id != duplicate.id)
+                raise self._duplicate_error(
+                    error_type,
+                    field,
+                    duplicate,
+                    normalized_isin,
+                    normalized_wkn,
+                    identity_conflict=conflict,
+                    expected_type=expected_type,
+                )
+
+    async def _ensure_unique_create(
+        self, command: CreateUnderlying, isin: str | None, wkn: str | None
+    ) -> None:
+        listing = await self._uow.listings.find_by_venue_ticker(
+            command.workspace_id,
+            command.primary_listing.trading_venue_id,
+            normalize_ticker(command.primary_listing.ticker),
+        )
+        await self._ensure_unique_underlying(
+            command.workspace_id,
+            isin,
+            wkn,
+            listing_owner_id=listing.underlying_id if listing is not None else None,
+            expected_type=command.type,
+        )
+        if listing is not None:
+            owner = await self._uow.underlyings.get(command.workspace_id, listing.underlying_id)
+            raise self._duplicate_error(
+                DuplicateMarketTicker,
+                "ticker",
+                owner,
+                isin,
+                wkn,
+                expected_type=command.type,
+            )
+
+    @staticmethod
+    def _duplicate_error(
+        error_type: type[DuplicateUnderlyingIdentifier],
+        field: str,
+        existing: UnderlyingModel | None,
+        isin: str | None,
+        wkn: str | None,
+        *,
+        identity_conflict: bool = False,
+        expected_type: UnderlyingType | None = None,
+    ) -> DuplicateUnderlyingIdentifier:
+        conflict = identity_conflict or (
+            existing is not None
+            and (
+                (isin is not None and existing.isin is not None and isin != existing.isin)
+                or (wkn is not None and existing.wkn is not None and wkn != existing.wkn)
+                or (expected_type is not None and expected_type != existing.type)
+            )
+        )
+        message = (
+            "Die angegebenen Kennungen oder der Instrumenttyp widersprechen vorhandenen "
+            "Stammdaten. Bitte die Kennungen und Stammdaten prüfen; keine automatische Zuordnung."
+            if conflict
+            else "Ein Basiswert mit dieser Kennung ist bereits vorhanden."
+        )
+        return error_type(
+            message,
+            field=field,
+            existing_underlying_id=existing.id if existing is not None and not conflict else None,
+            identity_conflict=conflict,
+        )
 
     async def _require_underlying(
         self, workspace_id: UUID, underlying_id: UUID, *, with_listings: bool = False
