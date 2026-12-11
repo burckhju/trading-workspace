@@ -11,6 +11,7 @@ import { IndicativeEntryObservation } from './IndicativeEntryObservation';
 
 vi.mock('../services/positionQuoteSupply', () => ({ readPositionQuoteSupply: vi.fn() }));
 vi.mock('../services/indicativeEntry', () => ({ readIndicativeEntry: vi.fn() }));
+vi.mock('./PositionQuoteAcquisition', () => ({ PositionQuoteAcquisition: () => null }));
 
 beforeEach(() => {
   vi.mocked(readPositionQuoteSupply).mockReset().mockResolvedValue({

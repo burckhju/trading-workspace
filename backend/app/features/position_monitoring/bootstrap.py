@@ -27,6 +27,8 @@ def build_position_monitoring_runtime(
     database: DatabaseManager,
     market_data: LatestCompletedDailyPriceProvider | None,
     products: ProductValuationReader | None = None,
+    review_products: ProductValuationReader | None = None,
+    original_bid_products: ProductValuationReader | None = None,
 ) -> PositionMonitoringRuntimeService:
     """Build the runtime without leaking provider details into monitoring services."""
 
@@ -51,13 +53,13 @@ def build_position_monitoring_runtime(
         hebeltrader_loss=HebeltraderLossRuntime(
             database,
             scope=monitoring.hebeltrader_scope,
-            products=products,
+            products=original_bid_products or products,
             notifications_enabled=delivery_adapter is not None,
         ),
         indicative_entry=IndicativeEntryRuntime(
             database,
             scope=monitoring.review_scope,
-            products=products,
+            products=review_products or products,
             readiness=ProductReviewReadiness(database),
             notifications_enabled=(
                 monitoring.review_notifications_enabled and delivery_adapter is not None

@@ -4,7 +4,7 @@ from __future__ import annotations
 
 from collections.abc import AsyncIterator, Callable
 from contextlib import asynccontextmanager
-from dataclasses import dataclass
+from dataclasses import dataclass, field
 from datetime import timedelta
 from random import Random
 from typing import TYPE_CHECKING
@@ -27,6 +27,7 @@ from app.features.market_data.service.application import DailyPriceImportService
 from app.features.market_data.service.errors import MarketDataConfigurationError
 from app.features.market_data.service.etf_mapping_validation import EtfCatalogMappingResolver
 from app.features.market_data.service.instrument_identity import MarketDataInstrumentIdentityService
+from app.features.market_data.service.quote_flights import WarrantQuoteFlights
 from app.features.market_data.service.reference_market_data import ReferenceMarketDataService
 from app.features.market_data.service.unit_of_work import SqlAlchemyMarketDataUnitOfWork
 from app.features.market_data.service.venue_reconciliation import (
@@ -87,6 +88,7 @@ class ApplicationContainer:
     gettex: GettexDelayedWarrantQuoteAdapter | None = None
     jpmorgan: JPMorganWarrantQuoteAdapter | None = None
     morganstanley: MorganStanleyWarrantQuoteAdapter | None = None
+    quote_flights: WarrantQuoteFlights = field(default_factory=WarrantQuoteFlights)
 
     @classmethod
     def build(cls, settings: Settings) -> ApplicationContainer:
@@ -157,6 +159,9 @@ class ApplicationContainer:
                 )
                 if settings.market_data.morganstanley.enabled
                 else None
+            ),
+            quote_flights=WarrantQuoteFlights(
+                failure_retry_seconds=settings.market_data.refresh.warrants_interval_seconds
             ),
         )
 
@@ -366,6 +371,7 @@ class ApplicationContainer:
 
     async def close(self) -> None:
         """Release resources owned by the container in dependency order."""
+        await self.quote_flights.close()
         if self.gettex is not None:
             await self.gettex.close()
         if self.eodhd is not None:

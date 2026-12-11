@@ -26,6 +26,7 @@ from app.features.market.api.reference_market_data_router import (
 )
 from app.features.market.api.top_down_router import router as top_down_reference_router
 from app.features.market_data.api import router as market_data_router
+from app.features.market_data.service.quote_suitability import QuotePurpose
 from app.features.market_data.service.refresh import MarketDataRefreshRuntime
 from app.features.market_data.service.refresh_runner import run_refresh_forever
 from app.features.model.api import router as model_governance_router
@@ -33,10 +34,9 @@ from app.features.operational_workspace.api import router as operational_workspa
 from app.features.performance.api.router import router as performance_router
 from app.features.position_monitoring.api import router as position_monitoring_router
 from app.features.position_monitoring.bootstrap import build_position_monitoring_runtime
-from app.features.position_monitoring.service.product_valuation import (
-    ProductPositionValuationService,
+from app.features.position_monitoring.service.quote_acquisition import (
+    PositionQuoteAcquisitionService,
 )
-from app.features.position_monitoring.service.quote_runtime import build_warrant_quote_resolver
 from app.features.position_monitoring.service.runner import PositionMonitoringRunner
 from app.features.post_trade.api import router as post_trade_router
 from app.features.product.api import router as product_router
@@ -62,6 +62,7 @@ def create_application(settings: Settings | None = None) -> FastAPI:
     configure_logging(resolved_settings.log_level)
     container = ApplicationContainer.build(resolved_settings)
     refresh_runtime = MarketDataRefreshRuntime(container)
+    quote_acquisition = PositionQuoteAcquisitionService(container, scheduler=refresh_runtime.status)
 
     @asynccontextmanager
     async def lifespan(_: FastAPI) -> AsyncIterator[None]:
@@ -78,10 +79,9 @@ def create_application(settings: Settings | None = None) -> FastAPI:
                     settings=resolved_settings,
                     database=container.database,
                     market_data=container.eodhd.adapter if container.eodhd else None,
-                    products=ProductPositionValuationService(
-                        database=container.database,
-                        quote_resolver=build_warrant_quote_resolver(container),
-                    ),
+                    products=quote_acquisition.products(QuotePurpose.INDICATIVE_RULE),
+                    review_products=quote_acquisition.products(quote_acquisition.default_purpose),
+                    original_bid_products=quote_acquisition.products(QuotePurpose.ORIGINAL_BID),
                 )
                 runner = PositionMonitoringRunner(
                     runtime=runtime,
@@ -123,6 +123,7 @@ def create_application(settings: Settings | None = None) -> FastAPI:
     )
     application.state.container = container
     application.state.market_data_refresh = refresh_runtime
+    application.state.position_quote_acquisition = quote_acquisition
     application.state.position_monitoring_runner = None
     application.add_middleware(RequestContextMiddleware)
     register_exception_handlers(application)

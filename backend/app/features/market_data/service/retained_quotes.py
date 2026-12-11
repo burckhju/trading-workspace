@@ -5,15 +5,16 @@ from __future__ import annotations
 import re
 from collections.abc import Callable
 from dataclasses import replace
-from datetime import UTC, datetime
+from datetime import UTC, datetime, timedelta
 
-from pydantic import TypeAdapter
+from pydantic import TypeAdapter, ValidationError
 from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.database.manager import DatabaseManager
 from app.features.market_data.domain.enums import (
     CacheStatus,
+    MarketDataCapability,
     MarketDataProvider,
     QualityStatus,
 )
@@ -25,11 +26,13 @@ from app.features.market_data.persistence.quote_identity import QuoteIdentity, r
 from app.features.market_data.service.contracts import WarrantListingQuoteProvider
 from app.features.market_data.service.errors import (
     MarketDataConfigurationError,
+    MarketDataCurrencyConflictError,
     MarketDataError,
     MarketDataInvalidResponseError,
     MarketDataMappingError,
     MarketDataNotFoundError,
 )
+from app.features.market_data.service.quote_flights import WarrantQuoteFlights
 from app.features.market_data.service.quote_history import capture_quote_sample
 from app.features.market_data.service.status_observations import capture_market_status
 from app.features.market_data.service.types import MarketDataResult, WarrantQuoteRequest
@@ -53,23 +56,84 @@ class RetainedWarrantQuoteProvider:
         name: MarketDataProvider,
         *,
         capture_clock: Callable[[], datetime] | None = None,
+        flights: WarrantQuoteFlights | None = None,
     ) -> None:
         self._database = database
         self._provider = provider
         self._name = name
         self._capture_clock = capture_clock or (lambda: datetime.now(UTC))
+        self._flights = flights
+
+    async def read_saved(self, request: WarrantQuoteRequest) -> QuoteResult | None:
+        """Read current-route evidence without transport, locks, captures or writes."""
+        async with self._database.session_context() as session:
+            identity = await self._identity(session, request)
+            if identity is None or (
+                request.expected_identity_key is not None
+                and identity.key != request.expected_identity_key
+            ):
+                return None
+            row = await session.get(
+                WarrantQuoteObservationModel,
+                (request.workspace_id, request.warrant_listing_id, self._name.value),
+            )
+            if row is None or row.identity_key != identity.key:
+                return None
+            try:
+                result = _RESULT.validate_python(row.payload)
+            except ValidationError:
+                return None
+            if self._invalid_reason(result, request, identity) is not None:
+                return None
+            assert result.data is not None
+            return replace(
+                result,
+                correlation_id=request.correlation_id,
+                cache_status=CacheStatus.HIT,
+                data=replace(result.data, assessed_at=self._capture_clock()),
+            )
 
     async def get_warrant_listing_quote(self, request: WarrantQuoteRequest) -> QuoteResult:
         async with self._database.session_context() as session:
             identity = await self._identity(session, request)
         if identity is None:
             raise MarketDataNotFoundError("WARRANT_ACTIVE_QUOTE_IDENTITY_NOT_FOUND")
+        if (
+            request.expected_identity_key is not None
+            and identity.key != request.expected_identity_key
+        ):
+            raise MarketDataMappingError("WARRANT_QUOTE_IDENTITY_CHANGED_BEFORE_REFRESH")
+        if request.expected_currency is not None and request.expected_currency != identity.currency:
+            # A participant's incompatible expectation must not start or join
+            # shared work for the otherwise valid confirmed route.
+            raise MarketDataCurrencyConflictError(
+                "WARRANT_QUOTE_CURRENCY_MISMATCH", provider=self._name
+            )
+        if self._flights is None:
+            return await self._refresh(request, identity)
+        result = await self._flights.run(
+            request=request,
+            provider=self._name,
+            identity_key=identity.key,
+            operation=lambda: self._refresh(request, identity),
+        )
+        async with self._database.session_context() as session:
+            if await self._identity(session, request) != identity:
+                raise MarketDataMappingError("WARRANT_QUOTE_IDENTITY_CHANGED_DURING_REFRESH")
+        return result
+
+    async def _refresh(self, request: WarrantQuoteRequest, identity: QuoteIdentity) -> QuoteResult:
 
         result = None
         error = None
         fatal_error = None
+        retry_after: timedelta | None = None
         try:
-            result = await self._provider.get_warrant_listing_quote(request)
+            # Acquisition is shared across purposes. Caller age limits belong to
+            # qualification, not to the first participant's persisted observation.
+            result = await self._provider.get_warrant_listing_quote(
+                replace(request, max_quote_age_seconds=3600)
+            )
         except (
             MarketDataConfigurationError,
             MarketDataMappingError,
@@ -78,14 +142,22 @@ class RetainedWarrantQuoteProvider:
             # A disabled/unmapped source is not an outage of a verified route.
             fatal_error = exc
             error = type(exc).__name__
+            retry_after = exc.retry_after
         except Exception as exc:  # preserve bounded diagnostics, never response bodies/secrets
             error = type(exc).__name__
-            if isinstance(exc, MarketDataError) and re.fullmatch(
-                r"(?:JPMORGAN|MORGAN_STANLEY|FRANKFURT|VONTOBEL|STUTTGART|WARRANT|GETTEX)"
-                r"_[A-Z0-9_]{1,100}",
-                str(exc),
-            ):
-                error = str(exc)
+            if isinstance(exc, MarketDataError):
+                retry_after = exc.retry_after
+                if re.fullmatch(
+                    r"(?:JPMORGAN|MORGAN_STANLEY|FRANKFURT|VONTOBEL|STUTTGART|WARRANT|GETTEX)"
+                    r"_[A-Z0-9_]{1,100}",
+                    str(exc),
+                ):
+                    error = str(exc)
+
+        if self._flights is not None and retry_after is not None:
+            self._flights.defer_failure(
+                request.workspace_id, self._name, identity.key, retry_after=retry_after
+            )
 
         async with self._database.session_context() as session:
             # Lock the existing parent even when no observation has been inserted yet.
@@ -185,7 +257,10 @@ class RetainedWarrantQuoteProvider:
         if result is not None and result.data is None:
             return result
         raise MarketDataInvalidResponseError(
-            reason or "WARRANT_NO_QUOTE_RETURNED", provider=self._name
+            reason or "WARRANT_NO_QUOTE_RETURNED",
+            provider=self._name,
+            retryable=retry_after is not None,
+            retry_after=retry_after,
         )
 
     def _invalid_reason(
@@ -198,6 +273,7 @@ class RetainedWarrantQuoteProvider:
             return quote.refresh_error
         if (
             result.provider != self._name
+            or result.capability is not MarketDataCapability.WARRANT_LISTING_QUOTE
             or result.quality_status != QualityStatus.VALID
             or quote.retained
             or (
@@ -224,6 +300,7 @@ class RetainedWarrantQuoteProvider:
             (quote.observed_at is not None and quote.observed_at > result.retrieved_at)
             or result.retrieved_at > datetime.now(UTC)
             or assessed_at < result.retrieved_at
+            or assessed_at > self._capture_clock()
         ):
             return "WARRANT_QUOTE_TIME_INCONSISTENT"
         return None

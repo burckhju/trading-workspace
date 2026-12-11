@@ -29,6 +29,7 @@ from app.features.market_data.persistence.models import (
 )
 from app.features.market_data.service.errors import (
     MarketDataConfigurationError,
+    MarketDataCurrencyConflictError,
     MarketDataInvalidResponseError,
     MarketDataMappingError,
     MarketDataNotFoundError,
@@ -274,8 +275,16 @@ async def test_stored_quote_never_crosses_changed_identity(context, change):
         else:
             session.get(TradingVenueModel, c.venue).mic = "XSTU"
         session.commit()
-    with pytest.raises((MarketDataNotFoundError, MarketDataInvalidResponseError)):
+    expected_error = (
+        MarketDataCurrencyConflictError
+        if change == "currency"
+        else (MarketDataNotFoundError, MarketDataInvalidResponseError)
+    )
+    with pytest.raises(expected_error):
         await runtime(c).get_warrant_listing_quote(request)
+    if change == "currency":
+        # A conflicting consumer expectation is rejected before transport.
+        c.provider.get_warrant_listing_quote.assert_awaited_once()
     with Session(c.database.engine) as session:
         assert session.scalar(select(WarrantQuoteObservationModel)) is not None
 

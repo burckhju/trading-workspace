@@ -7,7 +7,10 @@ from typing import Protocol
 from uuid import UUID, uuid4
 
 from app.features.market_data.domain.enums import QualityStatus
-from app.features.market_data.domain.issuer_indications import ISSUER_INDICATIONS
+from app.features.market_data.domain.issuer_indications import (
+    ISSUER_INDICATIONS,
+    issuer_indication_error,
+)
 from app.features.market_data.service.contracts import LatestCompletedDailyPriceProvider
 from app.features.market_data.service.types import LatestDailyPriceRequest
 from app.features.position_monitoring.domain.models import (
@@ -31,34 +34,26 @@ class RulePriceResult:
     observation: PriceObservation | None = None
 
 
-MAX_INDICATION_RECEIPT_AGE_SECONDS = 300
-
-
 def _issuer_indication_error(value: ProductPositionValuation, now: datetime) -> str | None:
-    contract = ISSUER_INDICATIONS.get(value.selected_source or "")
-    if (
-        contract is None
-        or value.quote_provider != value.selected_source
-        or value.source_mode != contract[0]
-        or value.quote_time_basis != contract[1]
-        or value.source_selection_status != "SELECTED"
-        or value.source_selection_policy_version != contract[2]
-        or value.provider_exchange_code != "ISSUER"
-        or value.provider_identity != value.isin
-        or not value.quote_time_text
-        or value.reference_price_type != "BID"
-        or value.bid is None
-        or value.reference_price != value.bid
-    ):
-        return "INVALID_QUOTE_TIMESTAMP"
-    if value.quote_retained or value.quote_refresh_error:
-        return "ISSUER_INDICATION_REFRESH_FAILED"
-    received = value.quote_retrieved_at
-    if received is None or received.utcoffset() is None or received > now:
-        return "INVALID_INDICATION_RECEIPT_TIMESTAMP"
-    if (now - received).total_seconds() > MAX_INDICATION_RECEIPT_AGE_SECONDS:
-        return "ISSUER_INDICATION_RECEIPT_TOO_OLD"
-    return None
+    return issuer_indication_error(
+        provider=value.selected_source,
+        quote_provider=value.quote_provider,
+        source_mode=value.source_mode,
+        time_basis=value.quote_time_basis,
+        selection_status=value.source_selection_status,
+        selection_policy=value.source_selection_policy_version,
+        exchange=value.provider_exchange_code,
+        provider_identity=value.provider_identity,
+        isin=value.isin,
+        time_text=value.quote_time_text,
+        bid=value.bid,
+        reference_price=value.reference_price,
+        reference_price_type=value.reference_price_type,
+        retained=value.quote_retained,
+        refresh_error=value.quote_refresh_error,
+        received_at=value.quote_retrieved_at,
+        now=now,
+    )
 
 
 async def rule_price(

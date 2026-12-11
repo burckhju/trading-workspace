@@ -104,6 +104,7 @@ class IndicativeEntryService:
         notifications_enabled: bool = False,
         now: datetime | None = None,
         refresh_failed: bool = False,
+        acquisition_reason: str | None = None,
     ) -> IndicativeEvaluationResult:
         try:
             await self._session.execute(text("SET TRANSACTION ISOLATION LEVEL READ COMMITTED"))
@@ -128,6 +129,18 @@ class IndicativeEntryService:
                     now=evaluated_at,
                     policy=self._policy,
                 )
+                if acquisition_reason is not None and not inputs.closed:
+                    # The command may reject a fixed route or another prerequisite
+                    # even when the previous stored BID remains otherwise usable.
+                    # Preserve that exact blocker instead of evaluating the old BID.
+                    inputs = replace(
+                        inputs,
+                        problems=tuple(dict.fromkeys((*inputs.problems, acquisition_reason))),
+                        material={
+                            **inputs.material,
+                            "quote_acquisition": {"usable": False, "reason": acquisition_reason},
+                        },
+                    )
                 previous = await latest_indicative_assessment(snapshot, workspace_id, position_id)
                 inputs = self._preserve_refresh_failure(inputs, previous, refresh_failed)
                 if self._policy.allow_assumed_product_history or (
@@ -379,6 +392,11 @@ class IndicativeEntryService:
                     "scale": scale,
                     "outcome": decision.outcome,
                     "reasons": decision.reasons,
+                    **(
+                        {"quote_acquisition": material["quote_acquisition"]}
+                        if "quote_acquisition" in material
+                        else {}
+                    ),
                     "review_due": decision.review_due,
                     "review_event_key": IndicativeEntryService._review_event_key(inputs, decision),
                     "review_reasons": (inputs.review_count.reasons if inputs.review_count else ()),

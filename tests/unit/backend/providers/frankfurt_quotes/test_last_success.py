@@ -79,7 +79,9 @@ async def test_outage_preserves_indicative_api_provenance_and_recovers(monkeypat
             )
 
         monkeypatch.setattr(monitoring_api, "ProductPositionValuationService", make_service)
-        monkeypatch.setattr(monitoring_api, "build_warrant_quote_resolver", lambda _: None)
+        monkeypatch.setattr(
+            monitoring_api, "build_warrant_quote_resolver", lambda _, *, stored_only: None
+        )
         app = FastAPI()
         app.include_router(monitoring_api.router)
         app.dependency_overrides[get_container] = lambda: type(

@@ -3,6 +3,7 @@ import {
   readPositionQuoteSupply,
   type PositionQuoteSupply as Supply,
 } from '../services/positionQuoteSupply';
+import { PositionQuoteAcquisition } from './PositionQuoteAcquisition';
 
 const healthLabels: Record<string, string> = {
   LEGACY_UNBOUND: 'Keine verifizierte Kursroute für diese Position.',
@@ -35,25 +36,35 @@ function quoteLabel(item: NonNullable<Supply['item']>) {
     : 'Kursversorgung derzeit nicht einordenbar.';
 }
 
-export function PositionQuoteSupply({
-  tradeId,
-  positionId,
-}: {
+interface Props {
   tradeId: string;
   positionId: string;
-}) {
+}
+
+function SupplyDetails({ tradeId, positionId }: Props) {
   const [supply, setSupply] = useState<Supply | null>(null);
   const [failed, setFailed] = useState(false);
   useEffect(() => {
     const controller = new AbortController();
-    readPositionQuoteSupply(tradeId, positionId, controller.signal)
-      .then((report) => {
-        if (!controller.signal.aborted) setSupply(report);
-      })
-      .catch(() => {
+    let timer: ReturnType<typeof setTimeout> | undefined;
+    const read = async () => {
+      try {
+        const report = await readPositionQuoteSupply(tradeId, positionId, controller.signal);
+        if (!controller.signal.aborted) {
+          setSupply(report);
+          setFailed(false);
+        }
+      } catch {
         if (!controller.signal.aborted) setFailed(true);
-      });
-    return () => controller.abort();
+      } finally {
+        if (!controller.signal.aborted) timer = setTimeout(() => void read(), 15_000);
+      }
+    };
+    void read();
+    return () => {
+      controller.abort();
+      clearTimeout(timer);
+    };
   }, [positionId, tradeId]);
   const item = supply?.item;
   return (
@@ -62,6 +73,7 @@ export function PositionQuoteSupply({
       className="space-y-1 rounded border border-slate-700 p-3"
     >
       <h4 className="font-semibold">Kursversorgung</h4>
+      <PositionQuoteAcquisition tradeId={tradeId} positionId={positionId} />
       {failed ? (
         <p>Die Kursversorgung konnte nicht gelesen werden.</p>
       ) : !supply ? (
@@ -110,4 +122,8 @@ export function PositionQuoteSupply({
       )}
     </section>
   );
+}
+
+export function PositionQuoteSupply(props: Props) {
+  return <SupplyDetails key={`${props.tradeId}:${props.positionId}`} {...props} />;
 }

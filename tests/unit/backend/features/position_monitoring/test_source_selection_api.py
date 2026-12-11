@@ -60,7 +60,7 @@ def test_valuation_json_preserves_selection_metadata(monkeypatch, selection, rea
         "ProductPositionValuationService",
         lambda **kwargs: SimpleNamespace(for_trade=for_trade),
     )
-    monkeypatch.setattr(api, "build_warrant_quote_resolver", lambda container: None)
+    monkeypatch.setattr(api, "build_warrant_quote_resolver", lambda container, *, stored_only: None)
     application = FastAPI()
     application.include_router(api.router)
     application.dependency_overrides[api.get_container] = lambda: SimpleNamespace(database=None)
@@ -107,7 +107,7 @@ async def test_bidless_refresh_diagnostics_survive_api_and_backend_reader(monkey
         "ProductPositionValuationService",
         lambda **kwargs: SimpleNamespace(for_trade=for_trade),
     )
-    monkeypatch.setattr(api, "build_warrant_quote_resolver", lambda container: None)
+    monkeypatch.setattr(api, "build_warrant_quote_resolver", lambda container, *, stored_only: None)
     application = FastAPI()
     application.include_router(api.router)
     application.dependency_overrides[api.get_container] = lambda: SimpleNamespace(database=None)

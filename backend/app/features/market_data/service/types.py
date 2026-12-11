@@ -50,6 +50,7 @@ class WarrantQuoteRequest:
     as_of: datetime
     max_quote_age_seconds: int = 3600
     expected_currency: str | None = None
+    expected_identity_key: str | None = None
 
     def __post_init__(self) -> None:
         _require_utc(self.as_of, field="as_of")
