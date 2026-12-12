@@ -13,8 +13,12 @@ from app.core.config import Settings
 from app.features.notification.domain.models import DeliveryResult, DeliveryStatus
 from app.features.position_monitoring import bootstrap
 from app.features.position_monitoring.service import runtime as runtime_module
-from app.features.position_monitoring.service.hebeltrader_loss_runtime import LossRunResult
-from app.features.position_monitoring.service.indicative_entry_runtime import IndicativeRunResult
+from app.features.position_monitoring.service.hebeltrader_loss_runtime import (
+    LossRunResult,
+)
+from app.features.position_monitoring.service.indicative_entry_runtime import (
+    IndicativeRunResult,
+)
 from app.features.position_monitoring.service.product_deadline_review_runtime import (
     ProductDeadlineRunResult,
 )
@@ -67,6 +71,7 @@ def test_bootstrap_enables_deadline_creation_and_delivery_only_through_central_v
         authorized and scope == "INDICATIVE_ENTRY_V2" and adapter_configured
     )
     assert runtime._review_notifications_enabled is (authorized and scope != "DISABLED")
+    assert runtime._review_scope == scope
     assert (runtime._delivery_adapter is not None) is adapter_configured
     assert runtime._hebeltrader_loss._scope == "DISABLED"
     database.session_context.assert_not_called()
@@ -81,9 +86,15 @@ def composed_fixture(monkeypatch, *, delivery):
     cleanup = AsyncMock(return_value=0)
     stores = []
 
-    def store(selected_database, *, review_delivery_enabled, deadline_delivery_enabled=False):
+    def store(
+        selected_database,
+        *,
+        review_delivery_enabled,
+        deadline_delivery_enabled=False,
+        review_scope="DISABLED",
+    ):
         assert selected_database is database
-        stores.append((review_delivery_enabled, deadline_delivery_enabled))
+        stores.append((review_delivery_enabled, deadline_delivery_enabled, review_scope))
         return SimpleNamespace(suppress_terminal_review_notifications=cleanup)
 
     monkeypatch.setattr(runtime_module, "SqlAlchemyDurableNotificationDeliveryStore", store)
@@ -126,6 +137,7 @@ def composed_fixture(monkeypatch, *, delivery):
         product_deadline=deadlines,
         review_notifications_enabled=delivery,
         deadline_notifications_enabled=delivery,
+        review_scope="INDICATIVE_ENTRY_V2",
     )
     return SimpleNamespace(
         runtime=runtime,
@@ -165,9 +177,9 @@ async def test_deadline_sweep_runs_with_no_price_provider_and_indicative_data_pr
     assert result.product_deadline.data_problems == 1
     assert result.notifications_created == (6 if delivery else 0)
     assert result.notifications_delivered == result.notification_failures == int(delivery)
-    assert fixture.stores[0] == (False, False)
+    assert fixture.stores[0] == (False, False, "DISABLED")
     if delivery:
-        assert fixture.stores[1:] == [(True, True)]
+        assert fixture.stores[1:] == [(True, True, "INDICATIVE_ENTRY_V2")]
         deliver_pending.assert_awaited_once()
         fixture.runtime._delivery_adapter.deliver.assert_not_awaited()
     else:

@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Prepare/apply the bounded indicative review scope in an installed Linux release.
+"""Prepare/apply the review scope or its separate external delivery opt-in.
 
 Reuse the unchanged managed-deployment checks, backups and Compose chain. This
 does not install a release, approve a provider or send a notification test.
@@ -19,6 +19,8 @@ from datetime import datetime, timezone
 from pathlib import Path
 from types import ModuleType
 from typing import Any, NoReturn
+from uuid import UUID
+from zoneinfo import ZoneInfo
 
 PREFIX = "TRADING_WORKSPACE_POSITION_MONITORING__"
 SCOPE_KEY = PREFIX + "REVIEW_SCOPE"
@@ -34,9 +36,13 @@ RULE_VERSIONS = {
 }
 OPERATION = "activate-indicative-monitoring"
 OPERATION_VERSION = "indicative-review-linux-operation-v2"
+NOTIFICATION_OPERATION = "activate-review-notifications"
+NOTIFICATION_OPERATION_VERSION = "review-notification-linux-operation-v1"
+TELEGRAM_PREFIX = "TRADING_WORKSPACE_NOTIFICATION__TELEGRAM__"
+PREVIEW_SCHEMA = "REVIEW_NOTIFICATION_PREVIEW_V1"
 SCRIPT_PATH = "scripts/activate-indicative-monitoring.py"
 SUPPORT_PATH = "scripts/enable-eodhd-linux.py"
-SUPPORT_SHA256 = "9af21e1bd7c8ebfe8716510d8e8e1d96bd57439099bbd547b89a003a22c0f0ee"
+SUPPORT_SHA256 = "ecd7159172e3b73bac978fcd33d435492a5b0ffa1e1c05336db4a35275b830f3"
 TARGETS = {SCOPE_KEY: SCOPE, RUNNER_KEY: "true", NOTIFICATIONS_KEY: "false"}
 COUNTERS = (
     "review_positions_evaluated",
@@ -51,6 +57,17 @@ DEADLINE_COUNTERS = (
     "deadline_position_errors",
 )
 COUNTER_LABELS = ("Positionen ausgewertet", "Hinweise erstellt", "Datenprobleme", "Positionsfehler")
+PREVIEW_COUNTS = (
+    "open_episodes",
+    "without_notification",
+    "pending",
+    "delivered",
+    "failed",
+)
+
+
+def _targets(notifications: bool) -> dict[str, str]:
+    return {NOTIFICATIONS_KEY: "true"} if notifications else TARGETS
 
 
 class ActivationError(ValueError):
@@ -84,8 +101,8 @@ def load_support(base: Path) -> ModuleType:
     return module
 
 
-def patch_environment(text: str) -> str:
-    """Replace only literal scope/runner flags, retaining all unrelated bytes."""
+def patch_environment(text: str, *, notifications: bool = False) -> str:
+    """Replace only the selected literal flags, retaining all unrelated bytes."""
     require(isinstance(text, str) and "\x00" not in text, "Unsupported environment file.")
     lines = text.splitlines(keepends=True)
     seen: set[str] = set()
@@ -98,14 +115,15 @@ def patch_environment(text: str) -> str:
         RUNNER_KEY: {"false", "true"},
         NOTIFICATIONS_KEY: {"false"},
     }
+    targets = _targets(notifications)
     for index, line in enumerate(lines):
         stripped = line.lstrip()
         if not stripped or stripped.startswith("#"):
             continue
         match = assignment.fullmatch(line)
-        if match and match["key"].upper() in TARGETS:
+        if match and match["key"].upper() in targets:
             key = match["key"]
-            require(key in TARGETS and key not in seen, "Ambiguous activation assignment.")
+            require(key in targets and key not in seen, "Ambiguous activation assignment.")
             seen.add(key)
             value = re.fullmatch(
                 r"(?P<space>[ \t]*)(?P<quote>['\"]?)(?P<literal>[A-Za-z0-9_]+)(?P=quote)"
@@ -114,24 +132,31 @@ def patch_environment(text: str) -> str:
             )
             require(
                 value is not None and value["literal"] in allowed[key],
-                "Unexpected activation value; use a disabled or V1 scope with review delivery off.",
+                (
+                    "Review delivery must be disabled before this transition."
+                    if notifications
+                    else (
+                        "Unexpected activation value; use a disabled or V1 scope "
+                        "with review delivery off."
+                    )
+                ),
             )
             assert value is not None
-            if value["literal"] != TARGETS[key]:
+            if value["literal"] != targets[key]:
                 lines[index] = (
                     match["prefix"]
                     + key
                     + match["equals"]
                     + value["space"]
-                    + TARGETS[key]
+                    + targets[key]
                     + value["tail"]
                     + (match["newline"] or "")
                 )
-        elif any(re.match(r"(?:export\s+)?" + key + r"\b", stripped, re.I) for key in TARGETS):
+        elif any(re.match(r"(?:export\s+)?" + key + r"\b", stripped, re.I) for key in targets):
             raise ActivationError("Unsupported activation assignment.")
     result = "".join(lines)
     newline = "\r\n" if "\r\n" in text else "\n"
-    for key, target in TARGETS.items():
+    for key, target in targets.items():
         if key not in seen:
             if result and not result.endswith("\n"):
                 result += newline
@@ -139,36 +164,61 @@ def patch_environment(text: str) -> str:
     return result
 
 
-def _source_scope(environment: dict[str, Any]) -> str:
+def _source_scope(environment: dict[str, Any], *, notifications: bool = False) -> str:
     scope = environment.get(SCOPE_KEY)
     require(
-        scope in SOURCE_SCOPES,
-        "Indicative review must be disabled or use V1 before this transition.",
+        scope in ((SCOPE,) if notifications else SOURCE_SCOPES),
+        (
+            "Review delivery requires the already active V2 scope."
+            if notifications
+            else "Indicative review must be disabled or use V1 before this transition."
+        ),
     )
+    if notifications:
+        require(
+            environment.get(RUNNER_KEY) == "true"
+            and environment.get(TELEGRAM_PREFIX + "ENABLED") == "true"
+            and all(
+                isinstance(environment.get(TELEGRAM_PREFIX + key), str)
+                and environment[TELEGRAM_PREFIX + key].strip()
+                for key in ("BOT_TOKEN", "CHAT_ID")
+            ),
+            "Review delivery requires the existing runner and configured Telegram to be active.",
+        )
     assert isinstance(scope, str)
     return scope
 
 
-def validate_transition(h: Any, before: dict[str, Any], after: dict[str, Any]) -> None:
+def validate_transition(
+    h: Any, before: dict[str, Any], after: dict[str, Any], *, notifications: bool = False
+) -> None:
     old, new = h._backend_environment(before), h._backend_environment(after)
-    _source_scope(old)
+    _source_scope(old, notifications=notifications)
     require(
         old.get(RUNNER_KEY) in ("true", "false"),
         "Unknown existing runner configuration.",
     )
     require(
         old.get(NOTIFICATIONS_KEY) == "false",
-        "Indicative notifications must remain disabled.",
+        (
+            "Review delivery must be disabled before this transition."
+            if notifications
+            else "Indicative notifications must remain disabled."
+        ),
     )
     require(
-        all(new.get(key) == value for key, value in TARGETS.items()),
+        all(new.get(key) == value for key, value in _targets(notifications).items()),
         "Unexpected target scope.",
     )
     expected = copy.deepcopy(before)
-    h._backend_environment(expected).update(TARGETS)
+    h._backend_environment(expected).update(_targets(notifications))
     require(
         h._canonical(expected) == h._canonical(after),
-        "Configuration differs beyond the indicative scope and runner activation.",
+        (
+            "Configuration differs beyond the review delivery flag."
+            if notifications
+            else "Configuration differs beyond the indicative scope and runner activation."
+        ),
     )
 
 
@@ -203,7 +253,15 @@ def _release(h: Any, app: Path, log: Path, revision: str, version: str) -> None:
     )
 
 
-def _runtime(h: Any, log: Path, *, scope: str, enabled: bool) -> dict[str, Any]:
+def _runtime(
+    h: Any,
+    log: Path,
+    *,
+    scope: str,
+    enabled: bool,
+    notifications_enabled: bool = False,
+    require_telegram: bool = False,
+) -> dict[str, Any]:
     require(scope in RULE_VERSIONS, "Unknown runtime scope.")
     keys = (
         "enabled",
@@ -215,6 +273,8 @@ def _runtime(h: Any, log: Path, *, scope: str, enabled: bool) -> dict[str, Any]:
         "last_error",
         "last_result",
     )
+    if require_telegram:
+        keys += ("telegram_enabled", "telegram_configured")
     source = (
         "import json,urllib.request; "
         "r=urllib.request.urlopen('http://127.0.0.1:8000/health/ready',timeout=10); "
@@ -235,11 +295,216 @@ def _runtime(h: Any, log: Path, *, scope: str, enabled: bool) -> dict[str, Any]:
         and value.get("running") is enabled
         and value.get("review_scope") == scope
         and value.get("review_rule_version") == RULE_VERSIONS[scope]
-        and value.get("review_notifications_enabled") is False,
+        and value.get("review_notifications_enabled") is notifications_enabled
+        and (
+            not require_telegram
+            or (value.get("telegram_enabled") is True and value.get("telegram_configured") is True)
+        ),
         "Loaded review scope, runner or notification settings differ.",
     )
     assert isinstance(value, dict)
     return value
+
+
+def _monitoring_read(h: Any, log: Path, action: str) -> dict[str, Any]:
+    require(action in {"preflight", "review-preview"}, "Unsupported monitoring read.")
+    value = h.parse_json(
+        h.run_command(
+            [
+                "docker",
+                "exec",
+                h.PROJECT + "-backend-1",
+                "python",
+                "-m",
+                "app.tools.monitoring_resume",
+                action,
+            ],
+            operation_log=log,
+        )
+    )
+    require(isinstance(value, dict), "Monitoring read returned an invalid response.")
+    assert isinstance(value, dict)
+    return value
+
+
+def _telegram_preflight(h: Any, log: Path) -> None:
+    value = _monitoring_read(h, log, "preflight")
+    require(
+        value.get("status") == "PREFLIGHT_OK"
+        and value.get("read_only") is True
+        and value.get("message_sent") is False
+        and value.get("telegram_bot_verified") is True
+        and value.get("configured_recipient_verified") is True,
+        "Existing Telegram bot and recipient could not be verified; no change applied.",
+    )
+
+
+def _preview_time(value: Any) -> datetime:
+    require(isinstance(value, str), "Review preview timestamp is invalid.")
+    try:
+        parsed = datetime.fromisoformat(value)
+    except ValueError:
+        raise ActivationError("Review preview timestamp is invalid.") from None
+    require(parsed.utcoffset() is not None, "Review preview timestamp requires its timezone.")
+    return parsed
+
+
+def _validate_preview(value: Any) -> dict[str, Any]:
+    require(
+        isinstance(value, dict)
+        and value.get("schema_version") == PREVIEW_SCHEMA
+        and value.get("status") == "PREVIEW_READY"
+        and value.get("read_only") is True
+        and value.get("message_sent") is False
+        and value.get("scope") == "PROCESS_LOCAL_ALL_WORKSPACES"
+        and value.get("review_scope") == SCOPE
+        and value.get("notifications_enabled") is False
+        and isinstance(value.get("fingerprint"), str)
+        and re.fullmatch(r"[0-9a-f]{64}", value["fingerprint"]) is not None,
+        "Review notification preview contract differs; no change applied.",
+    )
+    assert isinstance(value, dict)
+    _preview_time(value.get("checked_at"))
+    families = value.get("families")
+    require(
+        isinstance(families, dict) and set(families) == {"ENTRY", "DEADLINE"},
+        "Both review families must be present in the preview.",
+    )
+    for summary in (value.get("summary"), *families.values()):
+        require(
+            isinstance(summary, dict)
+            and all(type(summary.get(key)) is int and summary[key] >= 0 for key in PREVIEW_COUNTS)
+            and type(summary.get("pending_terminal_alerts", 0)) is int
+            and 0 <= summary.get("pending_terminal_alerts", 0) <= summary["pending"]
+            and summary["without_notification"] <= summary["open_episodes"]
+            and "oldest_detected_at" in summary,
+            "Review preview counters are incomplete or invalid.",
+        )
+        if summary.get("oldest_detected_at") is not None:
+            _preview_time(summary["oldest_detected_at"])
+    require(
+        all(
+            value["summary"][key] == sum(family[key] for family in families.values())
+            for key in PREVIEW_COUNTS
+        )
+        and value["summary"].get("pending_terminal_alerts", 0)
+        == sum(family.get("pending_terminal_alerts", 0) for family in families.values()),
+        "Review family counters do not match the preview total.",
+    )
+    items = value.get("items")
+    require(isinstance(items, list), "Review preview items are missing.")
+    seen: set[str] = set()
+    for item in items:
+        require(
+            isinstance(item, dict)
+            and item.get("family") in families
+            and item.get("kind")
+            in {
+                "INDICATIVE_ENTRY_LOSS",
+                "POSITION_REVIEW_DUE",
+                "POSITION_DATA_UNAVAILABLE",
+                "PRODUCT_DEADLINE_REVIEW",
+            }
+            and item.get("alert_status") in {"OPEN", "RESOLVED", "INVALIDATED"}
+            and item.get("notification_status") in {None, "PENDING", "DELIVERED", "FAILED"},
+            "Review preview item is invalid.",
+        )
+        try:
+            for key in ("alert_id", "position_id", "trade_id"):
+                require(isinstance(item.get(key), str), "Review preview identity is invalid.")
+                require(str(UUID(item[key])) == item[key], "Review preview identity is invalid.")
+        except ValueError:
+            raise ActivationError("Review preview identity is invalid.") from None
+        require(item["alert_id"] not in seen, "Review preview contains duplicate alerts.")
+        seen.add(item["alert_id"])
+        _preview_time(item.get("detected_at"))
+        require(
+            item["alert_status"] == "OPEN" or item["notification_status"] == "PENDING",
+            "Review preview includes an unsupported closed episode.",
+        )
+    for family in (None, "ENTRY", "DEADLINE"):
+        subset = [item for item in items if family is None or item["family"] == family]
+        opened = [item for item in subset if item["alert_status"] == "OPEN"]
+        expected = {
+            "open_episodes": len(opened),
+            "without_notification": sum(item["notification_status"] is None for item in opened),
+            **{
+                key: sum(item["notification_status"] == key.upper() for item in subset)
+                for key in ("pending", "delivered", "failed")
+            },
+            "pending_terminal_alerts": sum(
+                item["alert_status"] != "OPEN" and item["notification_status"] == "PENDING"
+                for item in subset
+            ),
+        }
+        summary = value["summary"] if family is None else families[family]
+        oldest = summary["oldest_detected_at"]
+        require(
+            all(summary.get(key, 0) == count for key, count in expected.items())
+            and (_preview_time(oldest) if oldest is not None else None)
+            == min((_preview_time(item["detected_at"]) for item in opened), default=None),
+            "Review preview counters do not match its stored episodes.",
+        )
+    return value
+
+
+def _notification_preview(h: Any, log: Path) -> dict[str, Any]:
+    return _validate_preview(_monitoring_read(h, log, "review-preview"))
+
+
+def print_notification_preview(value: dict[str, Any]) -> None:
+    value = _validate_preview(value)
+    print("Vorschau: externe Reviewzustellung für alle Arbeitsbereiche einschalten.")
+    checked = _preview_time(value["checked_at"]).astimezone(ZoneInfo("Europe/Berlin"))
+    print("Gespeicherten Stand gelesen am " + checked.strftime("%d.%m.%Y %H:%M:%S %Z") + ".")
+    for family, label in (
+        ("ENTRY", "Einstands- und 20-Sitzungen-Prüfung"),
+        ("DEADLINE", "Produkttermine"),
+    ):
+        summary = value["families"][family]
+        print(
+            label
+            + ": offene Hinweise="
+            + str(summary["open_episodes"])
+            + "; ohne Zustellauftrag="
+            + str(summary["without_notification"])
+            + "; wartend="
+            + str(summary["pending"])
+            + "; zugestellt="
+            + str(summary["delivered"])
+            + "; fehlgeschlagen="
+            + str(summary["failed"])
+        )
+        if summary["oldest_detected_at"] is not None:
+            oldest = _preview_time(summary["oldest_detected_at"]).astimezone(
+                ZoneInfo("Europe/Berlin")
+            )
+            print("Ältester offener Hinweis: " + oldest.strftime("%d.%m.%Y %H:%M:%S %Z") + ".")
+    problems: dict[str, set[str]] = {}
+    for item in value["items"]:
+        if item["kind"] == "POSITION_DATA_UNAVAILABLE" and item["alert_status"] == "OPEN":
+            problems.setdefault(item["position_id"], set()).add(item["family"])
+    double = sum(len(families) == 2 for families in problems.values())
+    print(
+        "Positionen mit zwei getrennten Datenproblemen (Einstand und Produkttermin): "
+        + str(double)
+        + "."
+    )
+    print(
+        "Auch ältere weiterhin offene Episoden können einen Zustellauftrag erhalten; "
+        "vorhandene wartende Aufträge können fortgesetzt werden."
+    )
+    print(
+        "Wartende Aufträge zu bereits beendeten Hinweisen: "
+        + str(value["summary"].get("pending_terminal_alerts", 0))
+        + ". Vorhandene Versandregeln unterdrücken belegte beendete Fälle."
+    )
+    print(
+        "Die Freigabe gilt auch für künftig regulär entstehende Reviewmeldungen. "
+        "Diese Bestandsvorschau verspricht weder aktuelle Zustellbarkeit noch eine begrenzte "
+        "Zahl erster Nachrichten. Einstands- und Produkttermin-Datenprobleme bleiben getrennt."
+    )
+    print("Bot und Empfänger werden nur lesend geprüft; ein Preflight bestätigt keinen Versand.")
 
 
 def _print_cycle_counters(result: Any, counters: tuple[str, ...], label: str) -> None:
@@ -264,9 +529,13 @@ def _print_cycle_counters(result: Any, counters: tuple[str, ...], label: str) ->
         )
 
 
-def print_runtime_summary(value: dict[str, Any]) -> None:
+def print_runtime_summary(value: dict[str, Any], *, notifications: bool = False) -> None:
     print("Geladener Teilumfang: " + SCOPE + "; Regelversion: " + RULE_VERSION)
-    print("Runner gestartet; externe Benachrichtigungen dieses Teilumfangs sind deaktiviert.")
+    print(
+        "Reviewzustellung eingeschaltet; tatsächliche Zustellungen am jeweiligen Hinweis prüfen."
+        if notifications
+        else "Runner gestartet; externe Benachrichtigungen dieses Teilumfangs sind deaktiviert."
+    )
     completed = value.get("last_cycle_completed_at")
     if value.get("last_error"):
         print("Letzter Prüfdurchlauf fehlgeschlagen; vorherige Zähler belegen keine Erholung.")
@@ -283,7 +552,7 @@ def print_runtime_summary(value: dict[str, Any]) -> None:
     print("Keine B58-Qualifikation oder vollständige Hebeltrader-Überwachung bestätigt.")
 
 
-def prepare(base: Path) -> Path:
+def prepare(base: Path, *, notifications: bool = False) -> Path:
     h = load_support(base)
     app, control = h._layout(base)
     h._require_idle_control(control)
@@ -310,24 +579,36 @@ def prepare(base: Path) -> Path:
         )
         _release(h, app, log, revision, version)
         environment = h._backend_environment(before)
-        source_scope = _source_scope(environment)
+        source_scope = _source_scope(environment, notifications=notifications)
         summary = h.summarize_automation(before)
-        _runtime(h, log, scope=source_scope, enabled=summary["monitoring_enabled"])
+        _runtime(
+            h,
+            log,
+            scope=source_scope,
+            enabled=summary["monitoring_enabled"],
+            require_telegram=notifications,
+        )
         require(
             environment.get(NOTIFICATIONS_KEY) == "false",
             "Review notifications are not disabled.",
         )
+        preview = None
+        if notifications:
+            _telegram_preflight(h, log)
+            preview = _notification_preview(h, log)
         for name in h._deployment_inputs(old) - {
             "environment.env",
             "baseline.json",
             "candidate.json",
         }:
             h._write_private(state / name, h._read_private(old / name), exclusive=True)
-        patched = patch_environment(h._read_private(old / "environment.env").decode("utf-8"))
+        patched = patch_environment(
+            h._read_private(old / "environment.env").decode("utf-8"), notifications=notifications
+        )
         h._write_private(state / "environment.env", patched.encode(), exclusive=True)
         h._write_json(state / "baseline.json", items)
         candidate = h.parse_json(h._compose(app, state, log, "config", "--format", "json"))
-        validate_transition(h, before, candidate)
+        validate_transition(h, before, candidate, notifications=notifications)
         h._write_json(state / "candidate.json", candidate)
         tool = Path(__file__).resolve().read_bytes()
         h._write_private(state / "activation-tool.py", tool, exclusive=True)
@@ -335,8 +616,10 @@ def prepare(base: Path) -> Path:
             state / "transition.json",
             {
                 "schema": 1,
-                "operation": OPERATION,
-                "operation_version": OPERATION_VERSION,
+                "operation": NOTIFICATION_OPERATION if notifications else OPERATION,
+                "operation_version": (
+                    NOTIFICATION_OPERATION_VERSION if notifications else OPERATION_VERSION
+                ),
                 "source_scope": source_scope,
                 "source_rule_version": RULE_VERSIONS[source_scope],
                 "target_scope": SCOPE,
@@ -353,6 +636,7 @@ def prepare(base: Path) -> Path:
                 "launcher_path": str(launcher_path),
                 "launcher_sha256": launcher_hash,
                 "automation_before": summary,
+                **({"notification_preview": preview} if notifications else {}),
             },
         )
         h._create_seal(state)
@@ -362,16 +646,25 @@ def prepare(base: Path) -> Path:
             h._sync_directory(directory)
         print("Vorbereitet: " + str(state))
         print("Installierter Tag: v" + version + "; unveränderter Commit: " + revision)
-        print(
-            "Änderung: "
-            + source_scope
-            + " → "
-            + SCOPE
-            + "; Regelversion: "
-            + RULE_VERSION
-            + "; allgemeiner Runner an, Review-Zustellung aus."
-        )
-        print("V2 ergänzt Einstandsindikation und beleggebundene Produkttermin-Erinnerungen.")
+        if notifications:
+            assert preview is not None
+            print_notification_preview(preview)
+            print("Einzige Konfigurationsänderung: Reviewzustellung aus → an.")
+            print(
+                "Vorhandener Telegram-Bot und eingerichteter Empfänger geprüft; "
+                "keine Nachricht gesendet."
+            )
+        else:
+            print(
+                "Änderung: "
+                + source_scope
+                + " → "
+                + SCOPE
+                + "; Regelversion: "
+                + RULE_VERSION
+                + "; allgemeiner Runner an, Review-Zustellung aus."
+            )
+            print("V2 ergänzt Einstandsindikation und beleggebundene Produkttermin-Erinnerungen.")
         print(
             "Provider, Refresh, vorhandene Telegramkonfiguration, Images und Datenbindungen "
             "bleiben erhalten."
@@ -391,7 +684,7 @@ def prepare(base: Path) -> Path:
                 [
                     "python3",
                     str(state / "activation-tool.py"),
-                    "apply",
+                    "notifications-apply" if notifications else "apply",
                     str(state),
                     "--base",
                     str(base),
@@ -401,7 +694,9 @@ def prepare(base: Path) -> Path:
         return state
 
 
-def _precheck(h: Any, state: Path) -> tuple[dict[str, Any], dict[str, Any]]:
+def _precheck(
+    h: Any, state: Path, *, notifications: bool = False
+) -> tuple[dict[str, Any], dict[str, Any]]:
     h._seal_entries(state, activation=True)
     require(
         (state / "prepared").is_file()
@@ -415,10 +710,11 @@ def _precheck(h: Any, state: Path) -> tuple[dict[str, Any], dict[str, Any]]:
         isinstance(transition, dict)
         and type(transition.get("schema")) is int
         and transition.get("schema") == 1
-        and transition.get("operation") == OPERATION
-        and transition.get("operation_version") == OPERATION_VERSION
+        and transition.get("operation") == (NOTIFICATION_OPERATION if notifications else OPERATION)
+        and transition.get("operation_version")
+        == (NOTIFICATION_OPERATION_VERSION if notifications else OPERATION_VERSION)
         and isinstance(source_scope, str)
-        and source_scope in SOURCE_SCOPES
+        and source_scope in ((SCOPE,) if notifications else SOURCE_SCOPES)
         and transition.get("source_rule_version") == RULE_VERSIONS[source_scope]
         and transition.get("target_scope") == SCOPE
         and transition.get("target_rule_version") == RULE_VERSION
@@ -435,15 +731,18 @@ def _precheck(h: Any, state: Path) -> tuple[dict[str, Any], dict[str, Any]]:
     candidate = h.parse_json(h._read_private(state / "candidate.json"))
     target = h._backend_environment(candidate)
     require(
-        all(target.get(key) == value for key, value in TARGETS.items()),
+        all(target.get(key) == value for key, value in _targets(notifications).items()),
         "Prepared scope differs.",
     )
+    if notifications:
+        _source_scope(target, notifications=True)
+        _validate_preview(transition.get("notification_preview"))
     return candidate, transition
 
 
-def apply(base: Path, state: Path) -> None:
+def apply(base: Path, state: Path, *, notifications: bool = False) -> None:
     h = load_support(base)
-    candidate, transition = _precheck(h, state)
+    candidate, transition = _precheck(h, state, notifications=notifications)
     app, control = h._layout(base)
     require(
         state.parent.parent == control / "runs"
@@ -454,7 +753,7 @@ def apply(base: Path, state: Path) -> None:
     h._private_directory(state.parent)
     h._require_idle_control(control)
     with h._lock(control):
-        candidate, transition = _precheck(h, state)
+        candidate, transition = _precheck(h, state, notifications=notifications)
         h._require_idle_control(control)
         old = h._current(control)
         require(
@@ -494,12 +793,40 @@ def apply(base: Path, state: Path) -> None:
             summary == transition.get("automation_before"),
             "Existing automation changed.",
         )
-        source_scope = _source_scope(h._backend_environment(before))
+        source_scope = _source_scope(h._backend_environment(before), notifications=notifications)
         require(source_scope == transition["source_scope"], "Prepared source scope changed.")
-        _runtime(h, log, scope=source_scope, enabled=summary["monitoring_enabled"])
+        _runtime(
+            h,
+            log,
+            scope=source_scope,
+            enabled=summary["monitoring_enabled"],
+            require_telegram=notifications,
+        )
+        if notifications:
+            _telegram_preflight(h, log)
         rendered = h.parse_json(h._compose(app, state, log, "config", "--format", "json"))
         h._legacy_call(legacy, "verify_configuration", candidate, rendered)
-        validate_transition(h, before, rendered)
+        validate_transition(h, before, rendered, notifications=notifications)
+        if notifications:
+            current_preview = _notification_preview(h, log)
+            if current_preview["fingerprint"] != transition["notification_preview"]["fingerprint"]:
+                print(
+                    "Die gespeicherte Hinweisgrundlage hat sich geändert. Aktualisierte Vorschau:"
+                )
+                print_notification_preview(current_preview)
+                print("Vor einer Bestätigung einen neuen konkreten Plan vorbereiten:")
+                print(
+                    shlex.join(
+                        [
+                            "python3",
+                            str(app / SCRIPT_PATH),
+                            "notifications-prepare",
+                            "--base",
+                            str(base),
+                        ]
+                    )
+                )
+                raise ActivationError("Reviewgrundlage geändert; keine Konfiguration angewendet.")
         # No old state or container has been modified before these guards pass.
         h._write_private(control / "pending", (str(state.parent) + "\n").encode(), exclusive=True)
         h._write_private(state / "apply-started", b"", exclusive=True)
@@ -540,7 +867,14 @@ def apply(base: Path, state: Path) -> None:
         deployed = h._inspect(log)
         h._legacy_call(legacy, "validate_candidate", deployed, candidate)
         h._check_images_and_chain(deployed, app, state, candidate, legacy, log)
-        runtime = _runtime(h, log, scope=SCOPE, enabled=True)
+        runtime = _runtime(
+            h,
+            log,
+            scope=SCOPE,
+            enabled=True,
+            notifications_enabled=notifications,
+            require_telegram=notifications,
+        )
         h._write_json(state / "runtime-verification.json", runtime)
         base_config = h.parse_json(
             h._compose(app, state, log, "config", "--format", "json", base_only=True)
@@ -570,7 +904,7 @@ def apply(base: Path, state: Path) -> None:
             "Konfiguration angewendet; Programmversion, Images und Providerfreigaben unverändert."
         )
         print("Neuer verwalteter Zustand: " + str(state))
-        print_runtime_summary(runtime)
+        print_runtime_summary(runtime, notifications=notifications)
 
 
 class _SafeParser(argparse.ArgumentParser):
@@ -582,18 +916,19 @@ def main(argv: list[str] | None = None) -> int:
     parser = _SafeParser(description=__doc__)
     commands = parser.add_subparsers(dest="action", required=True)
     default_base = os.environ.get("TRADING_WORKSPACE_BASE", str(Path.home() / "Boerse"))
-    for action in ("prepare", "apply"):
+    for action in ("prepare", "apply", "notifications-prepare", "notifications-apply"):
         command = commands.add_parser(action)
         command.add_argument("--base", default=default_base, type=Path)
-        if action == "apply":
+        if action.endswith("apply"):
             command.add_argument("state", type=Path)
     try:
         args = parser.parse_args(argv)
         require(os.getuid() != 0, "Run as the existing deployment owner, not root/sudo.")
-        if args.action == "prepare":
-            prepare(args.base.expanduser())
+        notifications = args.action.startswith("notifications-")
+        if args.action.endswith("prepare"):
+            prepare(args.base.expanduser(), notifications=notifications)
         else:
-            apply(args.base.expanduser(), args.state.expanduser())
+            apply(args.base.expanduser(), args.state.expanduser(), notifications=notifications)
         return 0
     except ActivationError as error:
         print("Indicative activation stopped: " + str(error), file=sys.stderr)

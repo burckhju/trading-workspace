@@ -4,6 +4,16 @@ Trading Workspace unterstützt einen benutzergesteuerten Tradingprozess: Referen
 
 ## Softwarestand und Planung
 
+**Fachabnahme und Reviewzustellung für v1.5.67 vorbereitet:** Der vorhandene
+Versorgungsbericht nennt jetzt konkrete Abrufaufträge, einzelne gesperrte
+Regelprüfungen und den getrennten Produktterminstand. Eine gespeicherte
+Zustellvorschau erfasst beide Reviewfamilien über alle Arbeitsbereiche. Der
+verwaltete Aktivierungsweg prüft den bestehenden Telegramzugang, bindet die
+Vorschau und schaltet nach ausdrücklicher Anwendung ausschließlich die
+Reviewzustellung ein. Alte Einstandshinweise werden vor einer ausstehenden
+Zustellung erneut fachlich geprüft.
+[Lieferumfang, Aktivierung und Abnahme](docs/releases/V1.5.67-REVIEW-NOTIFICATIONS.md)
+
 **PC-Lieferung v1.5.66 vorbereitet:** Einmalige genaue ISIN-Eingabe oder eine
 bestehende Importzeile führt zur belegten deutschen Produktvorschau. Die
 Bestätigung übernimmt Produkt, Belege und Importzuordnung gemeinsam; die

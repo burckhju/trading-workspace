@@ -30,6 +30,10 @@ BASE = "/market-data"
 PURPOSE_PATH = f"/position-monitoring/trades/{TRADE}/quote-acquisition"
 MONITORING_PATH = "/position-monitoring/runtime/status"
 REVIEW_PATH = f"/position-monitoring/trades/{TRADE}/indicative-entry?position_id={POSITION}"
+DEADLINE_PATH = (
+    f"/position-monitoring/trades/{TRADE}/product-deadline-review?position_id={POSITION}"
+)
+GETTEX_JOB = f"GETTEX_MAPPING:{WARRANT}:DE000AA00000"
 
 
 @pytest.fixture
@@ -83,6 +87,43 @@ def responses():
             "leader": True,
             "last_scan_at": RECEIVED,
             "last_error": None,
+            "jobs": [
+                {
+                    "job": GETTEX_JOB,
+                    "instrument_id": WARRANT,
+                    "isin": "DE000AA00000",
+                    "status": "ERROR",
+                    "reason": "MarketDataUnavailableError",
+                    "checked_at": RECEIVED,
+                    "last_success_at": OBSERVED,
+                    "next_run_at": "2026-01-05T13:01:00+00:00",
+                    "execution": {"running": False, "started_at": None, "elapsed_seconds": None},
+                    "diagnostics": {
+                        "scope": "PROCESS_LOCAL",
+                        "checks": [
+                            {
+                                "kind": "JOB",
+                                "source": None,
+                                "listing_id": None,
+                                "status": "ERROR",
+                                "category": "PROVIDER_ERROR",
+                                "reason": "GETTEX_DELAYED_RECENT_FILE_NOT_AVAILABLE",
+                                "waiting": False,
+                                "qualified_success": False,
+                                "consecutive_failures": 2,
+                                "first_failure_at": OBSERVED,
+                                "last_failure_at": RECEIVED,
+                                "last_failure_reason": "GETTEX_DELAYED_RECENT_FILE_NOT_AVAILABLE",
+                                "last_failure_category": "PROVIDER_ERROR",
+                                "last_success_at": None,
+                                "recovered_at": None,
+                                "last_checked_at": RECEIVED,
+                                "observed_in_latest_run": True,
+                            }
+                        ],
+                    },
+                }
+            ],
         },
         BASE
         + "/positions/quote-coverage": {
@@ -127,6 +168,17 @@ def responses():
             "last_error": None,
             "last_error_at": None,
             "last_result": {"review_positions_evaluated": 1, "review_data_problems": 0},
+            "last_rule_checks": [
+                {
+                    "trade_id": TRADE,
+                    "position_id": POSITION,
+                    "isin": "DE000AA00000",
+                    "rule_key": "TAKE_PROFIT_PRICE:1",
+                    "threshold": "1.50",
+                    "status": "BLOCKED",
+                    "reason": "RULE_PRICE_BASIS_UNCONFIRMED",
+                }
+            ],
             "review_notifications_enabled": False,
             "telegram_enabled": False,
             "telegram_configured": False,
@@ -168,6 +220,54 @@ def responses():
             "full_baseline_activated": False,
             "read_status": "READ_ONLY",
         },
+        DEADLINE_PATH: {
+            "trade_id": TRADE,
+            "position_id": POSITION,
+            "activation_status": "SCOPE_ENABLED",
+            "runner_enabled": True,
+            "notifications_enabled": False,
+            "latest_assessment": {
+                "evaluated_at": EVALUATED,
+                "recorded_at": "2026-01-05T12:02:01+00:00",
+                "outcome": "UNAVAILABLE",
+                "reasons": ["PRODUCT_EXIT_LISTING_MISSING"],
+                "scheduled_at": None,
+                "scheduled_on": None,
+                "owner_basis_id": "synthetic-owner-basis",
+                "product_evidence": {
+                    "workspace_id": WORKSPACE,
+                    "warrant_id": WARRANT,
+                    "known_at": EVALUATED,
+                    "status": "MISSING",
+                    "reasons": ["PRODUCT_EXIT_LISTING_MISSING"],
+                    "maturity_on": "2026-12-18",
+                    "product_end_on": "2026-12-18",
+                    "product_end_basis": "FINAL_VALUATION_DAY",
+                    "payment_on": "2026-12-28",
+                    "payment_basis": "FINAL_PAYMENT_DAY",
+                    "payment_qualifier": "EXPECTED_LATEST",
+                    "last_trading_on": "2026-12-17",
+                    "exit_listing_id": None,
+                    "exit_venue_mic": None,
+                    "source_reference": "https://issuer.example/synthetic.pdf",
+                },
+                "calculation": None,
+                "qualified_b05": False,
+                "product_cutoff_status": "UNVERIFIED",
+            },
+            "active_episodes": [
+                {"kind": "DATA_UNAVAILABLE", "opened_at": EVALUATED, "episode_number": 1}
+            ],
+            "assessment_count": 1,
+            "episode_count": 1,
+            "read_at": "2026-01-05T12:02:02+00:00",
+            "definition_version": "product-deadline-review-v1",
+            "scope": reader.DEADLINE_SCOPE,
+            "qualified_b05": False,
+            "product_cutoff_status": "UNVERIFIED",
+            "full_baseline_activated": False,
+            "read_status": "READ_ONLY",
+        },
     }
 
 
@@ -204,6 +304,7 @@ def test_reads_existing_positions_route_selection_and_backend_bid_assessment(res
         MONITORING_PATH,
         PURPOSE_PATH,
         REVIEW_PATH,
+        DEADLINE_PATH,
     ]
 
 
@@ -259,7 +360,7 @@ def test_provider_wait_is_read_without_starting_an_attempt(responses):
     result = reader.collect(fake_read(responses, calls))["items"][0]["purpose_assessment"]
     assert result["next_retry_at"] == "2026-01-05T12:06:00+00:00"
     assert result["reason"] == "WARRANT_QUOTE_RETRY_PENDING"
-    assert len(calls) == 6
+    assert len(calls) == 7
 
 
 def test_older_backend_reports_unknown_without_active_fallback(responses):
@@ -268,7 +369,7 @@ def test_older_backend_reports_unknown_without_active_fallback(responses):
     result = reader.collect(fake_read(responses, calls))["items"][0]["purpose_assessment"]
     assert result["stored_bid_suitable"] is None
     assert result["read_error"] == "PURPOSE_ENDPOINT_UNAVAILABLE"
-    assert len(calls) == 6
+    assert len(calls) == 7
     assert all("product-valuation" not in path and "/refresh/run" not in path for path in calls)
 
 
@@ -292,7 +393,7 @@ def test_purpose_and_position_filters_select_only_existing_identity(responses):
     )
     assert result["requested_purpose"] == "ORIGINAL_BID"
     assert result["items"][0]["purpose_assessment"]["stored_bid_suitable"] is False
-    assert calls[-2] == PURPOSE_PATH + "?purpose=ORIGINAL_BID"
+    assert calls[-3] == PURPOSE_PATH + "?purpose=ORIGINAL_BID"
     review = result["items"][0]["indicative_review"]
     assert review["scope"] == "INDICATIVE_ENTRY_V2"
     assert review["qualified_b04"] is False
@@ -341,11 +442,22 @@ def test_all_open_positions_are_read_without_a_fixed_count_or_product_name(respo
             **copy.deepcopy(responses[REVIEW_PATH]),
             **{key: position[key] for key in ("trade_id", "position_id")},
         }
+        deadline_path = (
+            f"/position-monitoring/trades/{position['trade_id']}/product-deadline-review"
+            f"?position_id={position['position_id']}"
+        )
+        responses[deadline_path] = {
+            **copy.deepcopy(responses[DEADLINE_PATH]),
+            **{key: position[key] for key in ("trade_id", "position_id")},
+        }
+        responses[deadline_path]["latest_assessment"]["product_evidence"]["warrant_id"] = position[
+            "warrant_id"
+        ]
     positions["summary"]["open_positions"] = 5
     calls = []
     report = reader.collect(fake_read(responses, calls))
     assert len(report["items"]) == 5
-    assert len(calls) == 14
+    assert len(calls) == 19
     assert {item["position_id"] for item in report["items"]} == {
         item["position_id"] for item in positions["items"]
     }
@@ -427,7 +539,7 @@ def test_actual_cli_uses_only_bodyless_get_and_writes_only_stdout(
     assert output.err == ""
     assert json.loads(output.out)["items"][0]["purpose_assessment"]["stored_bid_suitable"] is True
     assert list(tmp_path.iterdir()) == []
-    assert len(calls) == 6
+    assert len(calls) == 7
 
 
 def test_cli_returns_incomplete_read_code_when_new_endpoint_is_not_installed(
@@ -475,6 +587,7 @@ def test_no_stored_review_is_a_valid_read_and_never_qualifies_monitoring(
         last_cycle_started_at=None,
         last_cycle_completed_at=None,
         last_result=None,
+        last_rule_checks=[],
     )
     responses[REVIEW_PATH].update(
         activation_status="SCOPE_ENABLED" if activated else "NOT_ACTIVATED",
@@ -528,6 +641,11 @@ def test_stored_data_problem_is_preserved_with_exact_source_and_time_fields(resp
     [
         (MONITORING_PATH, "monitoring_runtime", "MONITORING_ENDPOINT_UNAVAILABLE"),
         (REVIEW_PATH, "indicative_review", "REVIEW_ENDPOINT_OR_POSITION_UNAVAILABLE"),
+        (
+            DEADLINE_PATH,
+            "product_deadline_review",
+            "DEADLINE_REVIEW_ENDPOINT_OR_POSITION_UNAVAILABLE",
+        ),
     ],
 )
 def test_missing_monitoring_read_stays_unknown_without_active_fallback(
@@ -541,7 +659,7 @@ def test_missing_monitoring_read_stays_unknown_without_active_fallback(
     value = report[section] if section in report else report["items"][0][section]
     assert value["read_status"] == "UNKNOWN"
     assert value["read_error"] == code
-    assert len(calls) == 6
+    assert len(calls) == 7
     assert calls.count(path) == 1
     assert set(calls) == {
         BASE + "/refresh/status",
@@ -550,6 +668,7 @@ def test_missing_monitoring_read_stays_unknown_without_active_fallback(
         MONITORING_PATH,
         PURPOSE_PATH,
         REVIEW_PATH,
+        DEADLINE_PATH,
     }
 
 
@@ -587,6 +706,270 @@ def test_monitoring_runtime_does_not_infer_scope_or_activation(responses, key, v
     runtime = reader.collect(fake_read(responses, []))["monitoring_runtime"]
     assert runtime["read_status"] == "UNKNOWN"
     assert runtime["read_error"] == "MONITORING_RUNTIME_CONTRACT_INVALID"
+
+
+def test_concrete_gettex_failure_preserves_scheduler_and_provider_evidence(responses):
+    report = reader.collect(fake_read(responses, []))
+    item = report["items"][0]
+    jobs = item["refresh_jobs"]
+    assert jobs["read_status"] == "READ_ONLY"
+    assert jobs["assessment_scope"] == "PROCESS_LOCAL_REFRESH_JOBS_NOT_CURRENT_QUOTE_QUALIFICATION"
+    assert jobs["gettex_mapping_job_present"] is True
+    job = jobs["items"][0]
+    assert job["job"] == GETTEX_JOB
+    assert job["reason"] == "MarketDataUnavailableError"
+    assert job["next_run_at"] == "2026-01-05T13:01:00+00:00"
+    check = job["diagnostics"]["checks"][0]
+    assert check["reason"] == "GETTEX_DELAYED_RECENT_FILE_NOT_AVAILABLE"
+    assert check["last_failure_reason"] == check["reason"]
+    assert check["consecutive_failures"] == 2
+    assert check["last_failure_at"] == RECEIVED
+    assert check["provider_reachable"] is None
+    # A scheduler error is neither a missing confirmed route nor a current BID verdict.
+    assert item["confirmed_route_present"] is True
+    assert item["purpose_assessment"]["stored_bid_suitable"] is True
+
+
+def test_retained_source_and_waiting_do_not_reset_diagnostics_or_qualify_bid(responses):
+    job = responses[BASE + "/refresh/status"]["jobs"][0]
+    job.update(job=f"WARRANT_QUOTES:{WARRANT}", status="AVAILABLE", reason=None)
+    check = job["diagnostics"]["checks"][0]
+    check.update(
+        kind="SOURCE",
+        source="GETTEX_DELAYED",
+        listing_id=LISTING,
+        status="DEFERRED",
+        reason="GETTEX_DELAYED_REQUEST_THROTTLED",
+        waiting=True,
+        retained_quote=True,
+        observed_in_latest_run=False,
+        quote_observed_at=OBSERVED,
+        quote_retrieved_at=RECEIVED,
+    )
+    responses[PURPOSE_PATH].update(
+        status="UNSUITABLE", reason="WARRANT_BID_TOO_OLD", stored_bid_suitable=False
+    )
+    item = reader.collect(fake_read(responses, []))["items"][0]
+    jobs = item["refresh_jobs"]
+    assert jobs["gettex_mapping_job_present"] is False
+    saved = jobs["items"][0]["diagnostics"]["checks"][0]
+    assert saved["waiting"] is True
+    assert saved["qualified_success"] is False
+    assert saved["consecutive_failures"] == 2
+    assert saved["last_failure_reason"] == "GETTEX_DELAYED_RECENT_FILE_NOT_AVAILABLE"
+    assert saved["retained_quote"] is True
+    assert saved["observed_in_latest_run"] is False
+    assert saved["quote_observed_at"] == OBSERVED
+    assert saved["quote_retrieved_at"] == RECEIVED
+    assert item["purpose_assessment"]["stored_bid_suitable"] is False
+
+
+def test_no_matching_process_job_is_not_a_nonlisting_or_missing_route_claim(responses):
+    job = responses[BASE + "/refresh/status"]["jobs"][0]
+    job.update(
+        instrument_id=LISTING, job=f"GETTEX_MAPPING:{LISTING}:DE000BB00000", isin="DE000BB00000"
+    )
+    item = reader.collect(fake_read(responses, []))["items"][0]
+    assert item["refresh_jobs"]["read_status"] == "READ_ONLY"
+    assert item["refresh_jobs"]["items"] == []
+    assert item["refresh_jobs"]["gettex_mapping_job_present"] is False
+    assert item["confirmed_route_present"] is True
+
+
+@pytest.mark.parametrize(
+    "conflict", ["product", "isin", "key", "duplicate", "scope", "kind", "missing"]
+)
+def test_bad_refresh_diagnostic_only_invalidates_that_read_path(
+    responses, monkeypatch, capsys, conflict
+):
+    jobs = responses[BASE + "/refresh/status"]["jobs"]
+    if conflict == "product":
+        jobs[0]["instrument_id"] = LISTING
+    elif conflict == "isin":
+        jobs[0]["isin"] = "DE000BB00000"
+    elif conflict == "key":
+        jobs[0]["job"] = f"GETTEX_MAPPING:{WARRANT}:DE000BB00000"
+    elif conflict == "duplicate":
+        jobs.append(copy.deepcopy(jobs[0]))
+    elif conflict == "scope":
+        jobs[0]["diagnostics"]["scope"] = "CURRENT_VERIFIED_QUOTE"
+    elif conflict == "kind":
+        jobs[0]["diagnostics"]["checks"][0]["kind"] = []
+    else:
+        del responses[BASE + "/refresh/status"]["jobs"]
+    monkeypatch.setattr(reader, "BackendReader", lambda base: fake_read(responses, []))
+    assert reader.main([]) == 2
+    item = json.loads(capsys.readouterr().out)["items"][0]
+    assert item["refresh_jobs"]["read_status"] == "UNKNOWN"
+    assert item["refresh_jobs"]["read_error"]
+    assert item["purpose_assessment"]["stored_bid_suitable"] is True
+    assert item["indicative_review"]["read_status"] == "READ_ONLY"
+    assert item["product_deadline_review"]["read_status"] == "READ_ONLY"
+
+
+def test_last_rule_checks_are_filtered_by_identity_and_keep_last_completed_cycle_scope(responses):
+    runtime = responses[MONITORING_PATH]
+    runtime["last_rule_checks"].append(
+        {
+            **runtime["last_rule_checks"][0],
+            "trade_id": WARRANT,
+            "position_id": LISTING,
+        }
+    )
+    runtime.update(cycle_running=True, last_cycle_started_at="2026-01-05T12:17:00+00:00")
+    report = reader.collect(fake_read(responses, []))
+    saved = report["monitoring_runtime"]
+    assert saved["scope"] == "PROCESS_LOCAL_ALL_WORKSPACES"
+    assert saved["last_rule_checks_scope"] == "LAST_COMPLETED_CYCLE_NOT_CURRENT_POSITION_COVERAGE"
+    assert saved["last_rule_checks_excluded_count"] == 1
+    assert saved["last_cycle_completed_at"] == EVALUATED
+    assert saved["cycle_running"] is True
+    assert len(saved["last_rule_checks"]) == 1
+    assert saved["last_rule_checks"][0]["position_id"] == POSITION
+    assert saved["last_rule_checks"][0]["reason"] == "RULE_PRICE_BASIS_UNCONFIRMED"
+    assert saved["last_rule_checks_read_error"] is None
+    assert report["items"][0]["purpose_assessment"]["stored_bid_suitable"] is True
+
+
+@pytest.mark.parametrize("conflict", ["trade", "isin", "missing", "malformed", "cycle"])
+def test_inconsistent_last_rule_checks_leave_other_monitoring_evidence_available(
+    responses, monkeypatch, capsys, conflict
+):
+    runtime = responses[MONITORING_PATH]
+    if conflict == "trade":
+        runtime["last_rule_checks"][0]["trade_id"] = WARRANT
+    elif conflict == "isin":
+        runtime["last_rule_checks"][0]["isin"] = "DE000BB00000"
+    elif conflict == "missing":
+        del runtime["last_rule_checks"]
+    elif conflict == "malformed":
+        runtime["last_rule_checks"][0]["status"] = {"invalid": "value"}
+    else:
+        runtime["last_cycle_completed_at"] = None
+    monkeypatch.setattr(reader, "BackendReader", lambda base: fake_read(responses, []))
+    assert reader.main([]) == 2
+    report = json.loads(capsys.readouterr().out)
+    saved = report["monitoring_runtime"]
+    assert saved["read_status"] == "READ_ONLY"
+    assert saved["last_rule_checks"] is None
+    assert saved["last_rule_checks_read_status"] == "UNKNOWN"
+    assert saved["last_rule_checks_read_error"]
+    assert saved["last_result"]["review_data_problems"] == 0
+    assert report["items"][0]["product_deadline_review"]["read_status"] == "READ_ONLY"
+
+
+def test_deadline_review_preserves_different_contract_dates_and_actual_missing_choice(responses):
+    item = reader.collect(fake_read(responses, []))["items"][0]
+    deadline = item["product_deadline_review"]
+    assert deadline["read_status"] == "READ_ONLY"
+    assert deadline["scope"] == "DOCUMENTED_PRODUCT_DEADLINE_REVIEW_V1"
+    assert (
+        deadline["assessment_scope"] == "STORED_PRODUCT_DEADLINE_REVIEW_NOT_CURRENT_QUALIFICATION"
+    )
+    assert deadline["qualified_b05"] is False
+    assert deadline["product_cutoff_status"] == "UNVERIFIED"
+    saved = deadline["latest_assessment"]
+    assert saved["reasons"] == ["PRODUCT_EXIT_LISTING_MISSING"]
+    assert saved["evaluated_at"] == EVALUATED
+    assert saved["recorded_at"] == "2026-01-05T12:02:01+00:00"
+    evidence = saved["product_evidence"]
+    assert evidence["product_end_on"] == evidence["maturity_on"] == "2026-12-18"
+    assert evidence["payment_on"] == "2026-12-28"
+    assert evidence["payment_qualifier"] == "EXPECTED_LATEST"
+    assert evidence["last_trading_on"] == "2026-12-17"
+    assert evidence["source_reference"] == "https://issuer.example/synthetic.pdf"
+    assert evidence["exit_listing_id"] is None
+    assert evidence["exit_venue_mic"] is None
+    assert item["confirmed_routes"][0]["mic"] == "MUND"
+    assert item["purpose_assessment"]["stored_bid_suitable"] is True
+
+
+def test_price_block_does_not_hide_stored_day_only_deadline_review(responses):
+    responses[PURPOSE_PATH].update(
+        status="BLOCKED",
+        reason="PRODUCT_UNIT_EVIDENCE_MISSING",
+        stored_bid_suitable=False,
+        prerequisite_reasons=["PRODUCT_UNIT_EVIDENCE_MISSING"],
+        attempts=[],
+    )
+    saved = responses[DEADLINE_PATH]["latest_assessment"]
+    saved.update(outcome="WARNING_DAY_REACHED", reasons=[], scheduled_on="2026-11-18")
+    saved["calculation"] = {
+        "scope": "DAY_ONLY_CALENDAR_REVIEW",
+        "rule_status": "B05_PARTIAL_B20_UNVERIFIED",
+        "calendar_precision": "DAY_ONLY",
+        "calendar_fingerprint": "a" * 64,
+        "warning_session_date": "2026-11-18",
+        "exit_session_date": "2026-11-19",
+        "warning_at": None,
+        "calendar_session_closes_at": None,
+    }
+    item = reader.collect(fake_read(responses, []))["items"][0]
+    assert item["purpose_assessment"]["attempts"] == []
+    assert item["purpose_assessment"]["status"] == "BLOCKED"
+    deadline = item["product_deadline_review"]["latest_assessment"]
+    assert deadline["outcome"] == "WARNING_DAY_REACHED"
+    assert deadline["scheduled_on"] == "2026-11-18"
+    assert deadline["scheduled_at"] is None
+    assert deadline["calculation"]["calendar_fingerprint"] == "a" * 64
+    assert deadline["calculation"]["warning_at"] is None
+    assert deadline["calculation"]["calendar_session_closes_at"] is None
+    assert deadline["qualified_b05"] is False
+
+
+@pytest.mark.parametrize("key", ["trade_id", "position_id", "workspace_id", "warrant_id"])
+def test_deadline_review_requires_existing_position_and_product_owner_identity(responses, key):
+    target = responses[DEADLINE_PATH]
+    if key in {"workspace_id", "warrant_id"}:
+        target = target["latest_assessment"]["product_evidence"]
+    target[key] = LISTING
+    item = reader.collect(fake_read(responses, []))["items"][0]
+    assert item["product_deadline_review"]["read_status"] == "UNKNOWN"
+    assert item["product_deadline_review"]["latest_assessment"] is None
+    assert item["product_deadline_review"]["read_error"] in {
+        "DEADLINE_REVIEW_IDENTITY_MISMATCH",
+        "DEADLINE_REVIEW_EVIDENCE_IDENTITY_MISMATCH",
+    }
+    assert item["purpose_assessment"]["read_error"] is None
+
+
+@pytest.mark.parametrize(
+    ("key", "value"),
+    [
+        ("read_status", "REFRESHED"),
+        ("scope", []),
+        ("qualified_b05", True),
+        ("product_cutoff_status", "VERIFIED"),
+        ("full_baseline_activated", True),
+        ("runner_enabled", "true"),
+        ("assessment_count", -1),
+    ],
+)
+def test_deadline_review_rejects_changed_passive_scope_and_false_qualification(
+    responses, key, value
+):
+    responses[DEADLINE_PATH][key] = value
+    item = reader.collect(fake_read(responses, []))["items"][0]
+    assert item["product_deadline_review"]["read_status"] == "UNKNOWN"
+    assert item["product_deadline_review"]["read_error"]
+    assert item["indicative_review"]["read_status"] == "READ_ONLY"
+
+
+def test_no_saved_deadline_assessment_is_a_complete_read_without_inferred_schedule(responses):
+    responses[DEADLINE_PATH].update(
+        activation_status="NOT_ACTIVATED",
+        runner_enabled=False,
+        latest_assessment=None,
+        assessment_count=0,
+        episode_count=0,
+        active_episodes=[],
+    )
+    result = reader.collect(fake_read(responses, []))["items"][0]["product_deadline_review"]
+    assert result["read_status"] == "READ_ONLY"
+    assert result["read_error"] is None
+    assert result["latest_assessment"] is None
+    assert result["runner_enabled"] is False
+    assert result["qualified_b05"] is False
 
 
 def test_transport_does_not_expose_provider_body_or_redirect_target(monkeypatch):

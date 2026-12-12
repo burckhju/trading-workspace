@@ -1,5 +1,47 @@
 # Product Backlog
 
+## Fachabnahme und Reviewzustellung · Folgeschnitt v1.5.67 · 12.12.2026
+
+Der Nutzer bestätigt die Installation von **v1.5.66** auf
+`f0818de7fef0a2a148e1eef58b7c895e97836036`: vier gesunde Dienste,
+Bereitschaft `ready` und Schema `20261211_0065`. Der veröffentlichte Mainstand
+aus [#395](https://github.com/burckhju/trading-workspace/pull/395) und dieser
+technische PC-Beleg ersetzen keine fachliche Kurs-/Review- oder Telegramabnahme.
+Die folgenden älteren Einträge behalten ihren jeweiligen datierten Umfang.
+
+Der neue Auftrag lautet, die nächsten Schritte der fachlichen Abnahme und der
+Telegram-/Reviewbereitstellung möglichst selbstständig umzusetzen. Die bereits
+erteilte Freigabe für Merge bei grünen Prüfungen und PC-Bereitstellung gilt für
+diesen anschließenden Schnitt. Ausgangspunkt ist unverändertes Main `f0818de7`;
+der separate Branch ist `feat/review-notification-acceptance`.
+
+Der [v1.5.67-Lieferumfang](../releases/V1.5.67-REVIEW-NOTIFICATIONS.md) erweitert
+die bestehenden Diagnose- und Aktivierungswege. Er erstellt keine zweite
+Kursbeschaffung oder Benachrichtigungspipeline. Die gespeicherte Zustellvorschau
+deckt alle Arbeitsbereiche, beide Reviewfamilien und wartende ältere Meldungen
+ab. Gegenprüfung vor Versand verwendet die vorhandenen Regelentscheidungen;
+eine fehlende Verlustprämisse pausiert nur den betreffenden Hinweis. Die
+20-Sitzungen-Erinnerung bleibt bei ausreichend belegten Sitzungen auch ohne
+aktuellen Geldkurs möglich.
+
+**Noch gesondert nachzuweisen:** eigene reguläre PR-/Main-Prüfungen,
+zurückgelesener veröffentlichter Tag, spätere PC-Installation, ausdrücklich
+angewandte Reviewfreigabe und tatsächliche Zustellung aus der normalen Outbox.
+Ein Telegram-Preflight bestätigt Bot und vorhandenes Ziel, versendet aber keine
+Testnachricht. Er beweist weder Schreibberechtigung noch Zustellung. Die
+Vorbereitung enthält keine privaten Depotdaten, aktiviert keine Anbieter und
+ändert weder Kaufwährungen noch Stammdaten oder manuelle Kurszuordnungen.
+
+**Fachliche Restarbeit nach dem erweiterten privaten Read:** konkrete
+gettex-Auftragsfehler und Regel-/Termingründe auswerten; bei Parserproblemen die
+tatsächlich gespeicherte Originalform beim Product-Owner prüfen. HSBC-KID,
+nicht erkannte BNP-Feldformen, fehlende Listing-Einheiten und Kalenderabdeckung
+werden nicht durch eine Telegramfreigabe gelöst. Bestehende zulässige
+Readiness-/Reparse-/Originalimportpfade bleiben zuständig. Eine fehlende
+persönliche Ausstiegsplatzwahl und echte Belegwidersprüche bleiben konkrete
+Nutzerentscheidungen. Die offenen Entwürfe #391/#396/#335 und andere PRs sind
+kein Bestandteil dieses Schnitts.
+
 ## Optionsschein-Vorschlag · freigegebene PC-Bereitstellung v1.5.66 · 11.12.2026
 
 Der Nutzer hat [PR #395](https://github.com/burckhju/trading-workspace/pull/395)

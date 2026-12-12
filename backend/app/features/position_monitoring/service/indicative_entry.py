@@ -75,6 +75,28 @@ async def latest_indicative_assessment(
     return row
 
 
+async def latest_indicative_price(
+    session: AsyncSession, inputs: IndicativeInputs
+) -> Assessment | None:
+    """Read the same-stream ordering witness for evaluation and delivery checks."""
+    row: Assessment | None = await session.scalar(
+        select(Assessment)
+        .where(
+            Assessment.workspace_id == inputs.workspace_id,
+            Assessment.position_id == inputs.position_id,
+            Assessment.rule_version.in_(REVIEW_FAMILY_VERSIONS),
+            Assessment.outcome.in_(("BELOW_ENTRY", "AT_OR_ABOVE_ENTRY")),
+            Assessment.result["evaluation_mode"].as_string() == inputs.quote.evaluation_mode,
+            Assessment.inputs["saved_quote"]["provider"].as_string() == inputs.saved.provider,
+            Assessment.inputs["saved_quote"]["route"]["identity_key"].as_string()
+            == (inputs.saved.route.identity_key if inputs.saved.route else None),
+        )
+        .order_by(Assessment.ordering_at.desc(), Assessment.recorded_at.desc())
+        .limit(1)
+    )
+    return row
+
+
 @dataclass(frozen=True, slots=True)
 class IndicativeEvaluationResult:
     assessment_id: UUID
@@ -151,23 +173,7 @@ class IndicativeEntryService:
                         inputs,
                         material={**inputs.material, "loss_evidence_floor": floor},
                     )
-                latest_price = await snapshot.scalar(
-                    select(Assessment)
-                    .where(
-                        Assessment.workspace_id == workspace_id,
-                        Assessment.position_id == position_id,
-                        Assessment.rule_version.in_(REVIEW_FAMILY_VERSIONS),
-                        Assessment.outcome.in_(("BELOW_ENTRY", "AT_OR_ABOVE_ENTRY")),
-                        Assessment.result["evaluation_mode"].as_string()
-                        == inputs.quote.evaluation_mode,
-                        Assessment.inputs["saved_quote"]["provider"].as_string()
-                        == inputs.saved.provider,
-                        Assessment.inputs["saved_quote"]["route"]["identity_key"].as_string()
-                        == (inputs.saved.route.identity_key if inputs.saved.route else None),
-                    )
-                    .order_by(Assessment.ordering_at.desc(), Assessment.recorded_at.desc())
-                    .limit(1)
-                )
+                latest_price = await latest_indicative_price(snapshot, inputs)
                 if previous is not None and evaluated_at < _utc(previous.evaluated_at):
                     raise ValueError("REVIEW_EVALUATION_CLOCK_MOVED_BACKWARDS")
                 decision = self._decision(inputs, latest_price)
@@ -541,7 +547,12 @@ class IndicativeEntryService:
                     episode = await self._open_episode(kind, inputs, decision, assessment_id, now)
                     active[kind] = episode
                     alerts_created += 1
-            if episode is not None and episode.closed_at is None and notifications_enabled:
+            if (
+                desired is True
+                and episode is not None
+                and episode.closed_at is None
+                and notifications_enabled
+            ):
                 notifications_created += int(await self._ensure_notification(episode, inputs, now))
         await session.commit()
         return IndicativeEvaluationResult(

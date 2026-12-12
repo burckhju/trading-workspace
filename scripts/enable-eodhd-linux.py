@@ -412,6 +412,7 @@ def _previous_activation(state: Path) -> bool:
                 ("enable-eodhd", 1),
                 ("enable-eodhd", ACTIVATION_SCHEMA),
                 ("activate-indicative-monitoring", 1),
+                ("activate-review-notifications", 1),
             }
             and (
                 (transition.get("operation"), transition.get("schema")) == ("enable-eodhd", 1)

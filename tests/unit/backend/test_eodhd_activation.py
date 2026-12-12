@@ -504,6 +504,8 @@ def test_gettex_record_cannot_be_added_removed_or_replaced_outside_the_seal(
         ("enable-eodhd", 2, False),
         ("activate-indicative-monitoring", 1, False),
         ("activate-indicative-monitoring", 1, True),
+        ("activate-review-notifications", 1, False),
+        ("activate-review-notifications", 1, True),
     ],
 )
 def test_previous_known_activation_retains_all_exact_seal_members(

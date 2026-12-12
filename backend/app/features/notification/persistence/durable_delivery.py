@@ -30,6 +30,10 @@ from app.features.notification.service.hebeltrader_lifecycle import (
     REVIEW_SUPPRESSION_CODES,
     suppress_position_notification,
 )
+from app.features.position_monitoring.domain.indicative_policy import (
+    ReviewActivationScope,
+    review_policy,
+)
 from app.features.position_monitoring.domain.product_deadline_review import (
     RULE_SCOPE as DEADLINE_SCOPE,
 )
@@ -50,10 +54,13 @@ class SqlAlchemyDurableNotificationDeliveryStore:
         *,
         review_delivery_enabled: bool = True,
         deadline_delivery_enabled: bool = False,
+        review_scope: ReviewActivationScope = "DISABLED",
     ) -> None:
+        review_policy(review_scope)  # Unknown configuration must never authorize a send.
         self._database = database
         self._review_delivery_enabled = review_delivery_enabled
         self._deadline_delivery_enabled = deadline_delivery_enabled
+        self._review_scope = review_scope
 
     async def suppress_terminal_review_notifications(
         self, *, now: datetime, page_size: int = 100
@@ -236,6 +243,7 @@ class SqlAlchemyDurableNotificationDeliveryStore:
                 if alert_model.alert_type in POSITION_REVIEW_ALERT_TYPES and (
                     not self._review_delivery_enabled
                     or (self._is_deadline(alert_model) and not self._deadline_delivery_enabled)
+                    or (not self._is_deadline(alert_model) and self._review_scope == "DISABLED")
                 ):
                     return DeliveryPreparation(
                         notification=notification,
@@ -444,7 +452,34 @@ class SqlAlchemyDurableNotificationDeliveryStore:
                     price_context=alert.price_context,
                     known_at=now,
                 )
-        if reason == "REVIEW_DEADLINE_INPUTS_UNAVAILABLE":
+        elif (
+            reason is None
+            and trade is not None
+            and alert.alert_type in POSITION_REVIEW_ALERT_TYPES
+            and not self._is_deadline(alert)
+            and self._review_delivery_enabled
+            and self._review_scope != "DISABLED"
+        ):
+            from app.features.position_monitoring.service.indicative_entry_delivery import (
+                indicative_review_delivery_problem,
+            )
+
+            reason = await indicative_review_delivery_problem(
+                session,
+                workspace_id=trade.workspace_id,
+                trade_id=trade.id,
+                position_id=alert.position_id,
+                alert_id=alert.id,
+                alert_type=alert.alert_type,
+                price_context=alert.price_context,
+                scope=self._review_scope,
+                known_at=now,
+            )
+        if reason in {
+            "REVIEW_DEADLINE_INPUTS_UNAVAILABLE",
+            "REVIEW_INDICATIVE_INPUTS_UNAVAILABLE",
+            "REVIEW_INDICATIVE_CONDITION_NOT_CURRENT",
+        }:
             # Missing premises pause the same outbox item. No attempt or
             # terminal failure is invented; a restored event can still be sent.
             return DeliveryPreparation(
@@ -453,7 +488,7 @@ class SqlAlchemyDurableNotificationDeliveryStore:
                     status=DeliveryStatus.FAILED,
                     retryable=True,
                     error_code=reason,
-                    error_message="Product deadline inputs unavailable; notice stays pending",
+                    error_message="Current review premises unavailable; notice stays pending",
                 ),
             )
         if reason is None:
