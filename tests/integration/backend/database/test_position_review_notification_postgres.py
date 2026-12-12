@@ -42,6 +42,8 @@ from app.features.notification.service.hebeltrader_lifecycle import (
     suppress_pending_review_notifications,
 )
 from app.features.operational_workspace.service.read_model import OperationalWorkspaceReadModel
+from app.features.position_monitoring.domain.indicative_policy import V1_POLICY
+from app.features.position_monitoring.service import indicative_entry_delivery as qualification
 from app.features.trade_position.persistence.models import PositionModel, TradeModel
 from app.features.trade_position.persistence.unit_of_work import SqlAlchemyTradePositionUnitOfWork
 
@@ -131,8 +133,15 @@ async def pending(database, trade_id, position_id, kind):
     return item, notification
 
 
-def mocked_delivery(database):
-    store = SqlAlchemyDurableNotificationDeliveryStore(database)
+def mocked_delivery(database, monkeypatch):
+    # This suite owns row locks, effective execution projection and durable
+    # notification lifecycle. Its synthetic alerts deliberately have no product
+    # or episode premises. Stub only that separate qualification port as current;
+    # test_indicative_entry_postgres exercises the real delivery recheck.
+    monkeypatch.setattr(
+        qualification, "indicative_review_delivery_problem", AsyncMock(return_value=None)
+    )
+    store = SqlAlchemyDurableNotificationDeliveryStore(database, review_scope=V1_POLICY.scope)
     adapter = SimpleNamespace(
         deliver=AsyncMock(
             return_value=DeliveryResult(
@@ -264,7 +273,7 @@ def test_full_sale_locks_dispatch_and_effective_owner_overrides_stale_projection
                     if column.name not in {"id", "trade_id", "product_id"}
                 }
             _, already_sent = await pending(database, trade, position, kind)
-            store, adapter, delivery = mocked_delivery(database)
+            store, adapter, delivery = mocked_delivery(database, monkeypatch)
             assert (await delivery.deliver(already_sent.id)).status is DeliveryStatus.DELIVERED
             adapter.deliver.assert_awaited_once()
             adapter.deliver.reset_mock()
@@ -349,7 +358,7 @@ def test_full_sale_locks_dispatch_and_effective_owner_overrides_stale_projection
 
 @pytest.mark.parametrize("kind", REVIEW_TYPES)
 def test_review_suppression_is_atomic_and_late_retry_never_reopens_its_outbox(
-    review_notification_database, kind
+    review_notification_database, monkeypatch, kind
 ):
     _migrate(review_notification_database, "head")
 
@@ -369,7 +378,7 @@ def test_review_suppression_is_atomic_and_late_retry_never_reopens_its_outbox(
                     session, item, destination_key="synthetic-delivered-before-resolution"
                 )
                 await session.commit()
-            store, adapter, delivery = mocked_delivery(database)
+            store, adapter, delivery = mocked_delivery(database, monkeypatch)
             assert (await delivery.deliver(already_sent.id)).status is DeliveryStatus.DELIVERED
             adapter.deliver.reset_mock()
             now = datetime.now(UTC)

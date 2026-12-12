@@ -620,6 +620,52 @@ Deshalb gilt: Bleibt nach bestätigt installiertem v1.5.52 und nachfolgendem reg
 
 Der ergänzte B06-Reader ist anhand `trade_position/api/hebeltrader_evidence.py:165–175` und `service/hebeltrader_evidence.py:479–511` als `REPEATABLE READ READ ONLY`, ohne Netzwerk/Commands, mit abschließendem Rollback geprüft.
 
+## Ergänzter Abnahmeread und Reviewzustellung ab v1.5.67
+
+Der bestehende schlanke Collector `scripts/read-warrant-quote-supply.py`
+ergänzt dieselben vorhandenen GET-Verträge um die konkret zur Produkt-ID und
+ISIN gehörenden Refreshaufträge mit ihren gespeicherten Diagnosen, die
+`last_rule_checks` des letzten abgeschlossenen Monitoringzyklus und den
+preisunabhängigen gespeicherten Produktterminreview pro offener Position.
+Es gibt keinen neuen Provider-, Refresh- oder Regellauf. Die Anzahl bleibt
+endlich: vier gemeinsame Reads plus drei Reads je offener Position.
+
+`items[].refresh_jobs` enthält unter anderem den konkreten Fehlergrund,
+vorherige Fehlschläge/Erfolge und vorgesehene Wiederholzeit, soweit im
+prozesslokalen Jobstand vorhanden. Fehlender Job bedeutet fehlende
+Prozessbeobachtung; ein allgemeiner gettex-Discoveryfehler ist kein Beweis
+fehlender Notierung. `monitoring_runtime.last_rule_checks` ist auf exakt
+übereinstimmende aktuelle Position, Trade und ISIN gefiltert, behält aber den
+Scope des letzten abgeschlossenen **globalen** Zyklus. Die Zähler werden
+nicht auf eine heutige Einzelpositionsabdeckung umgedeutet.
+
+`items[].product_deadline_review` erhält Produktende, Zahlungstag und
+letzten Handelstag in getrennten Rollen, den gespeicherten Ausstiegsplatz,
+Kalenderberechnung und konkrete Gründe. Reine Tageskalender und unbekannter
+individueller Handelsschluss bleiben so bezeichnet. Ein Kursproblem blockiert
+diesen separaten Read nicht. Jeder neue Teilfehler erzeugt ein eigenes
+`UNKNOWN`/`read_error`, andere Befunde bleiben erhalten. Exitcode 0 bedeutet
+vollständigen Transport, nicht fachliche Verwendbarkeit. Die sequenziellen
+GETs bilden weiterhin keinen gemeinsamen atomaren Snapshot.
+
+Für die Reviewaktivierung ergänzt der vorhandene Wartungsbefehl
+`python -m app.tools.monitoring_resume review-preview` eine prozessweite
+gespeicherte Zustellinventur. Dieser Read benutzt einen gemeinsamen
+`REPEATABLE READ READ ONLY`-Snapshot. Er zeigt beide Reviewfamilien und
+wartende, zugestellte oder endgültig fehlgeschlagene Outboxeinträge an
+offenen Alerts. Auch wartende Einträge an bereits beendeten Alerts werden
+offengelegt und später vom Versandguard unterdrückt. Unerwartete wartende
+Zielbindungen verhindern eine fälschlich vollständige Aktivierungsvorschau.
+Es werden keine Daten beschafft, Versuche angelegt oder Nachrichten gesendet.
+
+Die [verwaltete Vorbereitung](LINUX_LAUNCHER.md#reviewzustellung-für-eine-laufende-v2-vorbereiten)
+verwendet dieses Inventar und den bestehenden Telegram-Preflight. Erst der
+ausgegebene, gebundene Apply-Befehl schaltet Reviewzustellung ein. Ein
+erfolgreicher Preflight ist kein Zustellnachweis. Zur späteren Abnahme gehören
+laufende Flags, reguläre Zyklen, einzelne konkrete Ergebnisse und ein
+tatsächlich bestätigter Outbox-Deliveryversuch. Ein leerer Versandzähler
+allein ist weder Entwarnung noch Fehler.
+
 ## Git-Versionierung
 
 `VERSION`, `backend/pyproject.toml`, `frontend/package.json` und dessen Lockdatei

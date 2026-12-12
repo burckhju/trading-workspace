@@ -3,7 +3,7 @@ from __future__ import annotations
 from collections import defaultdict
 from uuid import UUID
 
-from sqlalchemy import select
+from sqlalchemy import or_, select
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.features.alert.domain.models import AlertSeverity, AlertStatus, AlertType
@@ -40,6 +40,50 @@ class SqlAlchemyAlertReadRepository:
                 )
             ).all()
         )
+        return await self._views(alert_models)
+
+    async def list_for_delivery_preview(
+        self,
+        *,
+        alert_types: tuple[AlertType, ...],
+        limit: int = 10000,
+    ) -> tuple[AlertView, ...]:
+        """Read open alerts and terminal alerts with pending work across all workspaces.
+
+        This inventory deliberately does not predict eligibility for a send. The
+        delivery owner checks the current premises under its trade lock later.
+        Every pending destination is included, matching the dispatcher's scan;
+        the preview rejects unexpected destinations without exposing their values.
+        A bounded read must fail rather than silently hide a part of the queue.
+        """
+        if not alert_types or limit < 1:
+            raise ValueError("MONITORING_REVIEW_PREVIEW_ARGUMENTS_INVALID")
+        pending = (
+            select(NotificationModel.id)
+            .where(
+                NotificationModel.alert_id == AlertModel.id,
+                NotificationModel.status == NotificationStatus.PENDING.value,
+            )
+            .exists()
+        )
+        models = tuple(
+            (
+                await self._session.scalars(
+                    select(AlertModel)
+                    .where(
+                        AlertModel.alert_type.in_(kind.value for kind in alert_types),
+                        or_(AlertModel.status == AlertStatus.OPEN.value, pending),
+                    )
+                    .order_by(AlertModel.detected_at, AlertModel.id)
+                    .limit(limit + 1)
+                )
+            ).all()
+        )
+        if len(models) > limit:
+            raise ValueError("MONITORING_REVIEW_PREVIEW_TOO_LARGE")
+        return await self._views(models)
+
+    async def _views(self, alert_models: tuple[AlertModel, ...]) -> tuple[AlertView, ...]:
         if not alert_models:
             return ()
 

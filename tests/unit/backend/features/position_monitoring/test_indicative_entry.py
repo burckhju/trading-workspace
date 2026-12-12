@@ -286,6 +286,45 @@ async def test_late_channel_enable_recovers_outbox_without_duplicate_alerts(dura
     assert repeated.notifications_created == 0
 
 
+@pytest.mark.parametrize("review_known", [False, True])
+async def test_channel_enable_during_gap_only_creates_currently_confirmed_notices(
+    durable, review_known
+):
+    engine, inputs = durable
+    first = await persist(engine, inputs, decision(), 1, notify=False)
+    gap = decision(
+        input_problems=("NO_BID",),
+        review_completed_sessions=20 if review_known else None,
+    )
+    enabled = await persist(engine, inputs, gap, 2, first.assessment_id)
+    assert enabled.loss_episode_active
+    assert enabled.notifications_created == (2 if review_known else 1)
+    with Session(engine) as session:
+        notified_types = set(
+            session.scalars(
+                select(AlertModel.alert_type).join(
+                    NotificationModel, NotificationModel.alert_id == AlertModel.id
+                )
+            )
+        )
+        assert notified_types == (
+            {"POSITION_DATA_UNAVAILABLE", "POSITION_REVIEW_DUE"}
+            if review_known
+            else {"POSITION_DATA_UNAVAILABLE"}
+        )
+        original_ids = set(session.scalars(select(Episode.id)))
+    repeat = await persist(engine, inputs, gap, 2, enabled.assessment_id, True)
+    assert repeat.notifications_created == 0
+    restored = await persist(engine, inputs, decision(), 3, enabled.assessment_id)
+    assert restored.alerts_created == 0
+    assert restored.notifications_created == (1 if review_known else 2)
+    repeated = await persist(engine, inputs, decision(), 3, restored.assessment_id, True)
+    assert repeated.notifications_created == 0
+    with Session(engine) as session:
+        assert set(session.scalars(select(Episode.id))) == original_ids
+        assert session.scalar(select(func.count()).select_from(NotificationModel)) == 3
+
+
 def test_order_and_same_time_conflicts_do_not_recover(durable):
     _, inputs = durable
     count = SimpleNamespace(completed_sessions=20)
