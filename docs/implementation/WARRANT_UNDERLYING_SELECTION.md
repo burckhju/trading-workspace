@@ -1,5 +1,43 @@
 # Vorhandene Aktie als Optionsschein-Basiswert
 
+## Freigegebener Integrationsabgleich vom 13.12.2026
+
+Der Nutzer hat #396 und #391 zur inhaltlichen Prüfung, zum Merge bei grünen
+aktuellen Gates und zur anschließenden PC-Bereitstellung freigegeben. Der unten
+beschriebene ursprüngliche Auftrags- und Prüfstand bleibt historisch.
+
+#396 ist additiv mit veröffentlichtem Main `caebc2df` / v1.5.67 vereinigt.
+Der ISIN-Vorschlagsweg bleibt Standard. Die vier vorhandenen echten
+Basiswert-Browserfälle öffnen nun ausdrücklich „Stammdaten manuell eingeben“,
+bevor sie dieselbe vollständige Such-/Duplikatabnahme ausführen.
+
+Der erste Integrationslauf auf Head `2d1c6c2e` bestand die vollständige
+Frontendsuite mit 2.976 Tests, 217 Smoke-Fälle sowie die getrennten
+Performance- und Governancejobs. Der Journaljob hatte einen bestandenen und
+einen fehlgeschlagenen Fall. Der Trace aus
+[Job 151228448071](https://github.com/burckhju/trading-workspace/actions/runs/49160637264/job/151228448071)
+belegt einen browserseitig durch die nächste Generation ersetzten
+`review-context`-Read: `net::ERR_ABORTED`, anschließend derselbe Trade-Kontext
+vollständig mit HTTP200 und sichtbarem Ergebnis. Beide geforderten
+ExitReview-Readbacks waren erfolgreich. Das war kein belegter Serverausfall;
+ein blinder Wiederholungslauf wäre kein Ursachenabgleich.
+
+Die Journalprüfung berücksichtigt deshalb ausdrücklich den bestehenden
+Abbruchvertrag der passiven Übersicht. Nur ein genau dieser URL zugeordneter
+`net::ERR_ABORTED`-Read mit späterem vollständig erfolgreichem Nachfolger darf
+als überholt gelten. Alle anderen Ownerantworten und beide
+ExitReview-Readbacks bleiben strikt geprüft. Zusätzlich bindet der Test die
+sichtbaren Ergebnisbeträge und deren Quellenstand an den zuletzt gestarteten
+erfolgreichen Kontextread. Abbruch, Requestreihenfolge und Nachfolger werden
+im vorhandenen Artefakt gespeichert. Anwendungscode, Timeouts, Retries,
+Skipbedingungen und Qualitätsgrenzen werden dafür nicht geändert.
+
+Dieser ergänzte Head benötigt erneut sämtliche regulären PR-Gates. Frühere
+Ergebnisse sind keine Qualifikation für den neuen Tree. #391 erhält danach
+einen eigenen aktuellen Integrations- und Migrationsnachweis; die gemeinsame
+Version ist erst nach grünen natürlichen Main-Prüfungen veröffentlichbar.
+
+
 Stand: 11.12.2026. Fehlerkorrektur auf Basis von `main`
 `72c1e85c3b711db9eb1c64438c6c619d5a675274`, separater Branch
 `fix/existing-warrant-underlying`. Fachlicher Owner bleibt FT-001/Market;
