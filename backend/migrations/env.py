@@ -45,6 +45,7 @@ from app.features.position_monitoring.persistence import (
     models as position_monitoring_models,  # noqa: F401
 )
 from app.features.product.persistence import models as product_models  # noqa: F401
+from app.features.product.persistence import onboarding as product_onboarding_models  # noqa: F401
 from app.features.product.persistence import (
     deadline_choice as product_deadline_choice_models,
 )  # noqa: F401

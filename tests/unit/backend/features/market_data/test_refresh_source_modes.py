@@ -32,6 +32,8 @@ from app.features.market_data.persistence.models import WarrantProviderMappingMo
 from app.features.market_data.service import refresh as module
 from app.features.market_data.service.refresh import MarketDataRefreshRuntime, RefreshLane
 from app.features.market_data.service.refresh_catalog import RefreshInstrument
+from app.features.market_data.service.types import WarrantQuoteRequest
+from app.features.position_monitoring.service.quote_runtime import build_warrant_quote_resolver
 from app.features.product.domain.models import WarrantLifecycle
 from app.features.product.persistence.models import WarrantListingModel, WarrantModel
 from app.providers.frankfurt_quotes.adapter import FrankfurtWarrantQuoteAdapter
@@ -476,8 +478,12 @@ async def test_stop_joins_worker_waiting_in_real_pacing_and_requires_explicit_re
         assert c.runtime._lane_tasks == {} and not c.runtime.running
         assert all(value is None for value in c.runtime._current_jobs.values())
         assert not c.client._lock.locked()
+        assert not c.runtime._frankfurt_pacing.locked()
+        assert c.runtime.container.quote_flights.status() == ()
         assert c.clock.value == 100 and c.runtime._next_request == 115
-        assert c.resolver.await_count == 0 and c.calls == []
+        # The resolver now owns pacing; it was entered, but neither completed
+        # a resolution nor reached the transport before scheduler cancellation.
+        assert c.resolver.await_count == 1 and c.resolutions == [] and c.calls == []
         release.set()
         await real_sleep(0)
         assert c.runtime._lane_tasks == {} and c.calls == []
@@ -486,5 +492,68 @@ async def test_stop_joins_worker_waiting_in_real_pacing_and_requires_explicit_re
         monkeypatch.setattr(module.asyncio, "sleep", c.clock.sleep)
         await c.runtime.run_once()
         assert c.runtime.jobs[f"WARRANT_QUOTES:{c.items[0].id}"]["status"] == "AVAILABLE"
-        assert len(c.calls) == c.resolver.await_count == 1
+        assert len(c.calls) == len(c.resolutions) == 1 and c.resolver.await_count == 2
         assert c.clock.waits == [15] and not c.runtime.running
+
+
+@pytest.mark.asyncio
+async def test_scheduler_stop_preserves_manual_participant_in_shared_provider_pacing(
+    durable_database, tmp_path, monkeypatch  # noqa: F811
+):
+    real_sleep = asyncio.sleep
+    async with source_runtime(
+        durable_database, tmp_path, monkeypatch, FrankfurtSourceMode.PUBLIC_WEBSITE
+    ) as c:
+        waiting, release, cancelled = asyncio.Event(), asyncio.Event(), asyncio.Event()
+
+        async def blocking_sleep(seconds):
+            assert seconds == 15
+            waiting.set()
+            try:
+                await release.wait()
+                c.clock.value += seconds
+            except asyncio.CancelledError:
+                cancelled.set()
+                raise
+
+        monkeypatch.setattr(module.asyncio, "sleep", blocking_sleep)
+        monkeypatch.setattr(module, "read_catalog", AsyncMock(return_value=([c.items[0]], [])))
+        c.runtime._next_request = 115
+        await c.runtime.run_once(wait_for_completion=False)
+        await asyncio.wait_for(waiting.wait(), timeout=1)
+        flights = c.runtime.container.quote_flights
+        request = WarrantQuoteRequest(
+            workspace_id=durable_database.request.workspace_id,
+            warrant_listing_id=durable_database.request.warrant_listing_id,
+            correlation_id=uuid4(),
+            as_of=c.clock.now(),
+            expected_currency="EUR",
+        )
+        manual = asyncio.create_task(
+            build_warrant_quote_resolver(c.runtime.container).resolve_selected(
+                MarketDataProvider.FRANKFURT_QUOTES.value, request
+            )
+        )
+        try:
+            async with asyncio.timeout(1):
+                while flights.status()[0].participants != 2:
+                    await real_sleep(0)
+            worker = c.runtime._lane_tasks[RefreshLane.WARRANTS]
+            await c.runtime.stop()
+            assert worker.cancelled() and not cancelled.is_set()
+            assert not c.runtime.running and c.calls == []
+            assert flights.status()[0].participants == 1
+            assert not manual.done()
+            release.set()
+            result = await asyncio.wait_for(manual, timeout=1)
+            assert result.result is not None
+            assert result.result.correlation_id == request.correlation_id
+            assert len(c.calls) == 1 and c.pace.await_count == 1
+            assert flights.status() == ()
+            assert not c.runtime._frankfurt_pacing.locked()
+        finally:
+            release.set()
+            if not manual.done():
+                manual.cancel()
+            await asyncio.gather(manual, return_exceptions=True)
+            await flights.close()

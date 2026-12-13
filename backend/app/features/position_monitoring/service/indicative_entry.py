@@ -75,6 +75,28 @@ async def latest_indicative_assessment(
     return row
 
 
+async def latest_indicative_price(
+    session: AsyncSession, inputs: IndicativeInputs
+) -> Assessment | None:
+    """Read the same-stream ordering witness for evaluation and delivery checks."""
+    row: Assessment | None = await session.scalar(
+        select(Assessment)
+        .where(
+            Assessment.workspace_id == inputs.workspace_id,
+            Assessment.position_id == inputs.position_id,
+            Assessment.rule_version.in_(REVIEW_FAMILY_VERSIONS),
+            Assessment.outcome.in_(("BELOW_ENTRY", "AT_OR_ABOVE_ENTRY")),
+            Assessment.result["evaluation_mode"].as_string() == inputs.quote.evaluation_mode,
+            Assessment.inputs["saved_quote"]["provider"].as_string() == inputs.saved.provider,
+            Assessment.inputs["saved_quote"]["route"]["identity_key"].as_string()
+            == (inputs.saved.route.identity_key if inputs.saved.route else None),
+        )
+        .order_by(Assessment.ordering_at.desc(), Assessment.recorded_at.desc())
+        .limit(1)
+    )
+    return row
+
+
 @dataclass(frozen=True, slots=True)
 class IndicativeEvaluationResult:
     assessment_id: UUID
@@ -104,6 +126,7 @@ class IndicativeEntryService:
         notifications_enabled: bool = False,
         now: datetime | None = None,
         refresh_failed: bool = False,
+        acquisition_reason: str | None = None,
     ) -> IndicativeEvaluationResult:
         try:
             await self._session.execute(text("SET TRANSACTION ISOLATION LEVEL READ COMMITTED"))
@@ -128,6 +151,18 @@ class IndicativeEntryService:
                     now=evaluated_at,
                     policy=self._policy,
                 )
+                if acquisition_reason is not None and not inputs.closed:
+                    # The command may reject a fixed route or another prerequisite
+                    # even when the previous stored BID remains otherwise usable.
+                    # Preserve that exact blocker instead of evaluating the old BID.
+                    inputs = replace(
+                        inputs,
+                        problems=tuple(dict.fromkeys((*inputs.problems, acquisition_reason))),
+                        material={
+                            **inputs.material,
+                            "quote_acquisition": {"usable": False, "reason": acquisition_reason},
+                        },
+                    )
                 previous = await latest_indicative_assessment(snapshot, workspace_id, position_id)
                 inputs = self._preserve_refresh_failure(inputs, previous, refresh_failed)
                 if self._policy.allow_assumed_product_history or (
@@ -138,23 +173,7 @@ class IndicativeEntryService:
                         inputs,
                         material={**inputs.material, "loss_evidence_floor": floor},
                     )
-                latest_price = await snapshot.scalar(
-                    select(Assessment)
-                    .where(
-                        Assessment.workspace_id == workspace_id,
-                        Assessment.position_id == position_id,
-                        Assessment.rule_version.in_(REVIEW_FAMILY_VERSIONS),
-                        Assessment.outcome.in_(("BELOW_ENTRY", "AT_OR_ABOVE_ENTRY")),
-                        Assessment.result["evaluation_mode"].as_string()
-                        == inputs.quote.evaluation_mode,
-                        Assessment.inputs["saved_quote"]["provider"].as_string()
-                        == inputs.saved.provider,
-                        Assessment.inputs["saved_quote"]["route"]["identity_key"].as_string()
-                        == (inputs.saved.route.identity_key if inputs.saved.route else None),
-                    )
-                    .order_by(Assessment.ordering_at.desc(), Assessment.recorded_at.desc())
-                    .limit(1)
-                )
+                latest_price = await latest_indicative_price(snapshot, inputs)
                 if previous is not None and evaluated_at < _utc(previous.evaluated_at):
                     raise ValueError("REVIEW_EVALUATION_CLOCK_MOVED_BACKWARDS")
                 decision = self._decision(inputs, latest_price)
@@ -379,6 +398,11 @@ class IndicativeEntryService:
                     "scale": scale,
                     "outcome": decision.outcome,
                     "reasons": decision.reasons,
+                    **(
+                        {"quote_acquisition": material["quote_acquisition"]}
+                        if "quote_acquisition" in material
+                        else {}
+                    ),
                     "review_due": decision.review_due,
                     "review_event_key": IndicativeEntryService._review_event_key(inputs, decision),
                     "review_reasons": (inputs.review_count.reasons if inputs.review_count else ()),
@@ -523,7 +547,12 @@ class IndicativeEntryService:
                     episode = await self._open_episode(kind, inputs, decision, assessment_id, now)
                     active[kind] = episode
                     alerts_created += 1
-            if episode is not None and episode.closed_at is None and notifications_enabled:
+            if (
+                desired is True
+                and episode is not None
+                and episode.closed_at is None
+                and notifications_enabled
+            ):
                 notifications_created += int(await self._ensure_notification(episode, inputs, now))
         await session.commit()
         return IndicativeEvaluationResult(

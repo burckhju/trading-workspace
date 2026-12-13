@@ -5,6 +5,7 @@ from __future__ import annotations
 import asyncio
 from collections.abc import Callable
 from datetime import UTC, datetime
+from math import ceil
 from time import monotonic
 from urllib.parse import urlsplit
 
@@ -25,7 +26,7 @@ from app.features.market_data.domain.issuer_route_evidence import (
     product_url,
 )
 from app.providers.issuer_pages import MAX_BYTES, parse_product_page
-from app.providers.issuer_rendered import RENDER_SCHEMA
+from app.providers.issuer_rendered import MAX_RENDER_RETRY_SECONDS, RENDER_SCHEMA
 from app.providers.issuer_renderer.consent_state import load_consent
 
 VERSION = "ISSUER_RENDERER_V1"
@@ -80,6 +81,17 @@ ACCESS_STATE = """() => {
 class RenderFailure(ValueError):
     """A sanitized machine-readable failure, never a browser message or response body."""
 
+    def __init__(
+        self,
+        reason: str,
+        *,
+        retry_after_seconds: int | None = None,
+        cause_reason: str | None = None,
+    ) -> None:
+        super().__init__(reason)
+        self.retry_after_seconds = retry_after_seconds
+        self.cause_reason = cause_reason
+
 
 def allowed_resource(url: str, provider: str) -> bool:
     try:
@@ -105,6 +117,7 @@ class IssuerRenderer:
         self.timer = timer
         self.lock = asyncio.Lock()
         self.next_request: dict[str, float] = {}
+        self.cooldown_reason: dict[str, str] = {}
         self.playwright: Playwright | None = None
         self.browser: Browser | None = None
 
@@ -144,12 +157,20 @@ class IssuerRenderer:
 
     async def render(self, provider: str, isin: str) -> dict[str, object]:
         url = product_url(provider, isin)
+        remaining = self.next_request.get(provider, 0) - self.timer()
+        if remaining > 0:
+            raise RenderFailure(
+                "ISSUER_RENDERER_THROTTLED",
+                retry_after_seconds=min(MAX_RENDER_RETRY_SECONDS, max(1, ceil(remaining))),
+                cause_reason=self.cooldown_reason.get(provider),
+            )
         if self.lock.locked():
-            raise RenderFailure("ISSUER_RENDERER_BUSY")
-        if self.timer() < self.next_request.get(provider, 0):
-            raise RenderFailure("ISSUER_RENDERER_THROTTLED")
+            # Retry contention after the ordinary request spacing, not the
+            # error backoff. This does not claim that the active work has ended.
+            raise RenderFailure("ISSUER_RENDERER_BUSY", retry_after_seconds=15)
         async with self.lock:
             self.next_request[provider] = self.timer() + 15
+            self.cooldown_reason.pop(provider, None)
             try:
                 async with asyncio.timeout(35):
                     if not self.healthy():
@@ -157,7 +178,7 @@ class IssuerRenderer:
                     return await self._capture(provider, isin, url)
             except RenderFailure as exc:
                 delay = (
-                    3600
+                    MAX_RENDER_RETRY_SECONDS
                     if str(exc)
                     in {
                         "ISSUER_RENDER_ACCESS_BLOCKED",
@@ -166,13 +187,18 @@ class IssuerRenderer:
                     else 300
                 )
                 self.next_request[provider] = self.timer() + delay
-                raise
+                self.cooldown_reason[provider] = str(exc)
+                raise RenderFailure(str(exc), retry_after_seconds=delay) from None
             except (BrowserTimeout, TimeoutError):
                 self.next_request[provider] = self.timer() + 300
-                raise RenderFailure("ISSUER_RENDER_TIMEOUT") from None
+                self.cooldown_reason[provider] = "ISSUER_RENDER_TIMEOUT"
+                raise RenderFailure("ISSUER_RENDER_TIMEOUT", retry_after_seconds=300) from None
             except Error:
                 self.next_request[provider] = self.timer() + 300
-                raise RenderFailure("ISSUER_RENDER_BROWSER_ERROR") from None
+                self.cooldown_reason[provider] = "ISSUER_RENDER_BROWSER_ERROR"
+                raise RenderFailure(
+                    "ISSUER_RENDER_BROWSER_ERROR", retry_after_seconds=300
+                ) from None
 
     async def _capture(
         self, provider: str, isin: str, url: str, *, consent_override: StorageState | None = None

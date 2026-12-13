@@ -6,13 +6,16 @@ from typing import Annotated
 from uuid import UUID
 
 from fastapi import APIRouter, Depends, Header, status
+from sqlalchemy.exc import DBAPIError
 
 from app.core.exceptions import ApplicationError
+from app.features.performance.domain.report import ReportLimitExceeded
 from app.features.post_trade.api.dependencies import (
     get_exit_review_service,
     get_inspected_ft012_handoff_service,
     get_post_trade_observation_service,
     get_post_trade_query_service,
+    get_post_trade_review_context_service,
 )
 from app.features.post_trade.api.dtos import (
     ActualExitResponse,
@@ -48,6 +51,8 @@ from app.features.post_trade.application.observation_service import (
 from app.features.post_trade.application.query_service import (
     PostTradeQueryService,
 )
+from app.features.post_trade.application.review_context_models import PostTradeReviewContext
+from app.features.post_trade.application.review_context_service import PostTradeReviewContextService
 from app.features.post_trade.domain import (
     ExitReview,
     ExitReviewVersion,
@@ -65,6 +70,42 @@ router = APIRouter(
 
 WORKSPACE_ID = UUID("00000000-0000-4000-8000-000000000001")
 LOCAL_ACTOR_ID = UUID("00000000-0000-4000-8000-000000000002")
+
+
+@router.get("/trades/{trade_id}/review-context", response_model=PostTradeReviewContext)
+async def review_context(
+    trade_id: UUID,
+    service: Annotated[
+        PostTradeReviewContextService, Depends(get_post_trade_review_context_service)
+    ],
+) -> PostTradeReviewContext:
+    try:
+        result = await service.read(WORKSPACE_ID, trade_id)
+        if result is None:
+            raise ApplicationError(
+                code="POST_TRADE_CONTEXT_NOT_FOUND",
+                status_code=404,
+                message="Der Trade wurde im Arbeitsbereich nicht gefunden.",
+            )
+        return result
+    except ReportLimitExceeded as error:
+        raise ApplicationError(
+            code="POST_TRADE_CONTEXT_LIMIT",
+            status_code=413,
+            message="Die vollständigen Tradequellen überschreiten die technische Lesegrenze.",
+        ) from error
+    except DBAPIError as error:
+        raise ApplicationError(
+            code="POST_TRADE_CONTEXT_UNAVAILABLE",
+            status_code=503,
+            message="Plan, Buchungen und Kursbelege konnten nicht vollständig gelesen werden.",
+        ) from error
+    except ValueError as error:
+        raise ApplicationError(
+            code="POST_TRADE_CONTEXT_INVALID",
+            status_code=422,
+            message="Der gespeicherte Quellenstand ist nicht eindeutig auswertbar.",
+        ) from error
 
 
 def _actor(value: UUID | None) -> UUID:

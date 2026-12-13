@@ -1,5 +1,180 @@
 # Product Backlog
 
+## #391 und #396 · freigegebene gemeinsame PC-Lieferung v1.5.68 · 13.12.2026
+
+Der Nutzer hat beide offenen PRs ausdrücklich zur fachlichen Prüfung, zum
+Merge bei grünen aktuellen Gates und zur PC-Bereitstellung freigegeben.
+#397 hat diese beiden Umfänge nicht ersetzt. #396 wurde mit dem veröffentlichten Main `caebc2df` / v1.5.67
+abgeglichen. Sein aktueller Head `4cd35f005684827773d0b10ab046407df986048a`
+ist mit vollständiger Historie in den gemeinsamen #391-Lieferstand übernommen. Die ursprünglichen datierten Aufträge unten
+behalten ihre damaligen Grenzen; die neue Freigabe gilt für diesen Schnitt.
+
+Die [Liefernotiz v1.5.68](../releases/V1.5.68-BOUND-PURCHASE-AND-UNDERLYING.md)
+verbindet die vollständige bestehende Basiswertsuche mit dem direkten ersten
+Kauf aus einer freigegebenen, produktgebundenen Planversion. Der ISIN-Einstieg,
+die Produkt-ID-Übergabe, Quellenbelege, externe Buchungen, Kurswege und
+Reviewzustellung bleiben beim jeweiligen bestehenden Owner. Ein tatsächlicher
+USD-Kauf darf auch bei bekannter EUR-Notierung als USD gespeichert werden.
+Eine Marktnotierung oder ein Plankurs liefert keine ausgeführte Menge, keinen
+Kaufpreis und keine Ausführungszeit.
+
+Die unveröffentlichte Plankaufmigration wird zu `20261213_0066` nach dem
+unveränderten veröffentlichten `20261211_0065`. Alle aktuellen Schema-Guards
+werden auf den einzelnen neuen Head abgestimmt; der reale Updatefall umfasst
+den Bestand einschließlich gespeicherter Produktvorschläge. Die fünf
+Versionswerte steigen gemeinsam auf `1.5.68`. Eigene reguläre PR-/Main-Gates,
+ein zurückgelesener veröffentlichter Tag und spätere PC-Installation sind
+weiterhin getrennt nachzuweisen. Historische grüne Branchläufe werden dem
+neuen gemeinsamen Stand nicht zugerechnet.
+
+Auf ausdrücklichen Nutzerauftrag sind #315, #335 und #341 als technisch ersetzt
+geschlossen. Ihre geprüften Nachfolger sind #314, #377 beziehungsweise
+#343/#375. #204 ist bereits gemergt; sein Head und Mergecommit sind vollständig
+Vorfahren des aktuellen Main. Die PR-Historien bleiben als Nachweise erhalten.
+Der Status einer ergänzenden Quellbranchentfernung ist gesondert zu prüfen.
+
+Beide aktuellen PR-Heads müssen ihre eigenen vollständigen regulären Gates
+gegen unverändertes Main bestehen. Der geschützte Merge von #391 enthält
+anschließend auch den geprüften Head von #396; beide Commitfolgen bleiben
+erhalten. Danach sind die GitHub-Mergestatus beider PRs, die erreichbaren
+Heads, der gemeinsame Main-Tree und die natürlichen Main-Prüfungen direkt
+zurückzulesen. Ein unerwarteter Main- oder Headwechsel erfordert neuen Abgleich.
+Der manuelle Browserweg öffnet den bestehenden ausdrücklichen Einstieg;
+der eng belegte Journal-Testabgleich bewahrt erfolgreiche Nachfolger
+überholter passiver Kontextreads. Keine Qualitätsgrenze wird umgangen.
+
+
+## Fachabnahme und Reviewzustellung · Folgeschnitt v1.5.67 · 12.12.2026
+
+Der Nutzer bestätigt die Installation von **v1.5.66** auf
+`f0818de7fef0a2a148e1eef58b7c895e97836036`: vier gesunde Dienste,
+Bereitschaft `ready` und Schema `20261211_0065`. Der veröffentlichte Mainstand
+aus [#395](https://github.com/burckhju/trading-workspace/pull/395) und dieser
+technische PC-Beleg ersetzen keine fachliche Kurs-/Review- oder Telegramabnahme.
+Die folgenden älteren Einträge behalten ihren jeweiligen datierten Umfang.
+
+Der neue Auftrag lautet, die nächsten Schritte der fachlichen Abnahme und der
+Telegram-/Reviewbereitstellung möglichst selbstständig umzusetzen. Die bereits
+erteilte Freigabe für Merge bei grünen Prüfungen und PC-Bereitstellung gilt für
+diesen anschließenden Schnitt. Ausgangspunkt ist unverändertes Main `f0818de7`;
+der separate Branch ist `feat/review-notification-acceptance`.
+
+Der [v1.5.67-Lieferumfang](../releases/V1.5.67-REVIEW-NOTIFICATIONS.md) erweitert
+die bestehenden Diagnose- und Aktivierungswege. Er erstellt keine zweite
+Kursbeschaffung oder Benachrichtigungspipeline. Die gespeicherte Zustellvorschau
+deckt alle Arbeitsbereiche, beide Reviewfamilien und wartende ältere Meldungen
+ab. Gegenprüfung vor Versand verwendet die vorhandenen Regelentscheidungen;
+eine fehlende Verlustprämisse pausiert nur den betreffenden Hinweis. Die
+20-Sitzungen-Erinnerung bleibt bei ausreichend belegten Sitzungen auch ohne
+aktuellen Geldkurs möglich.
+
+**Noch gesondert nachzuweisen:** eigene reguläre PR-/Main-Prüfungen,
+zurückgelesener veröffentlichter Tag, spätere PC-Installation, ausdrücklich
+angewandte Reviewfreigabe und tatsächliche Zustellung aus der normalen Outbox.
+Ein Telegram-Preflight bestätigt Bot und vorhandenes Ziel, versendet aber keine
+Testnachricht. Er beweist weder Schreibberechtigung noch Zustellung. Die
+Vorbereitung enthält keine privaten Depotdaten, aktiviert keine Anbieter und
+ändert weder Kaufwährungen noch Stammdaten oder manuelle Kurszuordnungen.
+
+**Fachliche Restarbeit nach dem erweiterten privaten Read:** konkrete
+gettex-Auftragsfehler und Regel-/Termingründe auswerten; bei Parserproblemen die
+tatsächlich gespeicherte Originalform beim Product-Owner prüfen. HSBC-KID,
+nicht erkannte BNP-Feldformen, fehlende Listing-Einheiten und Kalenderabdeckung
+werden nicht durch eine Telegramfreigabe gelöst. Bestehende zulässige
+Readiness-/Reparse-/Originalimportpfade bleiben zuständig. Eine fehlende
+persönliche Ausstiegsplatzwahl und echte Belegwidersprüche bleiben konkrete
+Nutzerentscheidungen. Die offenen Entwürfe #391/#396/#335 und andere PRs sind
+kein Bestandteil dieses Schnitts.
+
+## Optionsschein-Vorschlag · freigegebene PC-Bereitstellung v1.5.66 · 11.12.2026
+
+Der Nutzer hat [PR #395](https://github.com/burckhju/trading-workspace/pull/395)
+bei grünen Prüfungen zum Merge und zur PC-Bereitstellung freigegeben. Der
+Feature-Head `470fbba109847da0fa4a2309558602ac9665248b` auf Main
+`72c1e85c3b711db9eb1c64438c6c619d5a675274` hat seine regulären Prüfungen
+bestanden. Die nun ergänzte Versionsvorbereitung auf `1.5.66` benötigt ihre
+eigenen PR-Prüfungen und nach dem Merge die natürlichen Main-Pushprüfungen.
+Der veröffentlichte Tag `v1.5.65` bleibt unverändert auf `72c1e85c`.
+
+Die [Liefernotiz](../releases/V1.5.66-WARRANT-ONBOARDING.md) nennt Umfang,
+Migration `20261211_0065`, Veröffentlichungsfolge und die spätere gepinnte
+PC-Übergabe. Der bestehende Launcher erhält Konfiguration, Compose-Kette,
+Zustimmungen und Sicherungen. Diese Bereitstellung führt keine PC-Installation,
+Produktbestätigung, Buchung oder Anbieteraktivierung aus. #391 und #396 bleiben
+separate Entwürfe. Die folgenden datierten Einträge behalten ihren damaligen
+Nachweisumfang.
+
+## Optionsschein aus exakter ISIN · Branch-Entwurf 11.12.2026
+
+Der separate Branch `feat/warrant-confirmed-onboarding` ergänzt einen gemeinsamen
+Vorschau- und Bestätigungsablauf für einmalige ISIN-Eingabe und bestehende
+Importzeilen. Nach dem zwischenzeitlichen Merge von #394 ist die Basis `main`
+auf `72c1e85c3b711db9eb1c64438c6c619d5a675274`; ursprünglicher Ausgangspunkt
+war `fb714d11f4c4d69426e5e16ef11079ef5b26337c`. Beim Abgleich war
+`v1.5.64` auf `5fda1a7f0f9cda6f3339abeee0d1a8baf074e46c` veröffentlicht,
+während `main` bereits 1.5.65 vorbereitet.
+Die zusammengeführten gettex-Schnitte #388/#390 werden wiederverwendet.
+Der offene Entwurf #391 bleibt getrennt. Die nun integrierte Kursversorgung aus
+#394 bleibt für die zweckgebundene Prüfung tatsächlicher Positionen zuständig.
+
+Stammdaten, Originalbelege, Notierungen und drei getrennte Kurs-/Prüfzustände
+werden vorgelegt. Erst eine Bestätigung übernimmt den geprüften Stand und
+gegebenenfalls die Importzuordnung atomar. Geänderte Grundlagen führen zu
+einer aktualisierten Vorschau; bestätigte Vorschläge bleiben idempotent.
+Die Produkt-ID führt zum bestehenden Tradeplan und zur ausdrücklich externen
+tatsächlichen Kauferfassung. Markt- oder Plankurse füllen keine Buchungsdaten.
+
+[Umfang, Quellen, echte Entscheidungen, Transaktionsvertrag und Prüfstand](../implementation/WARRANT_ONBOARDING.md).
+Die gezielten Backend-/PostgreSQL-Prüfungen und der Frontend-/Browserablauf sind
+dort getrennt dokumentiert. Die vollständige Qualifikation ist an die
+[regulären Prüfungen von PR #395](https://github.com/burckhju/trading-workspace/pull/395/checks)
+und dessen jeweiligen Head gebunden. Ein lokal wegen der temporären Ablage
+abgebrochener Komplettversuch zählt nicht als bestandener Gesamtnachweis.
+Keine eigene Versionsänderung gegenüber `main`, kein PR-Merge oder Release und kein Zugriff auf den
+Linux-PC. Die folgenden datierten gettex- und Betriebsnachweise behalten ihren
+historischen Geltungsbereich.
+
+## Vorhandene Aktie als Optionsschein-Basiswert · Arbeitsstand 11.12.2026
+
+Der aktuelle Fehlerkorrekturauftrag wird auf Main `72c1e85` in
+`fix/existing-warrant-underlying` umgesetzt. Belegt sind die auf 100 aktive
+Einträge begrenzte einmalige Formularladung und eine abweichende Normalisierung
+formatierter Kennungen gegenüber der Duplikatprüfung. Serverseitige Suche und
+Folgeseiten, bewusste Übernahme der bestehenden ID bei eindeutigem Duplikat und
+konkrete Sperrgründe sind implementiert; fachliche Abnahme und Integration bleiben
+separate Schritte. [Ursache, Schutzgrenzen und synthetische Prüfungen](../implementation/WARRANT_UNDERLYING_SELECTION.md).
+PR #395 wurde isoliert auf exakte Wiederverwendung geprüft und bleibt separat.
+Dieser Auftrag erlaubt keinen Merge, Release oder Eingriff am Linux-PC; die
+folgenden älteren Lieferaufträge werden dadurch nicht erneut ausgeführt.
+
+## Gezielte Kursversorgung und Depotprüfung · Arbeitsstand 11.12.2026
+
+Der Nutzer hat den ergänzten Schnitt aus [PR #394](https://github.com/burckhju/trading-workspace/pull/394)
+bei erfolgreichen Prüfungen zum Merge und zur PC-Bereitstellung freigegeben.
+Die [Versionsvorbereitung v1.5.65](../releases/V1.5.65-TARGETED-WARRANT-QUOTES.md)
+baut auf Main `fb714d11f4c4d69426e5e16ef11079ef5b26337c` auf. Eigene neue PR-Gates,
+natürliche Main-Pushprüfungen, Tagveröffentlichung und spätere PC-Abnahme bleiben
+getrennte Arbeitsschritte. Frühere CI-Ergebnisse werden keinem neuen Head
+zugeschrieben.
+
+Implementiert werden der gemeinsame gespeicherten-Kurs-zuerst-Abruf innerhalb
+bestätigter zulässiger Routen, konkrete Zweckqualifikation, passive Anzeige-/
+Diagnosepfade, weitergereichte lokale Rendererfristen, ein endlicher erneuter
+Depotdurchgang zwischen Katalogaufgaben und der kombinierte lesende Nachweis von
+Kursversorgung, eigenständigem Monitoringlauf und gespeicherter indikativer
+Bewertung. Bestehende feste Quellenbindungen und fehlende Fachbelege bleiben
+verbindlich. Der Schnitt aktiviert keine Anbieter, Zustimmung oder Regel und
+enthält keine privaten Depotdaten.
+
+**Nächster Liefernachweis:** Den vollständigen ergänzten Versionshead qualifizieren,
+bei grünen Pflichtgates mergen, die natürlichen Mainläufe abwarten und den vom
+bestehenden Publisher veröffentlichten Tag direkt zurücklesen. Anschließend den
+normalen gepinnten PC-Updatebefehl und den rein lesenden Abnahmehelper übergeben.
+Die tatsächliche Installation und Versorgung jeder bestehenden Position sind
+dadurch nicht vorweggenommen. Eine echte verbleibende Quellenlücke wird erst nach
+dieser lokalen Abnahme bewertet. Die folgenden datierten Einträge behalten ihren
+historischen Umfang.
+
 ## Gebundener Plan bis zum ersten Kauf · Auftrag 09.12.2026
 
 **Aktiver enger Schnitt:** Auf `main` `4a02824d652d97524eae63e5bc9a46a6bf828040`
@@ -3906,6 +4081,52 @@ historischer PR von diesem Auftrag unberührt.
 | Betriebsnachweis | PR [#367](https://github.com/burckhju/trading-workspace/pull/367) belegt die Installation des Gesamtstands v1.5.51 am 19.11.2026; keine gesonderte beobachtete Nutzung oder Fachabnahme dieser Fähigkeit in den geprüften Quellen. Historische enger begrenzte Nutzungsbelege bleiben erhalten. |
 | Restarbeit / nächste Abhängigkeit | Fehlende gemeinsame Kriterien für vollständige Entscheidungsqualität → Benutzer kann Prozessqualität und Geldresultat getrennt bewerten → FT-011 Review / FT-012 Journal und Lessons → bestätigte Kriterien für die ursprünglichen Entscheidungsaspekte und Nichtbeurteilbarkeit → angenommene Kriterienmatrix mit Beispielentscheidungen; vorhandene Exitfelder zuordnen, nur belegte fehlende Aspekte anschließend umsetzen. |
 | Umfangsentscheidung | Bestehender Umfang bleibt erhalten. Offene Nachweise oder Erweiterungen sind keine belegte Verschiebung oder Entfernung ursprünglicher Zusagen. |
+
+<a id="pb-019-review-context"></a>
+
+**Beauftragter Übersichtsschritt vom 09.12.2026 — integriert, PC-Lieferschnitt v1.5.64:**
+Vor den bestehenden Bewertungsfeldern werden die exakt gebundene ursprüngliche
+Planversion, getrennte datierte Änderungen, tatsächliche Käufe/Teilverkäufe,
+getrennte Optionsschein-/Basiswertdiagramme und das vollständige Bruttoergebnis
+zusammengeführt. Der bestehende Abschlussowner berücksichtigt alle früheren
+Verkaufsbeiträge; ungeklärte Währung, Gebühren und Kurslücken bleiben sichtbar.
+Beschriftungen der Bewertungsansicht sind deutsch, interne Vertragswerte bleiben
+erhalten. Die neue Übersicht ist lesend und verändert keine Entwürfe,
+Finalisierungen, Quellenfingerprints oder Erkenntnisübergaben.
+[Umfang, gespeicherte Quellen, Abnahmefall und Browseranleitung](../implementation/POST_TRADE_REVIEW_CONTEXT.md)
+dokumentieren diesen abgegrenzten Auftrag. Genau ein späterer Vergleich
+„erste Teilverkaufsmenge bis zum tatsächlichen Vollausstieg halten“ ist dort
+vorbereitet; fehlende Preis-/Zeit-/Produktstatusbasis bleibt „Nicht belastbar
+berechenbar“. Dieser Schnitt führt noch keine Szenariorechnung ein. Der allgemeine
+M7-Bewertungsmaßstab und die menschliche Fachabnahme bleiben offen. Der
+Übergabenachweis liegt in [PR #392](https://github.com/burckhju/trading-workspace/pull/392):
+Head `8f49eb780d55041e2ea27a39318f3620590a652d` bestand 6.754 Backendtests
+mit 90,27 % Coverage, 2.898 Frontendtests und sämtliche regulären CI-Gates.
+Der vollständige Smoke enthält einen ausgewiesenen Warrant-Admin-Fall, der erst
+im vorgesehenen Wiederholungsversuch bestand; seine Ursache ist nicht festgestellt.
+Die neuen Kontextfälle, der Chart-Fallback und die beiden nativen Journal-/Historyfälle
+bestanden ohne Wiederholung. Fünf lesende Abschnitte ließen die Datenbank unverändert.
+Die Nachweise bleiben an diesen Head gebunden.
+
+Nach der Nutzerfreigabe „wenn grün mergen und für den pc bereitstellen“ wurde
+PR #392 mit `0d21146549b913fb3cf126c2e143280f3a18ec7e` in Main integriert.
+Der danach integrierte [gemeinsame Versionsschnitt v1.5.64](../releases/V1.5.64-MANAGED-GETTEX-OPT-IN.md)
+aus [PR #390](https://github.com/burckhju/trading-workspace/pull/390) enthält den
+Nachbereitungsschritt vollständig. Sein Main-Commit ist
+`5fda1a7f0f9cda6f3339abeee0d1a8baf074e46c`; seine eigenen drei erfolgreichen
+Main-Pushgates sind Voraussetzung für den unveränderten Publisher. Erst der
+zurückgelesene Tag mit vollständigem Commit wird mit dem dazu qualifizierten
+neuen Linux-Launcher übergeben. Der normale Updateaufruf erhält die Einstellungen;
+eine gettex-Aktivierung folgt nicht aus diesem Nachbereitungsauftrag.
+
+Der verbleibende [PR #393](https://github.com/burckhju/trading-workspace/pull/393)
+beschränkt sich auf die Reflow-Synchronisierung der bestehenden strikten
+Überlaufprüfung im synthetischen Browsertest und diese Statusdokumentation.
+Anwendungscode, Paketversionen, Migrationen und Updatevertrag bleiben dabei
+unverändert. Seine Qualifikation auf dem gemeinsamen Stand und sein Merge
+folgen getrennt; der Merge erfolgt nach Veröffentlichung von v1.5.64.
+Integration, Veröffentlichung und tatsächlich bestätigte PC-Installation
+bleiben getrennte Nachweise; dieser Auftrag führt keinen Eingriff auf dem PC aus.
 
 <details>
 <summary>Historische Nachträge – damaliger Umfang, keine aktuelle Handlungsanweisung</summary>

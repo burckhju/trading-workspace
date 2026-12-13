@@ -258,7 +258,7 @@ function PostTradeLearningContent({
       })
       .catch(() => {
         if (!controller.signal.aborted) {
-          setLessonReadbackError('Lesson-Verweise konnten nicht geladen werden.');
+          setLessonReadbackError('Erkenntnis-Verweise konnten nicht geladen werden.');
         }
       });
 
@@ -333,7 +333,7 @@ function PostTradeLearningContent({
       {trade && (
         <section className="mb-6 rounded-xl border border-sky-900 bg-sky-950/20 p-5">
           <p className="text-xs uppercase tracking-wide text-sky-400">
-            Lessons Learned · Trade-Nachbereitung
+            Erkenntnisse · Trade-Nachbereitung
           </p>
           <div className="mt-1 flex flex-wrap items-start justify-between gap-3">
             <div>
@@ -349,7 +349,7 @@ function PostTradeLearningContent({
               )}
             </div>
             <span className="rounded-full border border-sky-800 px-3 py-1 text-xs">
-              Nachbeobachtung &amp; Review
+              Nachbeobachtung &amp; Bewertung
             </span>
           </div>
           <dl className="mt-4 grid gap-4 text-sm sm:grid-cols-2 lg:grid-cols-3">
@@ -357,7 +357,7 @@ function PostTradeLearningContent({
               <dt className="text-slate-500">Ursprung</dt>
               <dd className="mt-1 font-medium">
                 {trade.origin === 'WORKSPACE_SELECTION'
-                  ? 'Produktauswahl im Workspace'
+                  ? 'Produktauswahl im Arbeitsbereich'
                   : trade.origin === 'WORKSPACE_PLAN'
                     ? 'Gebundener Tradeplan'
                     : 'Extern'}
@@ -377,9 +377,9 @@ function PostTradeLearningContent({
                   : status === null || !statusValid || completedRefreshVersion !== refreshVersion
                     ? 'Übergabestatus wird geprüft'
                     : status.materialized
-                      ? 'Reviewquelle übernommen'
+                      ? 'Bewertungsquelle übernommen'
                       : status.ready
-                        ? 'Aktueller Reviewstand noch nicht übergeben'
+                        ? 'Aktueller Bewertungsstand noch nicht übergeben'
                         : 'Neue Übergabe derzeit nicht bereit'}
               </dd>
               {materializationError && area !== 'lessons' && (
@@ -399,10 +399,8 @@ function PostTradeLearningContent({
             <div className="mt-2 space-y-1 break-all">
               <p>Trade-ID {trade.id}</p>
               <p>Produkt-ID {trade.product_id}</p>
-              {trade.trade_plan_id && <p>TradePlan-ID {trade.trade_plan_id}</p>}
-              {trade.trade_plan_version_id && (
-                <p>TradePlanVersion-ID {trade.trade_plan_version_id}</p>
-              )}
+              {trade.trade_plan_id && <p>Tradeplan-ID {trade.trade_plan_id}</p>}
+              {trade.trade_plan_version_id && <p>Planversions-ID {trade.trade_plan_version_id}</p>}
             </div>
           </details>
         </section>
@@ -412,7 +410,7 @@ function PostTradeLearningContent({
         <nav aria-label="Nachbereitung dieses Trades" className="flex flex-wrap gap-2">
           {(
             [
-              ['review', '#post-trade-review', 'Nachbeobachtung & Exit Review'],
+              ['review', '#post-trade-review', 'Nachbeobachtung & Ausstiegsbewertung'],
               ['journal', '#trade-journal', 'Journal'],
               ['lessons', '#trade-lessons', 'Erkenntnisse'],
             ] as const
@@ -437,13 +435,13 @@ function PostTradeLearningContent({
       >
         {tradeId && query.has('review_version_id') && (
           <p className="text-sm text-slate-400">
-            Hier wird der aktuelle Exit Review bearbeitet. Die verlinkte historische Reviewversion
-            ist in der Quellenansicht verfügbar.{' '}
+            Hier wird die aktuelle Ausstiegsbewertung bearbeitet. Die verlinkte historische
+            Bewertungsversion ist in der Quellenansicht verfügbar.{' '}
             <Link
               className="text-sky-400 underline"
               to={tradeWorkspaceLink('sources', tradeId, query, '#trade-review-sources')}
             >
-              Historische Reviewquelle öffnen
+              Historische Bewertungsquelle öffnen
             </Link>
           </p>
         )}
@@ -487,7 +485,7 @@ function PostTradeLearningContent({
         <header className="space-y-2">
           <h2 className="text-xl font-semibold">Erkenntnisse zu diesem Trade</h2>
           <p className="text-sm text-slate-400">
-            Leiten Sie aus einer freigegebenen Reviewquelle eine eigenständige Erkenntnis ab.
+            Leiten Sie aus einer freigegebenen Bewertungsquelle eine eigenständige Erkenntnis ab.
             Reflexionen zu einer Journalversion bleiben im Journal verknüpft.
           </p>
           <Link className="text-sm text-sky-300 underline" to="/lessons">
@@ -521,10 +519,10 @@ function PostTradeLearningContent({
 
         {status?.ready && !status.materialized && (
           <section className="mt-6 rounded-xl border border-amber-800 bg-amber-950/20 p-5">
-            <h3 className="text-lg font-semibold">Reviewquelle übernehmen</h3>
+            <h3 className="text-lg font-semibold">Bewertungsquelle übernehmen</h3>
             <p className="mt-2 text-sm text-slate-300">
-              Der Exit Review ist finalisiert. Übernehmen Sie diesen festen Quellenstand, bevor Sie
-              daraus eine Erkenntnis ableiten.
+              Die Ausstiegsbewertung ist finalisiert. Übernehmen Sie diesen festen Quellenstand,
+              bevor Sie daraus eine Erkenntnis ableiten.
             </p>
             <button
               type="button"
@@ -537,18 +535,18 @@ function PostTradeLearningContent({
               }
               onClick={() => void handleMaterialize()}
             >
-              {materializing ? 'Wird übergeben…' : 'An Lessons Learned übergeben'}
+              {materializing ? 'Wird übergeben…' : 'An Erkenntnisse übergeben'}
             </button>
             <details className="mt-3 break-all text-xs text-slate-400">
               <summary>Quellenbeleg</summary>
-              <p>ExitReviewVersion: {status.exit_review_version_id ?? 'Nicht verfügbar'}</p>
+              <p>Bewertungsversion: {status.exit_review_version_id ?? 'Nicht verfügbar'}</p>
             </details>
           </section>
         )}
 
         {(learningEvidenceId || lessonFormSourceId) && (
           <section className="mt-6 rounded-xl border border-slate-800 p-5">
-            <h3 className="text-lg font-semibold">Erkenntnis aus der Reviewquelle</h3>
+            <h3 className="text-lg font-semibold">Erkenntnis aus der Bewertungsquelle</h3>
             <p className="mt-2 text-sm text-slate-400">
               Interpretieren Sie die übernommene Quelle oder öffnen Sie die bereits daraus
               abgeleiteten Erkenntnisse.
@@ -558,19 +556,19 @@ function PostTradeLearningContent({
               <div role="alert" className="mt-4 text-sm text-red-300">
                 <p>{lessonReadbackError}</p>
                 <button type="button" onClick={refreshLessonReferences} className="mt-2 underline">
-                  Lesson-Verweise erneut laden
+                  Erkenntnis-Verweise erneut laden
                 </button>
               </div>
             ) : lessonSourceId !== learningEvidenceId || lessonReferences === null ? (
               <p role="status" className="mt-4 text-sm text-slate-400">
-                Lesson-Verweise werden geladen …
+                Erkenntnis-Verweise werden geladen …
               </p>
             ) : lessonReferences.length > 0 ? (
               <div className="mt-5 rounded-lg border border-emerald-800 p-4">
                 <p className="font-medium text-emerald-300">Bereits interpretiert</p>
                 <p className="mt-1 text-sm text-slate-400">
-                  Diese Evidence wird bereits von {lessonReferences.length} Lesson
-                  {lessonReferences.length === 1 ? '' : 's'} referenziert.
+                  Dieser Lernbeleg wird bereits von {lessonReferences.length} Erkenntnis
+                  {lessonReferences.length === 1 ? '' : 'sen'} referenziert.
                 </p>
                 <ul className="mt-3 space-y-2 text-sm">
                   {lessonReferences.map((lesson) => (
@@ -593,8 +591,8 @@ function PostTradeLearningContent({
             ) : null}
             {!learningEvidenceId && lessonFormSourceId && (
               <p role="status" className="mt-3 text-sm text-amber-200">
-                Die Eingaben bleiben an der bisherigen Evidence {lessonFormSourceId} gebunden. Die
-                aktuelle Übergabe ist noch nicht als Lessonquelle bestätigt.
+                Die Eingaben bleiben an dem bisherigen Lernbeleg {lessonFormSourceId} gebunden. Die
+                aktuelle Übergabe ist noch nicht als Erkenntnisquelle bestätigt.
               </p>
             )}
             {lessonFormSourceId && (

@@ -42,6 +42,9 @@ TRADING_WORKSPACE_POSITION_MONITORING__ENABLED=true
 TRADING_WORKSPACE_MARKET_DATA__EODHD__ENABLED=false
 TRADING_WORKSPACE_MARKET_DATA__EODHD__API_KEY=ci-only-eodhd-key
 TRADING_WORKSPACE_MARKET_DATA__EODHD__BASE_URL=https://eodhd.invalid/api
+TRADING_WORKSPACE_MARKET_DATA__GETTEX_DELAYED__ENABLED=true
+TRADING_WORKSPACE_MARKET_DATA__GETTEX_DELAYED__PRIVATE_USE_CONFIRMED=true
+TRADING_WORKSPACE_MARKET_DATA__REFRESH__AUTO_CONFIGURE=false
 STUTTGART_DELAYED_SOURCE_DIRECTORY='$data_directory'
 EOF
 cat > "$fixture/old.yml" <<'EOF'
@@ -191,6 +194,18 @@ if cmp -s "$fixture/private/candidate.json" "$fixture/private/current-config.jso
   echo 'Fixture did not reproduce serialization-only drift' >&2; exit 1
 fi
 test -f "$fixture/private/deployed"
+test "$(cat "$fixture/private/gettex-opt-in")" = false
+(cd "$fixture/private" && sha256sum --check --status inputs.sha256)
+python3 - "$fixture/private/preserve.json" <<'PY'
+import json
+import sys
+from pathlib import Path
+
+environment = json.loads(Path(sys.argv[1]).read_text())["services"]["backend"]["environment"]
+assert "TRADING_WORKSPACE_MARKET_DATA__REFRESH__AUTO_CONFIGURE_GETTEX" not in environment
+PY
+docker exec trading-workspace-backend-1 python -c \
+  'import os; from app.core.config import Settings; assert "TRADING_WORKSPACE_MARKET_DATA__REFRESH__AUTO_CONFIGURE_GETTEX" not in os.environ; s=Settings(); assert s.market_data.refresh.auto_configure is False and s.market_data.refresh.gettex_setup_enabled is False; assert s.market_data.gettex_delayed.enabled and s.market_data.gettex_delayed.private_use_confirmed'
 test -s "$fixture/private/database.dump"
 grep -q deployment_probe "$fixture/private/database.contents"
 grep -q ci-marker "$fixture/private/consent.contents"
@@ -220,6 +235,20 @@ if BACKEND_PORT=9001 bash "$fixture/trading-workspace-app/scripts/migrate-legacy
 fi
 docker ps -aq --filter label=com.docker.compose.project=trading-workspace | sort > "$fixture/after.ids"
 cmp "$fixture/before.ids" "$fixture/after.ids"
+# Seed an already explicit false decision only in this disposable CI installation.
+# Its next ordinary migration must discover and preserve the value from the live
+# container even though neither the base Compose file nor .env contains the key.
+cat > "$fixture/gettex-disabled.yml" <<'EOF'
+services:
+  backend:
+    environment:
+      TRADING_WORKSPACE_MARKET_DATA__REFRESH__AUTO_CONFIGURE_GETTEX: "false"
+EOF
+ISSUER_RENDERER_SECCOMP_PATH="$ROOT/docker/issuer-renderer/seccomp_profile.json" \
+  docker compose --project-name trading-workspace --env-file "$fixture/private/environment.env" \
+    -f "$ROOT/docker/compose.yml" -f "$ROOT/docker/compose.issuer-monitoring.yml" \
+    -f "$fixture/private/preserve.json" -f "$fixture/gettex-disabled.yml" \
+    up -d --no-deps --wait --wait-timeout 180 backend
 # Qualify the documented next-release update of this already canonical deployment.
 # A distinct disposable commit supplies a new revision/image tag without changing
 # production code or any prepared state from the first deployment.
@@ -236,6 +265,9 @@ bash "$fixture/trading-workspace-app/scripts/migrate-legacy-issuer.sh" \
   prepare "$fixture/current-configuration" "$fixture/trading-workspace-state/runs/ci/deployment"
 bash "$fixture/trading-workspace-app/scripts/migrate-legacy-issuer.sh" apply "$fixture/trading-workspace-state/runs/ci/deployment"
 test -f "$fixture/trading-workspace-state/runs/ci/deployment/deployed"
+test "$(cat "$fixture/trading-workspace-state/runs/ci/deployment/gettex-opt-in")" = false
+docker exec trading-workspace-backend-1 python -c \
+  'import os; from app.core.config import Settings; assert os.environ["TRADING_WORKSPACE_MARKET_DATA__REFRESH__AUTO_CONFIGURE_GETTEX"] == "false"; s=Settings(); assert s.market_data.refresh.auto_configure is False and s.market_data.refresh.auto_configure_gettex is False and s.market_data.refresh.gettex_setup_enabled is False'
 test "$(cat "$fixture/private/database-container")" = "$(cat "$fixture/trading-workspace-state/runs/ci/deployment/database-container")"
 test "$(docker exec trading-workspace-database-1 psql -At -U migration_test -d migration_test -c 'SELECT marker FROM deployment_probe')" = retained
 test "$(docker exec trading-workspace-issuer-renderer-1 cat /state/ci-marker)" = retained
@@ -277,7 +309,8 @@ activation_launcher() {
 }
 # Qualify the real review activation first, then the independent EODHD transition
 # from its additional sealed metadata. The database has no monitored positions;
-# every provider and every external notification remains disabled at this stage.
+# gettex retains its synthetic private-use settings with refresh disabled, and
+# every external notification remains disabled at this stage.
 python3 - "$fixture/trading-workspace-state/runs" > "$fixture/review-old-generations.json" <<'PY'
 import json
 import sys
@@ -301,6 +334,8 @@ PY
 python3 "$review_state/activation-tool.py" apply "$review_state" --base "$fixture"
 test "$(cat "$fixture/trading-workspace-state/current-state")" = "$review_state"
 test -f "$review_state/deployed"
+cmp "$launcher_state/gettex-opt-in" "$review_state/gettex-opt-in"
+grep -Eq '^[0-9a-f]{64}  gettex-opt-in$' "$review_state/inputs.sha256"
 (cd "$review_state" && sha256sum --check --status inputs.sha256)
 activation_launcher status
 docker exec trading-workspace-backend-1 python -c \
@@ -368,6 +403,8 @@ python3 "$ROOT/scripts/enable-eodhd-linux.py" apply "$activation_state" --base "
 test "$(cat "$fixture/trading-workspace-state/current-state")" = "$activation_state"
 test -f "$activation_state/deployed"
 test ! -e "$fixture/trading-workspace-state/pending"
+cmp "$launcher_state/gettex-opt-in" "$activation_state/gettex-opt-in"
+grep -Eq '^[0-9a-f]{64}  gettex-opt-in$' "$activation_state/inputs.sha256"
 cmp "$fixture/activation-old-inputs.sha256" "$launcher_state/inputs.sha256"
 (cd "$launcher_state" && sha256sum --check --status inputs.sha256)
 (cd "$activation_state" && sha256sum --check --status inputs.sha256)
@@ -446,13 +483,6 @@ fi
 exec "$TW_REAL_GIT" "$@"
 EOF
 chmod 700 "$fixture/bin/git"
-cp "$ROOT/scripts/retry-linux-update.py" "$fixture/retry-linux-update.py"
-cmp "$ROOT/scripts/trading-workspace.sh" "$TRADING_WORKSPACE_BIN_DIR/trading-workspace"
-test -z "$(git -C "$fixture/trading-workspace-app" status --porcelain --untracked-files=all)"
-cp "$fixture/trading-workspace-state/current-state" "$fixture/retry-old-pointer"
-cp "$activation_state/inputs.sha256" "$fixture/retry-old-inputs.sha256"
-docker inspect trading-workspace-database-1 trading-workspace-issuer-renderer-1 \
-  trading-workspace-backend-1 trading-workspace-frontend-1 > "$fixture/retry-before.json"
 managed_effective_config() {
   local config_state="${1:-$activation_state}"
   ISSUER_RENDERER_SECCOMP_PATH="$fixture/trading-workspace-app/docker/issuer-renderer/seccomp_profile.json" \
@@ -461,6 +491,102 @@ managed_effective_config() {
       -f "$fixture/trading-workspace-app/docker/compose.issuer-monitoring.yml" \
       -f "$config_state/preserve.json" config --format json
 }
+# Exercise the exact documented opt-in through the installed launcher. A release
+# already installed with explicit false must still permit this deliberate change.
+# No provider approval, general automation or notification setting may change.
+gettex_old_state="$activation_state"
+gettex_revision="$(cat "$gettex_old_state/revision")"
+managed_effective_config "$gettex_old_state" > "$fixture/gettex-before-config.json"
+docker inspect trading-workspace-database-1 trading-workspace-issuer-renderer-1 \
+  trading-workspace-backend-1 trading-workspace-frontend-1 > "$fixture/gettex-before.json"
+TW_RETRY_BUILD_TRACE="$fixture/gettex-build-trace" \
+  TW_FAIL_NEXT_COMPOSE_BUILD="$fixture/no-gettex-build-failure" \
+  activation_launcher update v0.0.490 "$gettex_revision" --enable-gettex \
+  | tee "$fixture/gettex-opt-in.log"
+grep -Fq 'Reusing' "$fixture/gettex-opt-in.log"
+test "$(cat "$fixture/gettex-build-trace")" = real-migration
+activation_state="$(cat "$fixture/trading-workspace-state/current-state")"
+test "$activation_state" != "$gettex_old_state"
+test "$(cat "$activation_state/gettex-opt-in")" = true
+grep -Eq '^[0-9a-f]{64}  gettex-opt-in$' "$activation_state/inputs.sha256"
+(cd "$activation_state" && sha256sum --check --status inputs.sha256)
+(cd "$gettex_old_state" && sha256sum --check --status inputs.sha256)
+cmp "$gettex_old_state/database-container" "$activation_state/database-container"
+managed_effective_config > "$fixture/gettex-after-config.json"
+docker inspect trading-workspace-database-1 trading-workspace-issuer-renderer-1 \
+  trading-workspace-backend-1 trading-workspace-frontend-1 > "$fixture/gettex-after.json"
+python3 - "$fixture" <<'PY'
+import json
+import sys
+from pathlib import Path
+
+fixture = Path(sys.argv[1])
+before = json.loads((fixture / "gettex-before-config.json").read_text())
+after = json.loads((fixture / "gettex-after-config.json").read_text())
+flag = "TRADING_WORKSPACE_MARKET_DATA__REFRESH__AUTO_CONFIGURE_GETTEX"
+old = before["services"]["backend"]["environment"]
+new = after["services"]["backend"]["environment"]
+assert old[flag] == "false" and new[flag] == "true"
+assert new["TRADING_WORKSPACE_MARKET_DATA__REFRESH__AUTO_CONFIGURE"] == "false"
+old[flag] = "true"
+assert before == after, "The complete rendered configuration may differ only at the gettex switch"
+previous = json.loads((fixture / "gettex-before.json").read_text())
+current = json.loads((fixture / "gettex-after.json").read_text())
+assert len(previous) == len(current) == 4
+state = (fixture / "trading-workspace-state/current-state").read_text().strip()
+chain = ",".join(
+    str(path)
+    for path in (
+        fixture / "trading-workspace-app/docker/compose.yml",
+        fixture / "trading-workspace-app/docker/compose.issuer-monitoring.yml",
+        Path(state) / "preserve.json",
+    )
+)
+for old, new in zip(previous, current):
+    assert old["Name"] == new["Name"] and old["Image"] == new["Image"]
+    assert old["Mounts"] == new["Mounts"] and old["HostConfig"] == new["HostConfig"]
+    old_env = dict(entry.split("=", 1) for entry in old["Config"]["Env"])
+    new_env = dict(entry.split("=", 1) for entry in new["Config"]["Env"])
+    if new["Config"]["Labels"]["com.docker.compose.service"] == "backend":
+        assert old_env[flag] == "false" and new_env[flag] == "true"
+        old_env[flag] = "true"
+    assert old_env == new_env
+    if new["Config"]["Labels"]["com.docker.compose.service"] == "database":
+        assert old["Id"] == new["Id"] and old["Config"] == new["Config"]
+    else:
+        assert old["Id"] != new["Id"]
+        assert new["Config"]["Labels"]["com.docker.compose.project.config_files"] == chain
+print("gettex opt-in changed exactly one effective setting; images, mounts and other settings retained")
+print("gettex opt-in recreated all three application containers with current Compose provenance; database retained")
+PY
+docker exec trading-workspace-backend-1 python -c \
+  'import json, urllib.request; s=json.load(urllib.request.urlopen("http://127.0.0.1:8000/api/v1/market-data/refresh/status", timeout=10)); assert s["settings"]["auto_configure"] is False and s["settings"]["auto_configure_gettex"] is True and s["settings"]["gettex_setup_enabled"] is True; assert s["enabled"] is False'
+test "$(docker exec trading-workspace-database-1 psql -At -U migration_test -d migration_test -c 'SELECT marker FROM deployment_probe')" = retained
+test "$(docker exec trading-workspace-issuer-renderer-1 cat /state/ci-marker)" = retained
+# Repeating the opt-in must not deploy or create another state generation.
+docker inspect --format '{{.Id}} {{.Image}}' trading-workspace-database-1 \
+  trading-workspace-issuer-renderer-1 trading-workspace-backend-1 trading-workspace-frontend-1 > "$fixture/gettex-repeat-before"
+gettex_generations="$(find "$fixture/trading-workspace-state/runs" -mindepth 1 -maxdepth 1 -type d | wc -l)"
+TW_RETRY_BUILD_TRACE="$fixture/gettex-build-trace" \
+  TW_FAIL_NEXT_COMPOSE_BUILD="$fixture/no-gettex-build-failure" \
+  activation_launcher update v0.0.490 "$gettex_revision" --enable-gettex
+test "$(cat "$fixture/gettex-build-trace")" = real-migration
+test "$(cat "$fixture/trading-workspace-state/current-state")" = "$activation_state"
+test "$gettex_generations" = "$(find "$fixture/trading-workspace-state/runs" -mindepth 1 -maxdepth 1 -type d | wc -l)"
+docker inspect --format '{{.Id}} {{.Image}}' trading-workspace-database-1 \
+  trading-workspace-issuer-renderer-1 trading-workspace-backend-1 trading-workspace-frontend-1 > "$fixture/gettex-repeat-after"
+cmp "$fixture/gettex-repeat-before" "$fixture/gettex-repeat-after"
+(cd "$activation_state" && sha256sum --check --status inputs.sha256)
+activation_launcher status
+echo 'Repeated gettex opt-in passed: no new generation, build, migration or container; current Compose provenance verified.'
+
+cp "$ROOT/scripts/retry-linux-update.py" "$fixture/retry-linux-update.py"
+cmp "$ROOT/scripts/trading-workspace.sh" "$TRADING_WORKSPACE_BIN_DIR/trading-workspace"
+test -z "$(git -C "$fixture/trading-workspace-app" status --porcelain --untracked-files=all)"
+cp "$fixture/trading-workspace-state/current-state" "$fixture/retry-old-pointer"
+cp "$activation_state/inputs.sha256" "$fixture/retry-old-inputs.sha256"
+docker inspect trading-workspace-database-1 trading-workspace-issuer-renderer-1 \
+  trading-workspace-backend-1 trading-workspace-frontend-1 > "$fixture/retry-before.json"
 managed_effective_config > "$fixture/retry-before-config.json"
 export TW_RETRY_BUILD_TRACE="$fixture/retry-build-trace"
 export TW_FAIL_NEXT_COMPOSE_BUILD="$fixture/fail-next-compose-build"
@@ -515,6 +641,7 @@ test "$(docker exec trading-workspace-issuer-renderer-1 cat /state/ci-marker)" =
 
 python3 "$fixture/retry-linux-update.py" retry v0.0.491 "$future_revision" --base "$fixture"
 retry_state="$(cat "$fixture/trading-workspace-state/current-state")"
+test "$(cat "$retry_state/gettex-opt-in")" = false
 test "$retry_state" != "$activation_state"
 test "$retry_state" != "$failed_attempt/deployment"
 test ! -e "$fixture/trading-workspace-state/pending"
@@ -535,6 +662,7 @@ test "$(docker exec trading-workspace-issuer-renderer-1 cat /state/ci-marker)" =
 activation_launcher status
 docker inspect trading-workspace-database-1 trading-workspace-issuer-renderer-1 \
   trading-workspace-backend-1 trading-workspace-frontend-1 > "$fixture/retry-after-success.json"
+managed_effective_config "$retry_state" > "$fixture/retry-after-success-config.json"
 python3 - "$fixture" "$retry_state" <<'PY'
 import hashlib
 import json
@@ -569,7 +697,21 @@ environment = json.loads((state / "candidate.json").read_text())["services"]["ba
 assert environment["TRADING_WORKSPACE_POSITION_MONITORING__REVIEW_SCOPE"] == "INDICATIVE_ENTRY_V2"
 assert environment["TRADING_WORKSPACE_POSITION_MONITORING__REVIEW_NOTIFICATIONS_ENABLED"] == "false"
 assert environment["TRADING_WORKSPACE_MARKET_DATA__EODHD__ENABLED"] == "true"
+assert environment["TRADING_WORKSPACE_MARKET_DATA__REFRESH__AUTO_CONFIGURE_GETTEX"] == "true"
+assert environment["TRADING_WORKSPACE_MARKET_DATA__REFRESH__AUTO_CONFIGURE"] == "false"
+old_config = json.loads((fixture / "retry-before-config.json").read_text())
+new_config = json.loads((fixture / "retry-after-success-config.json").read_text())
+old_state = Path((fixture / "retry-old-pointer").read_text().strip())
+for config, generation in ((old_config, old_state), (new_config, state)):
+    revision = (generation / "revision").read_text().strip()
+    for service in ("backend", "frontend", "issuer-renderer"):
+        value = config["services"][service]
+        assert value.pop("image") == f"trading-workspace-{service}:migration-{revision}"
+        assert value["build"]["labels"].pop("org.opencontainers.image.revision") == revision
+assert old_config == new_config, "An ordinary follow-up update changed more than release image tags"
 PY
+docker exec trading-workspace-backend-1 python -c \
+  'import json, urllib.request; s=json.load(urllib.request.urlopen("http://127.0.0.1:8000/api/v1/market-data/refresh/status", timeout=10))["settings"]; assert s["auto_configure"] is False and s["auto_configure_gettex"] is True and s["gettex_setup_enabled"] is True'
 echo 'Same-release retry passed: preserved evidence/data/seals, real managed update and healthy launcher.'
 
 # Retain the successful retry above and independently qualify a different target:

@@ -240,6 +240,12 @@ export interface PlanPurchaseRequest extends Omit<InitialPurchaseRequest, 'produ
   product_id: Uuid;
 }
 
+/** An actual external purchase carries a confirmed product identity, never invented plan provenance. */
+export interface ExternalPurchaseRequest
+  extends Omit<InitialPurchaseRequest, 'product_selection_id'> {
+  product_id: Uuid;
+}
+
 export interface InitialPurchaseResponse {
   trade: TradeResponse;
   execution: ExecutionResponse;

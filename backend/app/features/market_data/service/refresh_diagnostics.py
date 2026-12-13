@@ -113,6 +113,9 @@ _WAITING = {"PENDING", "DEFERRED"}
 _LOCAL_DEFERRALS = {
     "FRANKFURT_REQUEST_THROTTLED",
     "ISSUER_DISCOVERY_DEFERRED",
+    "ISSUER_DISCOVERY_COOLDOWN",
+    "ISSUER_RENDERER_BUSY",
+    "ISSUER_RENDERER_THROTTLED",
     "GETTEX_DELAYED_REQUEST_THROTTLED",
 }
 
@@ -189,6 +192,9 @@ def _observation(
         "waiting": status in _WAITING or reason in _LOCAL_DEFERRALS,
         "qualified_success": status == "AVAILABLE" and not refresh_failed,
     }
+    cause = safe_reason(details.get("cause_reason"))
+    if cause is not None:
+        observation["cause_reason"] = cause
     if kind == "SOURCE":
         assert source is not None and checked_at is not None
         evidence = quote_evidence(source, listing_id, details, quotes or [], checked_at)

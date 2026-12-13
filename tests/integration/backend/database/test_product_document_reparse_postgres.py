@@ -208,7 +208,7 @@ def test_readiness_reparses_saved_original_once_without_changing_budget_or_histo
                 assert old == before[DOCUMENTS][0]
                 assert old["facts"] == legacy_facts
                 assert current["revision_number"] == 2
-                assert current["parser_version"] == PARSER_VERSION == "current-product-document-v2"
+                assert current["parser_version"] == PARSER_VERSION == "current-product-document-v3"
                 assert current["id"] != old["id"]
                 assert current["recorded_at"] > old["recorded_at"]
                 changed = {"id", "revision_number", "recorded_at", "parser_version", "facts"}

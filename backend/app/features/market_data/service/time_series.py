@@ -40,6 +40,10 @@ class TimeSeriesReader(Protocol):
         self, workspace_id: UUID, instrument_id: UUID, start: date, end: date
     ) -> tuple[SeriesObservation, ...]: ...
 
+    async def observations_for_listing(
+        self, workspace_id: UUID, listing_id: UUID, start: date, end: date
+    ) -> tuple[SeriesObservation, ...]: ...
+
     async def coverage(
         self, workspace_id: UUID, instrument_ids: tuple[UUID, ...], end: date
     ) -> dict[UUID, SeriesCoverage]: ...

@@ -81,6 +81,42 @@ describe('tradeManagementApiClient', () => {
     );
   });
 
+  it('records an external purchase with exact product identity and actual confirmed currency', async () => {
+    const request = {
+      product_id: 'product-1',
+      quantity: 11,
+      price_per_unit: '2,35',
+      executed_on: '2026-01-02',
+      execution_timezone: 'Europe/Berlin',
+      request_id: 'capture',
+      currency_confirmation: { currency_code: 'USD', source: 'USER_CONFIRMED' as const },
+    };
+    await tradeManagementApiClient.purchaseExternal(request);
+    expect(requestJsonMock).toHaveBeenCalledWith(
+      'http://localhost:8000/api/v1/trade-position/purchases/external',
+      { method: 'POST', body: { ...request, price_per_unit: '2.35' } },
+    );
+  });
+
+  it('records a purchase from the exact bound plan version without replacing the external purchase route', async () => {
+    const request = {
+      trade_plan_id: 'plan-1',
+      trade_plan_version_id: 'plan-version-1',
+      product_id: 'product-1',
+      quantity: 11,
+      price_per_unit: '2,35',
+      executed_on: '2026-01-02',
+      execution_timezone: 'Europe/Berlin',
+      request_id: 'capture',
+      currency_confirmation: { currency_code: 'USD', source: 'USER_CONFIRMED' as const },
+    };
+    await tradeManagementApiClient.purchaseFromPlan(request);
+    expect(requestJsonMock).toHaveBeenCalledWith(
+      'http://localhost:8000/api/v1/trade-position/purchases/from-plan',
+      { method: 'POST', body: { ...request, price_per_unit: '2.35' } },
+    );
+  });
+
   it('uses the FT-010 read endpoints including persisted trade provenance', async () => {
     const signal = new AbortController().signal;
 

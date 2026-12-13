@@ -1,5 +1,24 @@
 # Gebundener Tradeplan bis zum ersten Kauf
 
+## Integrationsauftrag vom 13.12.2026
+
+Der Nutzer hat #391 und #396 inzwischen zur inhaltlichen Prüfung, zum Merge
+bei grünen aktuellen Prüfungen und zur anschließenden PC-Bereitstellung
+freigegeben. Der unten dokumentierte ursprüngliche Auftrags- und Prüfstand
+bleibt historisch. Die Integration erhält den auf Main veröffentlichten
+ISIN-Vorschau-/Bestätigungsweg und die externe Kaufbuchung additiv.
+Der aktuelle #396-Head `4cd35f005684827773d0b10ab046407df986048a` wird mit
+vollständiger Commitfolge in #391 übernommen. Beide PR-Heads und anschließend
+der gemeinsame Mainstand benötigen ihre eigenen regulären Prüfungen.
+
+Die vorher unveröffentlichte Migration aus #391 wird als `20261213_0066`
+hinter dem unveränderten Onboarding-Schema `20261211_0065` eingeordnet.
+Der echte PostgreSQL-Updatefall muss gespeicherte Buchungen, Altpläne und
+bestehende Onboarding-Entwürfe erhalten. Aktuelle Schema-Guards zeigen auf
+diesen einen neuen Abschluss. Die gemeinsame [PC-Liefernotiz v1.5.68](../releases/V1.5.68-BOUND-PURCHASE-AND-UNDERLYING.md)
+trennt neue Qualifikation, Veröffentlichung und spätere Installation.
+
+
 ## Auftrag und Ausgangsstand
 
 Dieser Schnitt schließt den Weg von einem freigegebenen, an einen konkreten
@@ -69,7 +88,7 @@ Der neue Herkunftswert bezeichnet den tatsächlichen Einstieg und ersetzt
 keine historische Herkunft. Trade, erste Execution, Position und eine
 gegebenenfalls übernommene Kaufwährung werden gemeinsam gebucht.
 
-Die Migration `20261209_0065` folgt auf `20261209_0064` und erweitert nur
+Die Migration `20261213_0066` folgt auf `20261211_0065` und erweitert nur
 die historische Provenienzbedingung
 `ck_trades_ck_trades_origin_provenance` um diesen Herkunftswert. Der doppelte
 Namenspräfix stammt aus Migration `20260817_0014` und bleibt erhalten.

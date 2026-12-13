@@ -3,6 +3,9 @@ import { useEffect, useState } from 'react';
 import { alertApiClient } from '../services/client';
 import type { MonitoringRuntimeStatusResponse } from '../types/api';
 
+const STATUS_POLL_INTERVAL_MS = 15_000;
+const STATUS_READ_TIMEOUT_MS = 10_000;
+
 function runtimeLabel(value: MonitoringRuntimeStatusResponse): string {
   if (!value.enabled) return 'Automatische Prüfung deaktiviert';
   if (!value.running) return 'Automatische Prüfung nicht gestartet oder beendet';
@@ -126,16 +129,44 @@ export function MonitoringRuntimePanel({ tradeId }: { tradeId?: string }) {
   const [failed, setFailed] = useState(false);
 
   useEffect(() => {
-    const controller = new AbortController();
-    alertApiClient
-      .monitoringRuntime(controller.signal)
-      .then((result) => {
-        if (!controller.signal.aborted) setValue(result);
-      })
-      .catch(() => {
-        if (!controller.signal.aborted) setFailed(true);
-      });
-    return () => controller.abort();
+    let disposed = false;
+    let controller: AbortController | undefined;
+    let pollTimer: ReturnType<typeof setTimeout> | undefined;
+    let readTimer: ReturnType<typeof setTimeout> | undefined;
+    const unavailable = () => {
+      if (!disposed) {
+        setValue(null);
+        setFailed(true);
+      }
+    };
+    const read = async () => {
+      const request = new AbortController();
+      controller = request;
+      readTimer = setTimeout(() => {
+        unavailable();
+        request.abort();
+      }, STATUS_READ_TIMEOUT_MS);
+      try {
+        const result = await alertApiClient.monitoringRuntime(request.signal);
+        if (!disposed && !request.signal.aborted) {
+          setValue(result);
+          setFailed(false);
+        }
+      } catch {
+        unavailable();
+      } finally {
+        clearTimeout(readTimer);
+        // Schedule after completion so a slow status read cannot overlap its successor.
+        if (!disposed) pollTimer = setTimeout(() => void read(), STATUS_POLL_INTERVAL_MS);
+      }
+    };
+    void read();
+    return () => {
+      disposed = true;
+      clearTimeout(pollTimer);
+      clearTimeout(readTimer);
+      controller?.abort();
+    };
   }, []);
 
   return (

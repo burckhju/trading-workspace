@@ -65,6 +65,8 @@ class UnderlyingRepository(Protocol):
         *,
         offset: int,
         limit: int,
+        exact_isin: str | None = None,
+        exact_wkn: str | None = None,
     ) -> Sequence[UnderlyingModel]: ...
     async def count_search(
         self,
@@ -73,6 +75,9 @@ class UnderlyingRepository(Protocol):
         lifecycle_status: LifecycleStatus | None,
         trading_venue_id: UUID | None,
         currency_code: str | None,
+        *,
+        exact_isin: str | None = None,
+        exact_wkn: str | None = None,
     ) -> int: ...
     async def delete(self, underlying: UnderlyingModel) -> None: ...
     async def flush(self) -> None: ...
@@ -256,6 +261,9 @@ class SqlAlchemyUnderlyingRepository:
         lifecycle_status: LifecycleStatus | None,
         trading_venue_id: UUID | None = None,
         currency_code: str | None = None,
+        *,
+        exact_isin: str | None = None,
+        exact_wkn: str | None = None,
     ) -> Select[tuple[UnderlyingModel]]:
         statement = select(UnderlyingModel).where(UnderlyingModel.workspace_id == workspace_id)
         if lifecycle_status is not None:
@@ -276,14 +284,17 @@ class SqlAlchemyUnderlyingRepository:
             )
         if query:
             pattern = f"%{query}%"
-            statement = statement.where(
-                or_(
-                    UnderlyingModel.name.ilike(pattern),
-                    UnderlyingModel.isin.ilike(pattern),
-                    UnderlyingModel.wkn.ilike(pattern),
-                    UnderlyingModel.listings.any(ListingModel.ticker.ilike(pattern)),
-                )
-            )
+            matches = [
+                UnderlyingModel.name.ilike(pattern),
+                UnderlyingModel.isin.ilike(pattern),
+                UnderlyingModel.wkn.ilike(pattern),
+                UnderlyingModel.listings.any(ListingModel.ticker.ilike(pattern)),
+            ]
+            if exact_isin is not None:
+                matches.append(UnderlyingModel.isin == exact_isin)
+            if exact_wkn is not None:
+                matches.append(UnderlyingModel.wkn == exact_wkn)
+            statement = statement.where(or_(*matches))
         return statement
 
     async def search(
@@ -296,6 +307,8 @@ class SqlAlchemyUnderlyingRepository:
         *,
         offset: int,
         limit: int,
+        exact_isin: str | None = None,
+        exact_wkn: str | None = None,
     ) -> Sequence[UnderlyingModel]:
         statement = self._search_statement(
             workspace_id,
@@ -303,6 +316,8 @@ class SqlAlchemyUnderlyingRepository:
             lifecycle_status,
             trading_venue_id,
             currency_code,
+            exact_isin=exact_isin,
+            exact_wkn=exact_wkn,
         )
         statement = statement.options(
             selectinload(UnderlyingModel.listings).selectinload(ListingModel.trading_venue),
@@ -320,6 +335,9 @@ class SqlAlchemyUnderlyingRepository:
         lifecycle_status: LifecycleStatus | None,
         trading_venue_id: UUID | None,
         currency_code: str | None,
+        *,
+        exact_isin: str | None = None,
+        exact_wkn: str | None = None,
     ) -> int:
         statement = self._search_statement(
             workspace_id,
@@ -327,6 +345,8 @@ class SqlAlchemyUnderlyingRepository:
             lifecycle_status,
             trading_venue_id,
             currency_code,
+            exact_isin=exact_isin,
+            exact_wkn=exact_wkn,
         )
         count = await self._session.scalar(select(func.count()).select_from(statement.subquery()))
         return int(count or 0)

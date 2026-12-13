@@ -1330,17 +1330,31 @@ test("UX4-B a chart render failure preserves keyboard access to every original q
   });
   let replacedChartChunks = 0;
   // Isolate a genuine render exception at the optional production module
-  // boundary. The stored API evidence itself remains valid and unmodified.
-  await page.route(
-    /\/assets\/PositionPricePlot-[^/]+\.js(?:\?.*)?$/,
-    async (route) => {
-      replacedChartChunks += 1;
-      await route.fulfill({
-        contentType: "application/javascript",
-        body: 'export function PositionPricePlot() { throw new Error("Synthetic chart render failure"); }',
-      });
-    },
-  );
+  // boundary. Find the component by its public namespace and chart identity;
+  // shared imports may change Vite's output filename and export aliases.
+  // Preserve the actual module imports/exports and all stored API evidence.
+  await page.route(/\/assets\/[^/]+\.js(?:\?.*)?$/, async (route) => {
+    const response = await route.fetch();
+    const source = await response.text();
+    const namespaceValue = /\bPositionPricePlot\s*:\s*[$A-Z_a-z][$\w]*/g;
+    if (
+      !source.includes("position-price-chart") ||
+      !namespaceValue.test(source)
+    )
+      return route.fulfill({ response });
+    replacedChartChunks += 1;
+    const headers = response.headers();
+    delete headers["content-length"];
+    delete headers["content-encoding"];
+    await route.fulfill({
+      response,
+      headers,
+      body: source.replace(
+        namespaceValue,
+        'PositionPricePlot: function () { globalThis.__syntheticPositionPricePlotRenderFailureCalls = (globalThis.__syntheticPositionPricePlotRenderFailureCalls ?? 0) + 1; throw new Error("Synthetic chart render failure"); }',
+      ),
+    });
+  });
   await page.setViewportSize({ width: 390, height: 900 });
   await page.goto("/workspace");
   const panel = await openPosition(page);
@@ -1352,6 +1366,16 @@ test("UX4-B a chart render failure preserves keyboard access to every original q
     "Das Diagramm konnte nicht geladen werden.",
   );
   expect(replacedChartChunks).toBe(1);
+  expect(
+    await page.evaluate(
+      () =>
+        (
+          globalThis as typeof globalThis & {
+            __syntheticPositionPricePlotRenderFailureCalls?: number;
+          }
+        ).__syntheticPositionPricePlotRenderFailureCalls ?? 0,
+    ),
+  ).toBeGreaterThan(0);
   await expect(panel).not.toContainText(
     "Kursverlauf konnte nicht geladen werden.",
   );

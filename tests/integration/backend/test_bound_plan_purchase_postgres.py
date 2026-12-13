@@ -16,6 +16,18 @@ from tests.integration.backend.test_realized_gross_report_postgres import _clien
 from tests.integration.backend.test_trade_capture_safety import BASE, WORKSPACE, purchase, sql
 from tests.integration.backend.test_trade_plan_warrant_binding import content
 from tests.integration.backend.test_usd_chf_currency_references import _migrate, _product_payload
+from tests.integration.backend.test_warrant_onboarding_workflow import (
+    ISIN as ONBOARDING_ISIN,
+)
+from tests.integration.backend.test_warrant_onboarding_workflow import (
+    SyntheticCollector,
+)
+from tests.integration.backend.test_warrant_onboarding_workflow import (
+    evidence as onboarding_evidence,
+)
+from tests.integration.backend.test_warrant_onboarding_workflow import (
+    references as onboarding_references,
+)
 
 from app.features.market_data.domain.enums import (
     CacheStatus,
@@ -26,8 +38,10 @@ from app.features.market_data.domain.enums import (
 from app.features.market_data.domain.models import WarrantQuoteSnapshot
 from app.features.market_data.persistence.models import WarrantQuoteObservationModel
 from app.features.market_data.service.types import MarketDataResult
+from app.features.product.service.onboarding import WarrantOnboardingService
 
 PLANS = "/api/v1/trade-plans"
+PUBLISHED_REVISION = "20261211_0065"
 QUOTE_RESULT = TypeAdapter(MarketDataResult[WarrantQuoteSnapshot | None])
 
 
@@ -274,15 +288,29 @@ def test_two_bound_warrants_capture_actual_price_currency_provenance_and_replay(
 
     asyncio.run(exercise())
     with pytest.raises(AssertionError, match="bound-plan purchase provenance exists"):
-        _migrate(database, "20261209_0064", action="downgrade")
+        _migrate(database, PUBLISHED_REVISION, action="downgrade")
 
 
-def test_constraint_migration_preserves_existing_bookings_and_unbound_legacy_plan(database):
-    _migrate(database, "20261209_0064")
+def test_published_onboarding_upgrade_preserves_drafts_receipts_bookings_and_legacy_plan(database):
+    _migrate(database, PUBLISHED_REVISION)
 
     async def seed():
         async with _client(database) as (client, manager):
-            product = await post(client, "/api/v1/warrants", await _product_payload(client))
+            issuer_id, _, _ = await onboarding_references(client)
+            sources = SyntheticCollector(onboarding_evidence(issuer_id))
+            async with manager.session_context() as session:
+                service = WarrantOnboardingService(session, sources)
+                proposal = await service.prepare(UUID(WORKSPACE), isin=ONBOARDING_ISIN)
+                pending = await service.prepare(UUID(WORKSPACE), isin=ONBOARDING_ISIN)
+                confirmed = await service.confirm(
+                    UUID(WORKSPACE),
+                    proposal.proposal_id,
+                    expected_fingerprint=proposal.fingerprint,
+                )
+                assert confirmed.outcome == "CONFIRMED" and confirmed.product_id is not None
+            response = await client.get(f"/api/v1/warrants/{confirmed.product_id}")
+            assert response.status_code == 200, response.text
+            product = response.json()
             old = await post(client, BASE + "/purchases/external", purchase(product["id"]))
             plan = await make_plan(client, product)
             await sql(
@@ -290,17 +318,20 @@ def test_constraint_migration_preserves_existing_bookings_and_unbound_legacy_pla
                 "UPDATE trade_plans SET warrant_id=NULL WHERE id=:id",
                 {"id": plan["plan"]["id"]},
             )
-            return await _state(manager.engine), plan, product, old
+            return await _state(manager.engine), plan, product, old, proposal, pending
 
-    before, plan, product, old = asyncio.run(seed())
+    before, plan, product, old, proposal, pending = asyncio.run(seed())
+    rows = before["warrant_onboarding_proposals"]
+    assert len(rows) == 2
+    assert sum(row["confirmed_at"] is not None for row in rows) == 1
+    assert {row["product_id"] for row in rows} == {None, UUID(product["id"])}
+    expected_state = {key: value for key, value in before.items() if key != "alembic_version"}
     _migrate(database, "head")
 
     async def verify():
         async with _client(database) as (client, manager):
             after = await _state(manager.engine)
-            assert {k: v for k, v in after.items() if k != "alembic_version"} == {
-                k: v for k, v in before.items() if k != "alembic_version"
-            }
+            assert {k: v for k, v in after.items() if k != "alembic_version"} == expected_state
             blocked = await client.post(
                 BASE + "/purchases/from-plan", json=plan_payload(plan, product)
             )
@@ -310,7 +341,41 @@ def test_constraint_migration_preserves_existing_bookings_and_unbound_legacy_pla
             assert (
                 await client.get(BASE + f"/trades/{old['trade']['id']}/timeline")
             ).status_code == 200
+            sources = Mock(collect=AsyncMock(side_effect=AssertionError("Unexpected acquisition")))
+            async with manager.session_context() as session:
+                service = WarrantOnboardingService(session, sources)
+                assert await service.get(UUID(WORKSPACE), pending.proposal_id) == pending
+                replay = await service.confirm(
+                    UUID(WORKSPACE),
+                    proposal.proposal_id,
+                    expected_fingerprint=proposal.fingerprint,
+                )
+                assert replay.replayed and str(replay.product_id) == product["id"]
+            sources.collect.assert_not_awaited()
+            assert await _state(manager.engine) == after
 
     asyncio.run(verify())
-    _migrate(database, "20261209_0064", action="downgrade")
+    _migrate(database, PUBLISHED_REVISION, action="downgrade")
     _migrate(database, "head")
+
+    async def verify_round_trip_and_onboarding_handoff():
+        async with _client(database) as (client, manager):
+            after = await _state(manager.engine)
+            assert {k: v for k, v in after.items() if k != "alembic_version"} == expected_state
+            # Reuse the confirmed product ID, without another ISIN or product form.
+            bound_plan = await make_plan(client, product)
+            captured = await post(
+                client,
+                BASE + "/purchases/from-plan",
+                plan_payload(bound_plan, product, currency="USD", price="2.35"),
+            )
+            assert captured["trade"]["origin"] == "WORKSPACE_PLAN"
+            assert captured["trade"]["product_id"] == product["id"]
+            assert captured["trade"]["trade_plan_id"] == bound_plan["plan"]["id"]
+            assert Decimal(captured["execution"]["price_per_unit"]) == Decimal("2.35")
+            assert captured["execution"]["currency_resolution"]["currency_code"] == "USD"
+            assert captured["execution"]["currency_resolution"]["source"] == "USER_CONFIRMED"
+            listings = (await client.get(f"/api/v1/warrants/{product['id']}/listings")).json()
+            assert len(listings) == 1 and listings[0]["quotation_currency_code"] == "EUR"
+
+    asyncio.run(verify_round_trip_and_onboarding_handoff())

@@ -4,6 +4,46 @@ Trading Workspace unterstützt einen benutzergesteuerten Tradingprozess: Referen
 
 ## Softwarestand und Planung
 
+**Optionsschein bis zur ersten Kaufbuchung · v1.5.68 vorbereitet:** Die getrennten
+Änderungen aus #391 und #396 werden gegen den veröffentlichten Stand geprüft.
+Die manuelle Produktanlage findet vorhandene Basiswerte auch hinter der ersten
+Suchseite; ein freigegebener, produktgebundener Tradeplan führt direkt zur
+Erfassung der tatsächlichen Ausführung. ISIN-Vorschau, Produktidentität und
+historische Buchungswährungen bleiben erhalten. Die neue Migration
+`20261213_0066` folgt auf das veröffentlichte Onboarding-Schema `20261211_0065`.
+[Lieferumfang, Prüfgrenzen und PC-Abnahme](docs/releases/V1.5.68-BOUND-PURCHASE-AND-UNDERLYING.md)
+
+**Fachabnahme und Reviewzustellung für v1.5.67 vorbereitet:** Der vorhandene
+Versorgungsbericht nennt jetzt konkrete Abrufaufträge, einzelne gesperrte
+Regelprüfungen und den getrennten Produktterminstand. Eine gespeicherte
+Zustellvorschau erfasst beide Reviewfamilien über alle Arbeitsbereiche. Der
+verwaltete Aktivierungsweg prüft den bestehenden Telegramzugang, bindet die
+Vorschau und schaltet nach ausdrücklicher Anwendung ausschließlich die
+Reviewzustellung ein. Alte Einstandshinweise werden vor einer ausstehenden
+Zustellung erneut fachlich geprüft.
+[Lieferumfang, Aktivierung und Abnahme](docs/releases/V1.5.67-REVIEW-NOTIFICATIONS.md)
+
+**PC-Lieferung v1.5.66 vorbereitet:** Einmalige genaue ISIN-Eingabe oder eine
+bestehende Importzeile führt zur belegten deutschen Produktvorschau. Die
+Bestätigung übernimmt Produkt, Belege und Importzuordnung gemeinsam; die
+Produkt-ID geht an Tradeplan und tatsächlichen externen Kauf. Der Nutzer hat
+Merge bei grünen Prüfungen und PC-Bereitstellung freigegeben. Der Versionsstand
+benötigt eigene PR-/Main-Prüfungen und einen zurückgelesenen Tag. Erwarteter
+Schemaabschluss ist `20261211_0065`; bestehende Produkte, Konfiguration und
+manuelle Zuordnungen bleiben erhalten.
+[Lieferumfang und PC-Abnahme](docs/releases/V1.5.66-WARRANT-ONBOARDING.md)
+
+**PC-Lieferung v1.5.65 vorbereitet:** Gemeinsame zweckgebundene Kursbeschaffung für
+manuelle und automatische Prüfungen, weitergereichte Issuer-Wartefristen,
+erneute Berücksichtigung fälliger Depotquotes während Katalogdurchläufen und ein
+rein lesender Nachweis von Kursversorgung und gespeicherter Depotprüfung.
+Merge bei grünen Prüfungen und PC-Bereitstellung sind freigegeben; der neue
+Versionsstand benötigt eigene PR-/Main-Prüfungen und einen zurückgelesenen Tag.
+Quellenbindungen, Anbieterfreigaben und private Betriebsdaten bleiben erhalten.
+[Lieferumfang und Abnahme](docs/releases/V1.5.65-TARGETED-WARRANT-QUOTES.md)
+
+**PC-Lieferung v1.5.64 vorbereitet:** Der verwaltete Linux-Updateweg kann die gettex-Einrichtung einmal ausdrücklich einschalten und bei späteren Updates erhalten. Enthalten ist außerdem die bereits in Main integrierte Nachbereitung mit ursprünglichem Plan, Buchungen, Kursverlauf und gesamtem Bruttoergebnis. Der kombinierte Versionsstand benötigt eigene PR- und Main-Prüfungen sowie den anschließend veröffentlichten Tag, bevor die vollständig gepinnten PC-Befehle übergeben werden. [Lieferumfang und PC-Abnahme](docs/releases/V1.5.64-MANAGED-GETTEX-OPT-IN.md)
+
 **Tradepläne für Optionsscheine in v1.5.63.** Jeder neue Plan speichert den gewählten Schein. Planübersicht und Kauferfassung zeigen seinen Namen und seine ISIN. [Altpläne und PC-Abnahme](docs/releases/V1.5.63-TRADEPLAN-OPTIONSSCHEIN.md)
 
 **gettex-Einrichtung für Optionsscheine in v1.5.62.** Neue Optionsscheine können per ISIN eine geprüfte gettex-Kursroute erhalten. Die Produkt- und Positionsansichten zeigen die Kursversorgung und den Belegstand für den Einstandsvergleich. [Lieferumfang und PC-Abnahme](docs/releases/V1.5.62-GETTEX-WARRANT-SETUP.md)

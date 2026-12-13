@@ -3,10 +3,11 @@ import { resolve } from "node:path";
 import { expect, test, type Page } from "@playwright/test";
 import { prepareLearningQualification } from "./support/journal-evidence";
 import { localLearningRequest } from "./support/journal-request-guard.mjs";
+import { qualifyPostTradeReviewContext } from "./support/post-trade-review-acceptance";
 
 async function showLearningArea(
   page: Page,
-  name: "Nachbeobachtung & Exit Review" | "Journal" | "Erkenntnisse",
+  name: "Nachbeobachtung & Ausstiegsbewertung" | "Journal" | "Erkenntnisse",
 ) {
   await page
     .getByRole("navigation", { name: "Nachbereitung dieses Trades" })
@@ -162,17 +163,17 @@ test("real PostgreSQL: captured full exit, review, journal, lesson and stale cor
   );
   await page.goto(`/post-trade?trade_id=${tid}`);
   // FT-011 owner refresh completes only after 20 seeded completed sessions.
-  await expect(page.getByText("COMPLETED", { exact: true })).toBeVisible();
+  await expect(page.getByText("Abgeschlossen", { exact: true })).toBeVisible();
   await page
-    .getByRole("button", { name: "Exit Review anlegen", exact: true })
+    .getByRole("button", { name: "Ausstiegsbewertung anlegen", exact: true })
     .click();
   await page
-    .getByLabel("Review-Begründung")
+    .getByLabel("Begründung der Ausstiegsbewertung")
     .fill(
       "Bewusstes synthetisches Review – kein handelbarer Underlying-Vergleich.",
     );
   await page
-    .getByRole("button", { name: "Review finalisieren", exact: true })
+    .getByRole("button", { name: "Bewertung finalisieren", exact: true })
     .click();
   await showLearningArea(page, "Journal");
   const journal = page.getByRole("region", {
@@ -347,22 +348,24 @@ test("real PostgreSQL: captured full exit, review, journal, lesson and stale cor
   // Explicit FT-011 owner actions make a controlled new journal possible.
   await page.goto(`/post-trade?trade_id=${tid}`);
   await page
-    .getByRole("button", { name: "Review-Quellenstand prüfen", exact: true })
+    .getByRole("button", { name: "Bewertungsquellen prüfen", exact: true })
     .click();
   await expect(
-    page.getByText("Dieser Review ist STALE und muss erneut geprüft werden."),
+    page.getByText(
+      "Die Quellen dieser Bewertung sind veraltet und müssen erneut geprüft werden.",
+    ),
   ).toBeVisible();
   await page
     .getByRole("button", {
-      name: "Neue Review-Version vorbereiten",
+      name: "Neue Bewertungsversion vorbereiten",
       exact: true,
     })
     .click();
   await page
-    .getByLabel("Review-Begründung")
+    .getByLabel("Begründung der Ausstiegsbewertung")
     .fill("Neue Bewertung nach bestätigter Ausführungskorrektur.");
   await page
-    .getByRole("button", { name: "Review finalisieren", exact: true })
+    .getByRole("button", { name: "Bewertung finalisieren", exact: true })
     .click();
   await showLearningArea(page, "Journal");
   await journal
@@ -788,5 +791,15 @@ test("real PostgreSQL: captured full exit, review, journal, lesson and stale cor
       lesson: await reviewContext(),
     }),
   );
+  await qualifyPostTradeReviewContext({
+    page,
+    request,
+    qualification,
+    api,
+    productId: product.id,
+    underlyingId: underlying.id,
+    venueId: venue.id,
+    externalTradeId: tid,
+  });
   qualification.assertNoUnexpectedRequests();
 });

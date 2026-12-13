@@ -1,12 +1,13 @@
 import { execFileSync } from "node:child_process";
 import { resolve } from "node:path";
 import { expect, test, type Page, type Request } from "@playwright/test";
+import type { PostTradeReviewContextResponse } from "../../frontend/src/features/post_trade/types/reviewContext";
 import { prepareLearningQualification } from "./support/journal-evidence";
 import { localLearningRequest } from "./support/journal-request-guard.mjs";
 
 async function showLearningArea(
   page: Page,
-  name: "Nachbeobachtung & Exit Review" | "Journal" | "Erkenntnisse",
+  name: "Nachbeobachtung & Ausstiegsbewertung" | "Journal" | "Erkenntnisse",
 ) {
   await page
     .getByRole("navigation", { name: "Nachbereitung dieses Trades" })
@@ -45,6 +46,122 @@ test("real PostgreSQL: FT011 history survives correction and opens the exact Les
     const response = await request.post(api + path, { data, headers });
     expect(response.ok(), await response.text()).toBeTruthy();
     return response.json();
+  };
+  const verifyOwnerReadbacks = async (
+    tradeId: string,
+    ownerRequests: Request[],
+  ) => {
+    const contextUrl = `${api}/post-trade/trades/${tradeId}/review-context`;
+    const ownerReadbacks = await Promise.all(
+      ownerRequests.map(async (sent, requestOrder) => {
+        const response = await sent.response();
+        const identity = {
+          request_order: requestOrder,
+          url: sent.url(),
+          started_at_ms: sent.timing().startTime,
+        };
+        if (response === null) {
+          // Only the passive overview cancels superseded read generations.
+          // Every other missing owner response, and every other failure, fails.
+          expect(sent.url(), "Only overview supersession may abort").toBe(
+            contextUrl,
+          );
+          expect(sent.failure()).toEqual({ errorText: "net::ERR_ABORTED" });
+          return {
+            ...identity,
+            status: null,
+            failure: sent.failure(),
+            body: null,
+          };
+        }
+        expect(await response.finished()).toBeNull();
+        expect(response.status(), await response.text()).toBe(200);
+        const body = await response.json();
+        if (sent.url() === contextUrl)
+          expect(body).toMatchObject({ trade_id: tradeId });
+        return { ...identity, status: response.status(), failure: null, body };
+      }),
+    );
+    const contextReads = ownerReadbacks.filter(
+      (readback) => readback.url === contextUrl,
+    );
+    expect(
+      contextReads.length,
+      "Overview must refresh with its owner",
+    ).toBeGreaterThan(0);
+    const latestContextRead = contextReads.at(-1)!;
+    expect(latestContextRead.status, "The latest overview must finish").toBe(
+      200,
+    );
+    const supersessions = contextReads
+      .filter((readback) => readback.status === null)
+      .map((aborted) => {
+        const successor = contextReads.find(
+          (readback) =>
+            readback.request_order > aborted.request_order &&
+            readback.status === 200,
+        );
+        expect(
+          successor,
+          `Aborted overview has no later completed successor: ${aborted.request_order}`,
+        ).toBeDefined();
+        expect(successor!.started_at_ms).toBeGreaterThanOrEqual(
+          aborted.started_at_ms,
+        );
+        return {
+          aborted_request_order: aborted.request_order,
+          successor_request_order: successor!.request_order,
+        };
+      });
+    const context = latestContextRead.body as PostTradeReviewContextResponse;
+    expect(context).toMatchObject({ trade_id: tradeId });
+    expect(context.result.basis.id).toBeTruthy();
+    const overview = page.getByRole("region", {
+      name: "Plan, Verlauf und Ergebnis",
+      exact: true,
+    });
+    const actualResult = overview.getByRole("region", {
+      name: "Tatsächliches Ergebnis",
+      exact: true,
+    });
+    await expect(actualResult).toBeVisible();
+    // The source fingerprint is in a collapsed details element. The visible
+    // financial basis must agree with the latest completed response. Generation
+    // suppression is separately covered by the overview's unit contract; context
+    // has no ExitReview current_version_id and unchanged sources share a basis ID.
+    await expect(
+      actualResult.getByText(`Quellenstand: ${context.result.basis.id}`, {
+        exact: true,
+      }),
+    ).toHaveCount(1);
+    const displayedAmounts = [
+      context.result.total_buy_costs_display,
+      context.result.total_sale_proceeds_display,
+      context.result.realized_gross_pnl_display,
+    ].map((value) =>
+      value === null
+        ? "Nicht berechenbar"
+        : `${value.replace(".", ",")} ${context.result.currency_code ?? "(Währung unbekannt)"}`,
+    );
+    await expect(actualResult.locator(":scope > dl dd")).toHaveText(
+      displayedAmounts,
+    );
+    expect(ownerRequests).toHaveLength(ownerReadbacks.length);
+    expect(
+      ownerRequests.filter((sent) => sent.url() === contextUrl).at(-1),
+    ).toBe(ownerRequests[latestContextRead.request_order]);
+    return {
+      ownerReadbacks,
+      overview: {
+        supersessions,
+        latest_request_order: latestContextRead.request_order,
+        trade_id: context.trade_id,
+        read_at: context.read_at,
+        result_basis_id: context.result.basis.id,
+        displayed_amounts: displayedAmounts,
+        visible_result: await actualResult.innerText(),
+      },
+    };
   };
   const finalizeAndReadBack = async (tradeId: string, version: number) => {
     const reviewUrl = `${api}/post-trade/trades/${tradeId}/exit-review`;
@@ -106,38 +223,26 @@ test("real PostgreSQL: FT011 history survives correction and opens the exact Les
         finalized,
         ownerReadsFinished,
         page
-          .getByRole("button", { name: "Review finalisieren", exact: true })
+          .getByRole("button", { name: "Bewertung finalisieren", exact: true })
           .click(),
       ]);
       // The sibling parent status, journal and evidence-history reads are not
       // part of the child's Promise.all. Finish their bodies as well before the
       // single materialization, since owner reads may briefly lock source rows.
-      const ownerReadbacks = await Promise.all(
-        ownerRequests.map(async (request) => {
-          const response = await request.response();
-          expect(
-            response,
-            `Owner read did not respond: ${request.url()}`,
-          ).not.toBeNull();
-          expect(await response!.finished()).toBeNull();
-          expect(response!.status(), await response!.text()).toBe(200);
-          return {
-            url: request.url(),
-            status: response!.status(),
-            body: await response!.json(),
-          };
-        }),
+      const { ownerReadbacks, overview } = await verifyOwnerReadbacks(
+        tradeId,
+        ownerRequests,
       );
       expect(ownerRequests).toHaveLength(ownerReadbacks.length);
       await expect(
         page.getByRole("button", {
-          name: "Review-Quellenstand prüfen",
+          name: "Bewertungsquellen prüfen",
           exact: true,
         }),
       ).toBeEnabled();
       await testInfo.attach(`ft011-review-${version}-completed-owner-reads`, {
         body: JSON.stringify(
-          { finalized: review, readbacks, ownerReadbacks },
+          { finalized: review, readbacks, ownerReadbacks, overview },
           null,
           2,
         ),
@@ -237,27 +342,15 @@ test("real PostgreSQL: FT011 history survives correction and opens the exact Les
           .getByRole("button", {
             name:
               transition === "revalidate"
-                ? "Review-Quellenstand prüfen"
-                : "Neue Review-Version vorbereiten",
+                ? "Bewertungsquellen prüfen"
+                : "Neue Bewertungsversion vorbereiten",
             exact: true,
           })
           .click(),
       ]);
-      const ownerReadbacks = await Promise.all(
-        ownerRequests.map(async (sent) => {
-          const response = await sent.response();
-          expect(
-            response,
-            `Owner read did not respond: ${sent.url()}`,
-          ).not.toBeNull();
-          expect(await response!.finished()).toBeNull();
-          expect(response!.status(), await response!.text()).toBe(200);
-          return {
-            url: sent.url(),
-            status: response!.status(),
-            body: await response!.json(),
-          };
-        }),
+      const { ownerReadbacks, overview } = await verifyOwnerReadbacks(
+        tradeId,
+        ownerRequests,
       );
       expect(commands).toHaveLength(1);
       expect(readbacks).toHaveLength(2);
@@ -265,14 +358,17 @@ test("real PostgreSQL: FT011 history survives correction and opens the exact Les
       if (transition === "revalidate")
         await expect(
           page.getByRole("button", {
-            name: "Neue Review-Version vorbereiten",
+            name: "Neue Bewertungsversion vorbereiten",
             exact: true,
           }),
         ).toBeEnabled();
-      else await expect(page.getByLabel("Review-Begründung")).toBeEditable();
+      else
+        await expect(
+          page.getByLabel("Begründung der Ausstiegsbewertung"),
+        ).toBeEditable();
       await testInfo.attach(`ft011-${transition}-completed-owner-reads`, {
         body: JSON.stringify(
-          { predecessor, command: review, readbacks, ownerReadbacks },
+          { predecessor, command: review, readbacks, ownerReadbacks, overview },
           null,
           2,
         ),
@@ -289,7 +385,7 @@ test("real PostgreSQL: FT011 history survives correction and opens the exact Les
   ) => {
     await showLearningArea(page, "Erkenntnisse");
     const button = page.getByRole("button", {
-      name: "An Lessons Learned übergeben",
+      name: "An Erkenntnisse übergeben",
       exact: true,
     });
     await expect(button).toBeEnabled();
@@ -388,12 +484,12 @@ test("real PostgreSQL: FT011 history survives correction and opens the exact Les
   );
   await page.goto(`/post-trade?trade_id=${tid}`);
   // FT-011 owner refresh completes only after 20 seeded completed sessions.
-  await expect(page.getByText("COMPLETED", { exact: true })).toBeVisible();
+  await expect(page.getByText("Abgeschlossen", { exact: true })).toBeVisible();
   await page
-    .getByRole("button", { name: "Exit Review anlegen", exact: true })
+    .getByRole("button", { name: "Ausstiegsbewertung anlegen", exact: true })
     .click();
   await page
-    .getByLabel("Review-Begründung")
+    .getByLabel("Begründung der Ausstiegsbewertung")
     .fill(
       "Bewusstes synthetisches Review – kein handelbarer Underlying-Vergleich.",
     );
@@ -484,9 +580,12 @@ test("real PostgreSQL: FT011 history survives correction and opens the exact Les
   await expect(
     page.getByText("Bereit für FT-012.", { exact: true }),
   ).toHaveCount(0);
-  await showLearningArea(page, "Nachbeobachtung & Exit Review");
+  await showLearningArea(page, "Nachbeobachtung & Ausstiegsbewertung");
   await expect(
-    page.getByText("Noch nicht bereit: EXIT_REVIEW_STALE", { exact: true }),
+    page.getByText(
+      "Die Quellen der Bewertung haben sich geändert. Bitte erneut prüfen.",
+      { exact: true },
+    ),
   ).toBeVisible();
   await showLearningArea(page, "Erkenntnisse");
   await expect(oldLink).toHaveAttribute("href", oldHref);
@@ -534,7 +633,7 @@ test("real PostgreSQL: FT011 history survives correction and opens the exact Les
     "new-draft",
   );
   await page
-    .getByLabel("Review-Begründung")
+    .getByLabel("Begründung der Ausstiegsbewertung")
     .fill("Explicit new review after confirmed execution correction.");
   const secondReview = await finalizeAndReadBack(tid, 2);
   expect(secondReview.current_version_id).toBe(

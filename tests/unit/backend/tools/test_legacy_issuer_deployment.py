@@ -157,7 +157,7 @@ def test_old_release_accepts_only_additive_disabled_review_defaults() -> None:
     items, target = deployment_fixture()
     old = copy.deepcopy(items)
     defaults = migration.ADDITIVE_BACKEND_DEFAULTS
-    assert migration.DEPLOYMENT_CONTRACT_VERSION == "legacy-issuer-review-defaults-v2"
+    assert migration.DEPLOYMENT_CONTRACT_VERSION == "legacy-issuer-gettex-opt-in-v3"
     assert not (migration.environment(items[0]).keys() & defaults.keys())
     target["services"]["backend"]["environment"].update(defaults)
 
@@ -234,6 +234,98 @@ def test_later_release_retains_explicit_active_review_values() -> None:
     migration.make_overlay(items, target, REVISION)
     migration.validate_candidate(items, target)
     assert items == original
+
+
+@pytest.mark.parametrize("existing", [None, "false", "true"])
+@pytest.mark.parametrize("opt_in", [False, True])
+def test_gettex_opt_in_is_bounded_and_survives_regular_followup_update(
+    existing: str | None, opt_in: bool
+) -> None:
+    items, base = deployment_fixture()
+    key = migration.GETTEX_AUTO_CONFIGURE
+    unchanged = {
+        "TRADING_WORKSPACE_MARKET_DATA__REFRESH__AUTO_CONFIGURE": "false",
+        "TRADING_WORKSPACE_MARKET_DATA__GETTEX_DELAYED__ENABLED": "true",
+        "TRADING_WORKSPACE_MARKET_DATA__GETTEX_DELAYED__PRIVATE_USE_CONFIRMED": "true",
+    }
+    items[0]["Config"]["Env"].extend(f"{name}={value}" for name, value in unchanged.items())
+    base["services"]["backend"]["environment"].update(unchanged)
+    if existing is not None:
+        items[0]["Config"]["Env"].append(f"{key}={existing}")
+    before = copy.deepcopy(items)
+    # The canonical base deliberately lacks this optional key even when the
+    # running installation got it from a previous private preservation overlay.
+    assert key not in base["services"]["backend"]["environment"]
+    overlay = migration.make_overlay(items, base, REVISION, enable_gettex=opt_in)
+    candidate = copy.deepcopy(base)
+    candidate["services"]["backend"]["environment"].update(
+        overlay["services"]["backend"]["environment"]
+    )
+    migration.validate_candidate(items, candidate, enable_gettex=opt_in)
+    expected = migration.environment(items[0])
+    if opt_in:
+        expected[key] = "true"
+    assert migration.compose_runtime(candidate)["services"]["backend"]["environment"] == expected
+    assert items == before
+    assert (
+        migration.compose_runtime(candidate)["services"]["backend"]["environment"] | unchanged
+        == expected
+    )
+    if opt_in and existing != "true":
+        with pytest.raises(migration.DeploymentError, match="Target environment differs"):
+            migration.validate_candidate(items, candidate)
+
+    deployed = copy.deepcopy(items)
+    deployed[0]["Config"]["Env"] = [f"{name}={value}" for name, value in expected.items()]
+    migration.validate_candidate(deployed, candidate)
+    # An ordinary next release and a repeated opt-in both preserve the exact
+    # environment. No ambient variable or optional Compose file is needed.
+    followup = migration.make_overlay(deployed, base, "b" * 40)
+    next_candidate = copy.deepcopy(base)
+    next_candidate["services"]["backend"]["environment"].update(
+        followup["services"]["backend"]["environment"]
+    )
+    migration.validate_candidate(deployed, next_candidate)
+    migration.verify_configuration(candidate, next_candidate)
+    if opt_in:
+        assert migration.make_overlay(deployed, base, REVISION, enable_gettex=True) == overlay
+
+
+def test_gettex_in_environment_file_cannot_silently_opt_in_a_running_backend() -> None:
+    items, base = deployment_fixture()
+    base["services"]["backend"]["environment"][migration.GETTEX_AUTO_CONFIGURE] = "true"
+    with pytest.raises(migration.DeploymentError, match="Unreviewed backend settings"):
+        migration.make_overlay(items, base, REVISION)
+    with pytest.raises(migration.DeploymentError, match="Target environment differs"):
+        migration.validate_candidate(items, base)
+
+
+@pytest.mark.parametrize(
+    "service,key,value",
+    [
+        ("backend", migration.GETTEX_AUTO_CONFIGURE, None),
+        ("backend", migration.GETTEX_AUTO_CONFIGURE, "false"),
+        ("backend", migration.GETTEX_AUTO_CONFIGURE, True),
+        ("backend", "TRADING_WORKSPACE_MARKET_DATA__REFRESH__AUTO_CONFIGURE", "true"),
+        ("backend", "TRADING_WORKSPACE_MARKET_DATA__GETTEX_DELAYED__ENABLED", "true"),
+        ("backend", "TRADING_WORKSPACE_MARKET_DATA__GETTEX_DELAYED__PRIVATE_USE_CONFIRMED", "true"),
+        ("backend", "TRADING_WORKSPACE_NOTIFICATION__TELEGRAM__ENABLED", "true"),
+        ("issuer-renderer", migration.GETTEX_AUTO_CONFIGURE, "true"),
+        ("database", migration.GETTEX_AUTO_CONFIGURE, "true"),
+        ("frontend", migration.GETTEX_AUTO_CONFIGURE, "true"),
+    ],
+)
+def test_gettex_opt_in_never_allows_other_configuration_changes(
+    service: str, key: str, value: Any
+) -> None:
+    items, candidate = deployment_fixture()
+    candidate["services"]["backend"]["environment"][migration.GETTEX_AUTO_CONFIGURE] = "true"
+    if value is None:
+        del candidate["services"][service]["environment"][key]
+    else:
+        candidate["services"][service]["environment"][key] = value
+    with pytest.raises(migration.DeploymentError):
+        migration.validate_candidate(items, candidate, enable_gettex=True)
 
 
 @pytest.mark.parametrize(
@@ -358,7 +450,10 @@ def test_cli_reports_no_private_values(
         sys, "stdin", io.StringIO("not-json" if mode == "invalid-json" else json.dumps(payload))
     )
     monkeypatch.setattr(
-        sys, "argv", ["validator", "validate" if mode.startswith("invalid") else mode, REVISION]
+        sys,
+        "argv",
+        ["validator", "validate" if mode.startswith("invalid") else mode]
+        + ([REVISION] if mode == "overlay" else []),
     )
     result = migration.main()
     out = capsys.readouterr()

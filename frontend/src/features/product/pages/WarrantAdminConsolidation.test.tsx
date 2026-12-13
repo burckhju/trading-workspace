@@ -6,12 +6,18 @@ import { marketApiClient } from '../../market/services/client';
 import { MarketApiError, MarketTransportError } from '../../market/services/http';
 import { warrantApiClient } from '../services/client';
 import { currencyEvidenceApi } from '../services/currencyEvidence';
+import { warrantOnboardingClient } from '../services/onboarding';
+import { onboardingPreview } from '../test/onboardingFixture';
 import type { WarrantResponse, WarrantTermsResponse } from '../types/api';
 import { WarrantAdminPage } from './WarrantAdminPage';
 import { WarrantAdminRoutePage } from './WarrantAdminRoutePage';
 
 vi.mock('../services/currencyEvidence', () => ({
   currencyEvidenceApi: { history: vi.fn(), record: vi.fn() },
+}));
+
+vi.mock('../services/onboarding', () => ({
+  warrantOnboardingClient: { prepare: vi.fn(), review: vi.fn(), confirm: vi.fn(), get: vi.fn() },
 }));
 
 vi.mock('../../market/services/client', () => ({
@@ -234,6 +240,43 @@ function saveTerms() {
 }
 
 describe('catalogue route context', () => {
+  it('opens the confirmed product identity even when its catalogue refresh is still pending', async () => {
+    const catalogue = deferred<WarrantResponse[]>();
+    warrants.list.mockResolvedValueOnce([]).mockReturnValueOnce(catalogue.promise);
+    vi.mocked(warrantOnboardingClient.prepare).mockResolvedValue(onboardingPreview());
+    vi.mocked(warrantOnboardingClient.confirm).mockResolvedValue({
+      outcome: 'CONFIRMED',
+      product_id: warrantA.id,
+      underlying_id: warrantA.underlying_id,
+      proposal: null,
+      replayed: false,
+    });
+    const router = createMemoryRouter(
+      [{ path: '/warrants-admin', element: <WarrantAdminRoutePage /> }],
+      { initialEntries: ['/warrants-admin'] },
+    );
+    render(<RouterProvider router={router} />);
+    await screen.findByText('Keine Optionsscheine vorhanden.');
+    fireEvent.click(screen.getByRole('button', { name: 'Neues Produkt' }));
+    fireEvent.change(screen.getByLabelText('ISIN des Optionsscheins'), {
+      target: { value: 'DE000SYN0013' },
+    });
+    fireEvent.click(screen.getByRole('button', { name: 'Daten zur ISIN vorbereiten' }));
+    fireEvent.click(await screen.findByRole('button', { name: 'Geprüften Vorschlag übernehmen' }));
+    fireEvent.click(await screen.findByRole('link', { name: 'Produktdetails öffnen' }));
+    await waitFor(() => expect(router.state.location.search).toContain(warrantA.id));
+    expect(
+      screen.queryByText(/Das angeforderte Produkt ist nicht im Katalog/),
+    ).not.toBeInTheDocument();
+    await act(async () => {
+      catalogue.resolve([warrantA]);
+      await catalogue.promise;
+    });
+    await readyForTerms();
+    expect(warrantOnboardingClient.confirm).toHaveBeenCalledTimes(1);
+    expect(warrants.create).not.toHaveBeenCalled();
+  });
+
   it('reads the selected product’s saved supply without a position or a second ISIN entry', async () => {
     const read = vi.spyOn(globalThis, 'fetch').mockResolvedValue(
       Response.json({
@@ -379,6 +422,7 @@ describe('catalogue route context', () => {
     render(<RouterProvider router={router} />);
     await readyForTerms(warrantB.display_name);
     fireEvent.click(screen.getByRole('button', { name: 'Neues Produkt' }));
+    fireEvent.click(screen.getByRole('button', { name: 'Stammdaten manuell eingeben' }));
     fireEvent.change(screen.getByLabelText('Anzeigename *'), {
       target: { value: created.display_name },
     });

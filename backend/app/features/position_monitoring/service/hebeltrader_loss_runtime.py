@@ -65,12 +65,21 @@ class HebeltraderLossRuntime:
         open_ids = {p.position_id for p in open_positions}
         evaluated = alerts = notifications = problems = errors = 0
         for workspace_id, trade_id, position_id in sorted(subjects):
+            acquisition_reason = None
             if position_id in open_ids and self._products is not None:
                 try:
                     # Existing source selection, provider budget, caches and
                     # retention perform acquisition outside the economic lock.
-                    await self._products.for_trade(trade_id)
+                    value = await self._products.for_trade(trade_id)
+                    if (
+                        value is not None
+                        and getattr(value, "quote_acquisition_usable", None) is False
+                    ):
+                        acquisition_reason = (
+                            value.quote_acquisition_reason or "QUOTE_ACQUISITION_NOT_USABLE"
+                        )
                 except Exception:
+                    acquisition_reason = "QUOTE_ACQUISITION_FAILED"
                     logger.exception(
                         "b04_quote_refresh_failed", extra={"position_id": str(position_id)}
                     )
@@ -83,6 +92,7 @@ class HebeltraderLossRuntime:
                         trade_id=trade_id,
                         position_id=position_id,
                         notifications_enabled=self._notifications_enabled,
+                        acquisition_reason=acquisition_reason,
                     )
                 evaluated += 1
                 alerts += int(result.alert_created)

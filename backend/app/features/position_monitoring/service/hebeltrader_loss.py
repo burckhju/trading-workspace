@@ -4,7 +4,7 @@ import hashlib
 import json
 from collections.abc import AsyncIterator
 from contextlib import asynccontextmanager
-from dataclasses import asdict, dataclass
+from dataclasses import asdict, dataclass, replace
 from datetime import UTC, datetime
 from decimal import Decimal
 from uuid import UUID, uuid4
@@ -156,6 +156,7 @@ class HebeltraderLossService:
         position_id: UUID,
         notifications_enabled: bool = False,
         now: datetime | None = None,
+        acquisition_reason: str | None = None,
     ) -> LossEvaluationResult:
         """Command only. The existing trade lock serializes evaluations and corrections.
 
@@ -183,6 +184,15 @@ class HebeltraderLossService:
                     position_id=position_id,
                     now=evaluated_at,
                 )
+                if acquisition_reason is not None and not inputs.closed:
+                    inputs = replace(
+                        inputs,
+                        problems=tuple(dict.fromkeys((*inputs.problems, acquisition_reason))),
+                        material={
+                            **inputs.material,
+                            "quote_acquisition": {"usable": False, "reason": acquisition_reason},
+                        },
+                    )
                 route, saved = inputs.saved.route, inputs.saved
                 status = None
                 if route is not None and saved.provider is not None:
@@ -304,6 +314,11 @@ class HebeltraderLossService:
                     "underlying_period": material["underlying_sessions"]["period"]["fingerprint"],
                     "outcome": decision.outcome,
                     "reasons": decision.reasons,
+                    **(
+                        {"quote_acquisition": material["quote_acquisition"]}
+                        if "quote_acquisition" in material
+                        else {}
+                    ),
                 }
             )
         )

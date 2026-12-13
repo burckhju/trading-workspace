@@ -1,5 +1,6 @@
 import { environment } from '../../../services/environment';
 import { requestJson } from '../../market/services/http';
+import type { PostTradeReviewContextResponse } from '../types/reviewContext';
 import type {
   ExitReviewDraftRequest,
   ExitReviewResponse,
@@ -15,6 +16,9 @@ function tradeUrl(tradeId: string, path: string): string {
 }
 
 export const postTradeApiClient = {
+  reviewContext: (tradeId: string, signal?: AbortSignal): Promise<PostTradeReviewContextResponse> =>
+    requestJson<PostTradeReviewContextResponse>(tradeUrl(tradeId, '/review-context'), { signal }),
+
   startObservation: (tradeId: string): Promise<ObservationResponse> =>
     requestJson<ObservationResponse>(tradeUrl(tradeId, '/observation'), {
       method: 'POST',

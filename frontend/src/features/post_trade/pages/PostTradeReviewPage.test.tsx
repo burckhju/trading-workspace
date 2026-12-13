@@ -14,6 +14,24 @@ import type {
 } from '../types/api';
 import { PostTradeReviewPage } from './PostTradeReviewPage';
 
+vi.mock('../components/PostTradeReviewOverview', () => ({
+  PostTradeReviewOverview: ({
+    tradeId,
+    refreshVersion,
+  }: {
+    tradeId: string;
+    refreshVersion: number;
+  }) => (
+    <section
+      aria-label="Plan, Verlauf und Ergebnis"
+      data-trade-id={tradeId}
+      data-refresh-version={refreshVersion}
+    >
+      Plan, Verlauf und Ergebnis
+    </section>
+  ),
+}));
+
 vi.mock('../../learning/services/materializationClient', () => ({
   ft011MaterializationClient: {
     status: vi.fn(),
@@ -201,12 +219,15 @@ describe('PostTradeReviewPage', () => {
     api.revalidateReview.mockResolvedValue(draft);
   });
 
-  it('shows 13/20 progress and separates Actual from Counterfactual evidence', async () => {
+  it('shows observation progress and the separate factual overview before assessment', async () => {
     renderPage();
 
     expect(await screen.findByText('13/20')).toBeInTheDocument();
-    expect(screen.getByText('Tatsächlicher Exit')).toBeInTheDocument();
-    expect(screen.getByText('Underlying-Nachbeobachtung')).toBeInTheDocument();
+    expect(screen.getByRole('region', { name: 'Plan, Verlauf und Ergebnis' })).toHaveAttribute(
+      'data-trade-id',
+      'trade-1',
+    );
+    expect(screen.queryByText('Realized gross P&L')).toBeNull();
   });
 
   it('clears both historical pins only when selecting another trade and preserves the report return context', async () => {
@@ -283,7 +304,7 @@ describe('PostTradeReviewPage', () => {
     renderPage();
 
     expect(await screen.findByText('20/20')).toBeInTheDocument();
-    expect(screen.getByRole('heading', { name: 'COMPLETED' })).toBeInTheDocument();
+    expect(screen.getByRole('heading', { name: 'Abgeschlossen' })).toBeInTheDocument();
   });
 
   it('shows the maturity boundary notice', async () => {
@@ -291,7 +312,7 @@ describe('PostTradeReviewPage', () => {
 
     expect(
       await screen.findByText(
-        /Warrant-Maturity begrenzt nicht die 20 Underlying-EOD-Beobachtungen/,
+        /Die Laufzeit des Optionsscheins begrenzt nicht die 20 Tagesbeobachtungen/,
       ),
     ).toBeInTheDocument();
   });
@@ -316,8 +337,25 @@ describe('PostTradeReviewPage', () => {
 
     const selects = screen.getAllByRole('combobox');
     expect(selects[1]).toHaveValue('NOT_ASSESSABLE');
+    expect(screen.getByRole('combobox', { name: 'Zeitpunkt des Ausstiegs' })).toHaveValue('GOOD');
+    expect(screen.getByRole('combobox', { name: 'Planbefolgung' })).toHaveDisplayValue(
+      'Nicht beurteilbar',
+    );
+    expect(screen.getByRole('combobox', { name: 'Risikoentscheidung' })).toHaveDisplayValue('Gut');
+    expect(screen.getByRole('combobox', { name: 'Gesamtbewertung' })).toHaveDisplayValue(
+      'Verbesserungsfähig',
+    );
+    expect(screen.queryByText('NOT_ASSESSABLE')).toBeNull();
+    expect(screen.queryByText('DRAFT')).toBeNull();
+    expect(screen.queryByText('CURRENT')).toBeNull();
+    expect(screen.getByText(/Die spätere Kursentwicklung dient dem Lernen/)).toBeVisible();
+    const overview = screen.getByRole('region', { name: 'Plan, Verlauf und Ergebnis' });
+    expect(
+      overview.compareDocumentPosition(screen.getByRole('combobox', { name: 'Planbefolgung' })) &
+        Node.DOCUMENT_POSITION_FOLLOWING,
+    ).toBeTruthy();
 
-    fireEvent.change(screen.getByLabelText('Review-Begründung'), {
+    fireEvent.change(screen.getByLabelText('Begründung der Ausstiegsbewertung'), {
       target: { value: 'Updated rationale' },
     });
 
@@ -351,7 +389,7 @@ describe('PostTradeReviewPage', () => {
     renderPage();
 
     const button = await screen.findByRole('button', {
-      name: 'Review finalisieren',
+      name: 'Bewertung finalisieren',
     });
 
     expect(button).toBeDisabled();
@@ -380,7 +418,7 @@ describe('PostTradeReviewPage', () => {
     renderPage();
 
     expect(
-      await screen.findByText('Finalisierte Reviews sind schreibgeschützt.'),
+      await screen.findByText('Finalisierte Bewertungen sind schreibgeschützt.'),
     ).toBeInTheDocument();
 
     expect(screen.queryByRole('button', { name: 'Entwurf speichern' })).not.toBeInTheDocument();
@@ -405,9 +443,11 @@ describe('PostTradeReviewPage', () => {
 
     renderPage();
 
-    expect(await screen.findByText(/Dieser Review ist STALE/)).toBeInTheDocument();
+    expect(
+      await screen.findByText(/Die Quellen dieser Bewertung sind veraltet/),
+    ).toBeInTheDocument();
 
-    fireEvent.click(screen.getByRole('button', { name: 'Review erneut prüfen' }));
+    fireEvent.click(screen.getByRole('button', { name: 'Bewertung erneut prüfen' }));
 
     await waitFor(() => expect(api.revalidateReview).toHaveBeenCalledWith('trade-1'));
   });
@@ -431,7 +471,7 @@ describe('PostTradeReviewPage', () => {
 
     renderPage();
 
-    expect(await screen.findByText('Review-Historie')).toBeInTheDocument();
+    expect(await screen.findByText('Bewertungshistorie')).toBeInTheDocument();
     expect(screen.getByText('Historical rationale')).toBeInTheDocument();
     expect(screen.getByText('Current rationale')).toBeInTheDocument();
   });
@@ -440,7 +480,7 @@ describe('PostTradeReviewPage', () => {
     renderPage();
 
     const button = await screen.findByRole('button', {
-      name: 'Als LearningEvidence materialisieren',
+      name: 'Als Lernbeleg übernehmen',
     });
 
     expect(button).toBeDisabled();
@@ -474,7 +514,7 @@ describe('PostTradeReviewPage', () => {
     renderPage();
 
     const button = await screen.findByRole('button', {
-      name: 'Als LearningEvidence materialisieren',
+      name: 'Als Lernbeleg übernehmen',
     });
     expect(button).toBeEnabled();
 
@@ -486,7 +526,7 @@ describe('PostTradeReviewPage', () => {
       'ft011-to-ft012:v2:trade-1:version-1',
       'version-1',
     );
-    expect(await screen.findByText('MATERIALIZED')).toBeInTheDocument();
+    expect(await screen.findByText('Als Lernbeleg übernommen')).toBeInTheDocument();
     expect(screen.getByText('learning-evidence-1')).toBeInTheDocument();
   });
 
@@ -505,7 +545,7 @@ describe('PostTradeReviewPage', () => {
         <PostTradeReviewPage onLearningStateChanged={onLearningStateChanged} />
       </MemoryRouter>,
     );
-    const button = await screen.findByRole('button', { name: 'Review finalisieren' });
+    const button = await screen.findByRole('button', { name: 'Bewertung finalisieren' });
     await waitFor(() => expect(button).toBeEnabled());
     fireEvent.click(button);
     await waitFor(() => expect(onLearningStateChanged).toHaveBeenCalledTimes(1));
@@ -529,7 +569,7 @@ describe('PostTradeReviewPage', () => {
     };
     api.review.mockResolvedValue(final);
     renderPage();
-    const check = await screen.findByRole('button', { name: 'Review-Quellenstand prüfen' });
+    const check = await screen.findByRole('button', { name: 'Bewertungsquellen prüfen' });
     await waitFor(() => expect(check).toBeEnabled());
     expect(api.revalidateReview).not.toHaveBeenCalled();
     expect(api.createReviewDraft).not.toHaveBeenCalled();
@@ -541,9 +581,13 @@ describe('PostTradeReviewPage', () => {
     api.revalidateReview.mockResolvedValue(stale);
     api.review.mockResolvedValue(stale);
     fireEvent.click(check);
-    await screen.findByText('Dieser Review ist STALE und muss erneut geprüft werden.');
+    await screen.findByText(
+      'Die Quellen dieser Bewertung sind veraltet und müssen erneut geprüft werden.',
+    );
     await waitFor(() =>
-      expect(screen.getByRole('button', { name: 'Neue Review-Version vorbereiten' })).toBeEnabled(),
+      expect(
+        screen.getByRole('button', { name: 'Neue Bewertungsversion vorbereiten' }),
+      ).toBeEnabled(),
     );
     expect(api.createReviewDraft).not.toHaveBeenCalled();
     const successor = {
@@ -554,9 +598,11 @@ describe('PostTradeReviewPage', () => {
     };
     api.createReviewDraft.mockResolvedValue(successor);
     api.review.mockResolvedValue(successor);
-    fireEvent.click(screen.getByRole('button', { name: 'Neue Review-Version vorbereiten' }));
+    fireEvent.click(screen.getByRole('button', { name: 'Neue Bewertungsversion vorbereiten' }));
     await waitFor(() => expect(api.createReviewDraft).toHaveBeenCalledOnce());
-    await waitFor(() => expect(screen.getByLabelText('Review-Begründung')).toBeEnabled());
+    await waitFor(() =>
+      expect(screen.getByLabelText('Begründung der Ausstiegsbewertung')).toBeEnabled(),
+    );
     expect(api.revalidateReview).toHaveBeenCalledWith('trade-1');
     expect(api.createReviewDraft).toHaveBeenCalledWith('trade-1');
     expect(api.finalizeReview).not.toHaveBeenCalled();
@@ -590,7 +636,7 @@ describe('PostTradeReviewPage', () => {
           // Observe the actual DOM before passive effects can disable it again.
           // This is the interaction window from the native lost-click trace.
           const button = screen.getByRole('button', {
-            name: 'Neue Review-Version vorbereiten',
+            name: 'Neue Bewertungsversion vorbereiten',
           });
           disabledAtParentCommit.push(button.hasAttribute('disabled'));
         }
@@ -608,14 +654,14 @@ describe('PostTradeReviewPage', () => {
         <EmbeddedReview />
       </MemoryRouter>,
     );
-    const check = await screen.findByRole('button', { name: 'Review-Quellenstand prüfen' });
+    const check = await screen.findByRole('button', { name: 'Bewertungsquellen prüfen' });
     await waitFor(() => expect(check).toBeEnabled());
     fireEvent.click(check);
     await waitFor(() => expect(api.review).toHaveBeenCalledTimes(3));
     expect(disabledAtParentCommit).toEqual([true]);
-    const prepare = screen.getByRole('button', { name: 'Neue Review-Version vorbereiten' });
+    const prepare = screen.getByRole('button', { name: 'Neue Bewertungsversion vorbereiten' });
     expect(prepare).toBeDisabled();
-    expect(screen.getByLabelText('Review-Begründung')).toBeDisabled();
+    expect(screen.getByLabelText('Begründung der Ausstiegsbewertung')).toBeDisabled();
     fireEvent.click(prepare);
     expect(api.createReviewDraft).not.toHaveBeenCalled();
 
@@ -625,7 +671,9 @@ describe('PostTradeReviewPage', () => {
     });
     await waitFor(() => expect(prepare).toBeEnabled());
     fireEvent.click(prepare);
-    await waitFor(() => expect(screen.getByLabelText('Review-Begründung')).toBeEnabled());
+    await waitFor(() =>
+      expect(screen.getByLabelText('Begründung der Ausstiegsbewertung')).toBeEnabled(),
+    );
     expect(screen.getByRole('heading', { name: 'Version 2' })).toBeVisible();
     expect(api.createReviewDraft).toHaveBeenCalledExactlyOnceWith('trade-1');
     expect(api.revalidateReview).toHaveBeenCalledExactlyOnceWith('trade-1');
@@ -647,7 +695,7 @@ describe('PostTradeReviewPage', () => {
       </MemoryRouter>
     );
     const mounted = render(view(0));
-    const check = await screen.findByRole('button', { name: 'Review-Quellenstand prüfen' });
+    const check = await screen.findByRole('button', { name: 'Bewertungsquellen prüfen' });
     await waitFor(() => expect(check).toBeEnabled());
     fireEvent.click(check);
     expect(check).toBeDisabled();
@@ -659,7 +707,9 @@ describe('PostTradeReviewPage', () => {
       await externalRead.promise;
     });
     expect(check).toBeDisabled();
-    expect(screen.getByRole('button', { name: 'Neue Review-Version vorbereiten' })).toBeDisabled();
+    expect(
+      screen.getByRole('button', { name: 'Neue Bewertungsversion vorbereiten' }),
+    ).toBeDisabled();
     expect(api.createReviewDraft).not.toHaveBeenCalled();
 
     api.review.mockResolvedValue(stale);
@@ -668,10 +718,14 @@ describe('PostTradeReviewPage', () => {
       await command.promise;
     });
     await waitFor(() =>
-      expect(screen.getByRole('button', { name: 'Neue Review-Version vorbereiten' })).toBeEnabled(),
+      expect(
+        screen.getByRole('button', { name: 'Neue Bewertungsversion vorbereiten' }),
+      ).toBeEnabled(),
     );
     expect(
-      screen.getByText('Dieser Review ist STALE und muss erneut geprüft werden.'),
+      screen.getByText(
+        'Die Quellen dieser Bewertung sind veraltet und müssen erneut geprüft werden.',
+      ),
     ).toBeVisible();
     expect(api.revalidateReview).toHaveBeenCalledExactlyOnceWith('trade-1');
   });
@@ -695,7 +749,9 @@ describe('PostTradeReviewPage', () => {
       </MemoryRouter>
     );
     const mounted = render(view(0));
-    const prepare = await screen.findByRole('button', { name: 'Neue Review-Version vorbereiten' });
+    const prepare = await screen.findByRole('button', {
+      name: 'Neue Bewertungsversion vorbereiten',
+    });
     await waitFor(() => expect(prepare).toBeEnabled());
     mounted.rerender(view(1));
     await waitFor(() => expect(api.observation).toHaveBeenCalledTimes(2));
@@ -715,7 +771,7 @@ describe('PostTradeReviewPage', () => {
     });
     await waitFor(() => expect(prepare).toBeDisabled());
     expect(screen.getByRole('alert')).toHaveTextContent('Die Daten konnten nicht geladen werden.');
-    expect(screen.queryByText('Post-Trade-Daten werden geladen …')).not.toBeInTheDocument();
+    expect(screen.queryByText('Daten zur Nachbereitung werden geladen …')).not.toBeInTheDocument();
     expect(api.createReviewDraft).not.toHaveBeenCalled();
     api.observation.mockResolvedValueOnce(complete);
     fireEvent.click(screen.getByRole('button', { name: 'Laden' }));
@@ -728,10 +784,8 @@ describe('PostTradeReviewPage', () => {
         <PostTradeReviewPage showMaterializationAction={false} />
       </MemoryRouter>,
     );
-    expect(await screen.findByText('FT-012 Handoff')).toBeInTheDocument();
-    expect(
-      screen.queryByRole('button', { name: 'Als LearningEvidence materialisieren' }),
-    ).toBeNull();
+    expect(await screen.findByText('Übergabe an Erkenntnisse')).toBeInTheDocument();
+    expect(screen.queryByRole('button', { name: 'Als Lernbeleg übernehmen' })).toBeNull();
     expect(materializationApi.materialize).not.toHaveBeenCalled();
   });
 
@@ -761,10 +815,10 @@ describe('PostTradeReviewPage', () => {
         <PostTradeReviewPage externalRefreshVersion={0} />
       </MemoryRouter>,
     );
-    const rationale = await screen.findByLabelText('Review-Begründung');
+    const rationale = await screen.findByLabelText('Begründung der Ausstiegsbewertung');
     await waitFor(() => expect(rationale).toBeEnabled());
     fireEvent.change(rationale, { target: { value: 'Meine noch nicht gespeicherte Begründung.' } });
-    fireEvent.change(screen.getByRole('combobox', { name: 'Timing' }), {
+    fireEvent.change(screen.getByRole('combobox', { name: 'Zeitpunkt des Ausstiegs' }), {
       target: { value: 'NOT_ASSESSABLE' },
     });
     let resolve!: (value: ExitReviewResponse) => void;
@@ -786,8 +840,10 @@ describe('PostTradeReviewPage', () => {
     });
     await waitFor(() => expect(rationale).toBeEnabled());
     expect(rationale).toHaveValue('Meine noch nicht gespeicherte Begründung.');
-    expect(screen.getByRole('combobox', { name: 'Timing' })).toHaveValue('NOT_ASSESSABLE');
-    fireEvent.click(screen.getByRole('button', { name: 'Review finalisieren' }));
+    expect(screen.getByRole('combobox', { name: 'Zeitpunkt des Ausstiegs' })).toHaveValue(
+      'NOT_ASSESSABLE',
+    );
+    fireEvent.click(screen.getByRole('button', { name: 'Bewertung finalisieren' }));
     await waitFor(() =>
       expect(api.updateReviewDraft).toHaveBeenCalledWith(
         'trade-1',
@@ -813,7 +869,7 @@ describe('PostTradeReviewPage', () => {
         <PostTradeReviewPage onNavigationStateChange={report} />
       </MemoryRouter>,
     );
-    const rationale = await screen.findByLabelText('Review-Begründung');
+    const rationale = await screen.findByLabelText('Begründung der Ausstiegsbewertung');
     await waitFor(() => expect(rationale).toBeEnabled());
     fireEvent.change(rationale, { target: { value: 'New interpretation' } });
     expect(report).toHaveBeenLastCalledWith({ dirty: true, pending: false });
@@ -839,7 +895,7 @@ describe('PostTradeReviewPage', () => {
       </MemoryRouter>
     );
     const view = render(element(0));
-    const rationale = await screen.findByLabelText('Review-Begründung');
+    const rationale = await screen.findByLabelText('Begründung der Ausstiegsbewertung');
     await waitFor(() => expect(rationale).toBeEnabled());
     fireEvent.change(rationale, { target: { value: 'My unsubmitted review' } });
     api.review.mockResolvedValue({
@@ -849,13 +905,13 @@ describe('PostTradeReviewPage', () => {
       rationale: 'Server revision',
     });
     view.rerender(element(1));
-    expect(await screen.findByText(/Der Reviewstand hat sich geändert/)).toBeVisible();
+    expect(await screen.findByText(/Der Bewertungsstand hat sich geändert/)).toBeVisible();
     expect(rationale).toHaveValue('My unsubmitted review');
     expect(screen.getByRole('button', { name: 'Entwurf speichern' })).toBeDisabled();
-    expect(screen.getByRole('button', { name: 'Review finalisieren' })).toBeDisabled();
+    expect(screen.getByRole('button', { name: 'Bewertung finalisieren' })).toBeDisabled();
     fireEvent.click(
       screen.getByRole('button', {
-        name: 'Revieweingaben verwerfen und gespeicherten Stand laden',
+        name: 'Bewertungseingaben verwerfen und gespeicherten Stand laden',
       }),
     );
     expect(rationale).toHaveValue('Server revision');
@@ -872,19 +928,19 @@ describe('PostTradeReviewPage', () => {
       </MemoryRouter>
     );
     const view = render(element(0));
-    const rationale = await screen.findByLabelText('Review-Begründung');
+    const rationale = await screen.findByLabelText('Begründung der Ausstiegsbewertung');
     await waitFor(() => expect(rationale).toBeEnabled());
     fireEvent.change(rationale, { target: { value: 'Local review survives' } });
     api.review.mockRejectedValue(new Error('read unavailable'));
     view.rerender(element(1));
-    expect(await screen.findByText(/Der Reviewstand hat sich geändert/)).toBeVisible();
+    expect(await screen.findByText(/Der Bewertungsstand hat sich geändert/)).toBeVisible();
     expect(rationale).toHaveValue('Local review survives');
     const reload = screen.getByRole('button', {
-      name: 'Revieweingaben verwerfen und gespeicherten Stand laden',
+      name: 'Bewertungseingaben verwerfen und gespeicherten Stand laden',
     });
     expect(reload).toBeDisabled();
     fireEvent.click(reload);
-    expect(screen.getByRole('button', { name: 'Review finalisieren' })).toBeDisabled();
+    expect(screen.getByRole('button', { name: 'Bewertung finalisieren' })).toBeDisabled();
     expect(api.finalizeReview).not.toHaveBeenCalled();
   });
 
@@ -900,7 +956,7 @@ describe('PostTradeReviewPage', () => {
       </MemoryRouter>
     );
     const view = render(element(0));
-    const rationale = await screen.findByLabelText('Review-Begründung');
+    const rationale = await screen.findByLabelText('Begründung der Ausstiegsbewertung');
     await waitFor(() => expect(rationale).toBeEnabled());
     fireEvent.change(rationale, { target: { value: 'Pending review' } });
     fireEvent.click(screen.getByRole('button', { name: 'Entwurf speichern' }));

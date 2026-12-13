@@ -16,7 +16,10 @@ from tests.integration.backend.test_trade_capture_safety import BASE, purchase
 from tests.integration.backend.test_usd_chf_currency_references import _migrate, _product_payload
 
 from app.core.config import Settings
-from app.features.market_data.persistence.models import WarrantProviderMappingModel
+from app.features.market_data.persistence.models import (
+    WarrantProviderMappingModel,
+    WarrantQuoteObservationModel,
+)
 from app.features.market_data.service.gettex_discovery import discover_gettex_route
 from app.features.position_monitoring.domain.indicative_policy import V2_POLICY
 from app.features.product.persistence.models import GettexSetupRequestModel, WarrantListingModel
@@ -74,8 +77,9 @@ async def coverage(client):
 
 
 @pytest.mark.parametrize("select_position_sources", [False, True], ids=["product", "position"])
-def test_saved_warrants_resume_after_source_failure_and_hsbc_review_stays_blocked(
-    indicative_database, monkeypatch, select_position_sources
+@pytest.mark.parametrize("initial_gettex_switch", [None, False], ids=["unset", "disabled"])
+def test_saved_warrants_resume_after_opt_in_and_source_failure_and_hsbc_review_stays_blocked(
+    indicative_database, monkeypatch, select_position_sources, initial_gettex_switch
 ):
     _migrate(indicative_database, "head")
 
@@ -92,7 +96,7 @@ def test_saved_warrants_resume_after_source_failure_and_hsbc_review_stays_blocke
                 "refresh": {
                     "enabled": True,
                     "auto_configure": False,
-                    "auto_configure_gettex": True,
+                    "auto_configure_gettex": initial_gettex_switch,
                     "auto_select_position_sources": select_position_sources,
                     "request_spacing_seconds": 1,
                 },
@@ -110,7 +114,7 @@ def test_saved_warrants_resume_after_source_failure_and_hsbc_review_stays_blocke
                         product_fields,
                         issuer,
                         isin,
-                        setup_reason="GETTEX_ROUTE_SETUP_PENDING",
+                        setup_reason="GETTEX_AUTOMATION_DISABLED",
                     )
                     for issuer, isin in zip(
                         ("BNP Paribas Synthetic", "HSBC Synthetic"), SYNTHETIC_ISINS, strict=True
@@ -119,11 +123,38 @@ def test_saved_warrants_resume_after_source_failure_and_hsbc_review_stays_blocke
                 assert {row["source_health"] for row in (await coverage(client)).values()} == {
                     "NO_VERIFIED_QUOTE_SOURCE"
                 }
+                # The requests already exist while only gettex automation is disabled.
+                expected_requests = {
+                    (UUID(product_id), isin)
+                    for (product_id, _), isin in zip(scopes, SYNTHETIC_ISINS, strict=True)
+                }
+                for _ in range(2):
+                    await creating_app.state.market_data_refresh.run_once()
+                    response = await client.get("/api/v1/market-data/refresh/status")
+                    assert response.status_code == 200, response.text
+                    status = response.json()
+                    assert status["enabled"] is True
+                    assert status["settings"]["auto_configure"] is False
+                    assert status["settings"]["gettex_setup_enabled"] is False
+                    assert not any(
+                        job["job"].startswith("GETTEX_MAPPING:") for job in status["jobs"]
+                    )
+                    async with creating_app.state.container.database.session_context() as session:
+                        pending = await session.execute(
+                            select(GettexSetupRequestModel.warrant_id, GettexSetupRequestModel.isin)
+                        )
+                        assert set(pending) == expected_requests
+                        assert not await session.scalar(select(WarrantProviderMappingModel.id))
+                        assert not await session.scalar(
+                            select(WarrantQuoteObservationModel.payload)
+                        )
         finally:
             await creating_app.state.container.close()
 
-        # A different app process sees committed requests, even after the creating app stopped.
-        app = create_application(settings)
+        # A backend restart loads only the gettex opt-in. No product input is repeated.
+        enabled_settings = settings.model_copy(deep=True)
+        enabled_settings.market_data.refresh.auto_configure_gettex = True
+        app = create_application(enabled_settings)
         runtime = app.state.market_data_refresh
         container = app.state.container
         requests = []
@@ -163,6 +194,21 @@ def test_saved_warrants_resume_after_source_failure_and_hsbc_review_stays_blocke
                     transport=httpx.ASGITransport(app=app), base_url="http://test"
                 ) as client,
             ):
+                status_response = await client.get("/api/v1/market-data/refresh/status")
+                assert status_response.status_code == 200, status_response.text
+                enabled = status_response.json()["settings"]
+                assert enabled["auto_configure"] is False
+                assert enabled["auto_configure_gettex"] is enabled["gettex_setup_enabled"] is True
+                for product_id, _ in scopes:
+                    detail = await client.get(
+                        "/api/v1/market-data/warrants/quote-coverage",
+                        params={"warrant_id": product_id},
+                    )
+                    assert detail.status_code == 200, detail.text
+                    (product,) = detail.json()["items"]
+                    assert product["coverage"] == "NO_USABLE_ROUTE"
+                    assert product["refresh_status"] == "NOT_SCHEDULED"
+                    assert "GETTEX_ROUTE_SETUP_PENDING" in product["discovery_reasons"]
                 with monkeypatch.context() as patch:
                     patch.setattr(container.gettex, "_client", feed)
                     await runtime.run_once()
@@ -173,6 +219,10 @@ def test_saved_warrants_resume_after_source_failure_and_hsbc_review_stays_blocke
                         )
                         for key in runtime.jobs
                     )
+                    for (product_id, _), isin in zip(scopes, SYNTHETIC_ISINS, strict=True):
+                        job = runtime.jobs[f"GETTEX_MAPPING:{product_id}:{isin}"]
+                        assert job["status"] == "ERROR"
+                        assert job["checked_at"] and job["next_run_at"] > job["checked_at"]
                     detail = await client.get(
                         "/api/v1/market-data/warrants/quote-coverage",
                         params={"warrant_id": scopes[0][0]},
@@ -192,6 +242,10 @@ def test_saved_warrants_resume_after_source_failure_and_hsbc_review_stays_blocke
                     clock += runtime.settings.discovery_interval_seconds + 1
                     await runtime.run_once()
                     assert requests == ["MUND", "MUND", "MUNC"]
+                    for (product_id, _), isin in zip(scopes, SYNTHETIC_ISINS, strict=True):
+                        job = runtime.jobs[f"GETTEX_MAPPING:{product_id}:{isin}"]
+                        assert job["status"] == "AVAILABLE"
+                        assert job["reason"] == "GETTEX_DISCOVERY_VERIFIED"
                     await runtime.run_once()
                     assert requests == ["MUND", "MUND", "MUNC"]
                 # Replaying the acknowledged job (e.g. post-commit restart) must reuse the mapping.
@@ -242,6 +296,15 @@ def test_saved_warrants_resume_after_source_failure_and_hsbc_review_stays_blocke
                             evidence["other_sha256"],
                         ) == served_files["MUNC"]
                     assert not await session.scalar(select(GettexSetupRequestModel.warrant_id))
+                    # Durable quote storage is a separate proof from the configured mapping.
+                    observations = (
+                        await session.scalars(select(WarrantQuoteObservationModel))
+                    ).all()
+                    assert len(observations) == 2
+                    assert {row.warrant_listing_id for row in observations} == {
+                        mapping.warrant_listing_id for mapping in mappings
+                    }
+                    assert {row.provider for row in observations} == {"GETTEX_DELAYED"}
                 report = await coverage(client)
                 if not select_position_sources:
                     for isin in SYNTHETIC_ISINS:

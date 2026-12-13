@@ -1,5 +1,6 @@
 """A missing public instrument must not stall unrelated portfolio observations."""
 
+import asyncio
 from datetime import timedelta
 from email.utils import format_datetime
 from types import SimpleNamespace
@@ -92,6 +93,7 @@ async def test_scheduler_processes_52_instruments_without_19_extra_global_backof
         client = FrankfurtSnapshotClient(public_settings(), client=http, timer=lambda: timer[0])
         pacer = SimpleNamespace(
             _next_request=0.0,
+            _frankfurt_pacing=asyncio.Lock(),
             timer=lambda: timer[0],
             settings=SimpleNamespace(request_spacing_seconds=15),
             container=SimpleNamespace(

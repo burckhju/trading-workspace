@@ -47,7 +47,11 @@ class FakeInstallation:
         *,
         scope: str = "DISABLED",
         previous_activation: bool = False,
+        gettex_opt_in: str | None = None,
+        notification_activation: bool = False,
     ) -> None:
+        self.notification_activation = notification_activation
+        self.targets = {tool.NOTIFICATIONS_KEY: "true"} if notification_activation else tool.TARGETS
         self.base = root / "synthetic Boerse"
         self.app = self.base / "trading-workspace-app"
         for relative in (
@@ -81,7 +85,9 @@ class FakeInstallation:
         backend.update(
             {
                 tool.SCOPE_KEY: scope,
-                tool.RUNNER_KEY: "true" if scope == "INDICATIVE_ENTRY_V1" else "false",
+                tool.RUNNER_KEY: (
+                    "true" if scope in {"INDICATIVE_ENTRY_V1", tool.SCOPE} else "false"
+                ),
                 tool.NOTIFICATIONS_KEY: "false",
                 "TRADING_WORKSPACE_POSITION_MONITORING__HEBELTRADER_SCOPE": "DISABLED",
                 "TRADING_WORKSPACE_MARKET_DATA__REFRESH__AUTO_CONFIGURE": "false",
@@ -89,6 +95,16 @@ class FakeInstallation:
                 "TRADING_WORKSPACE_MARKET_DATA__EODHD__API_KEY": SECRET.replace("$", "$$"),
             }
         )
+        if notification_activation:
+            backend.update(
+                {
+                    tool.TELEGRAM_PREFIX + "ENABLED": "true",
+                    tool.TELEGRAM_PREFIX + "BOT_TOKEN": SECRET.replace("$", "$$"),
+                    tool.TELEGRAM_PREFIX + "CHAT_ID": "synthetic-existing-recipient",
+                }
+            )
+        if gettex_opt_in is not None:
+            backend[legacy.GETTEX_AUTO_CONFIGURE] = gettex_opt_in
         for service, candidate in self.before["services"].items():
             candidate["image"] = f"trading-workspace-{service}:migration-{REVISION}"
         self.active_state = self.old
@@ -99,6 +115,14 @@ class FakeInstallation:
         self.fail_backup = False
         self.runtime_before: dict[str, Any] = {}
         self.runtime_after: dict[str, Any] = {}
+        self.preflight = {
+            "status": "PREFLIGHT_OK",
+            "read_only": True,
+            "message_sent": False,
+            "telegram_bot_verified": True,
+            "configured_recipient_verified": True,
+        }
+        self.preview: dict[str, Any] = {}
         self._update_live(self.before, self.old)
         for name in self.h.LEGACY_INPUTS:
             data = b"synthetic\n"
@@ -126,9 +150,15 @@ class FakeInstallation:
             elif name.endswith(".image"):
                 data = ("sha256:old-" + name.removesuffix(".image") + "\n").encode()
             self.h._write_private(self.old / name, data, exclusive=True)
+        if gettex_opt_in is not None:
+            self.h._write_private(
+                self.old / "gettex-opt-in",
+                (gettex_opt_in + "\n").encode(),
+                exclusive=True,
+            )
         seal = "".join(
             self.h._digest(self.h._read_private(self.old / name)) + "  " + name + "\n"
-            for name in sorted(self.h.LEGACY_INPUTS)
+            for name in sorted(self.h._deployment_inputs(self.old))
         )
         if previous_activation:
             old_tool = b"raise AssertionError('Synthetic previous tool must never execute')\n"
@@ -177,8 +207,8 @@ class FakeInstallation:
         candidate = copy.deepcopy(self.before)
         if state != self.old:
             lines = (state / "environment.env").read_text().splitlines()
-            assert all(key + "=" + value in lines for key, value in tool.TARGETS.items())
-            candidate["services"]["backend"]["environment"].update(tool.TARGETS)
+            assert all(key + "=" + value in lines for key, value in self.targets.items())
+            candidate["services"]["backend"]["environment"].update(self.targets)
         return candidate
 
     def run(self, command: list[str], **_kwargs: Any) -> bytes:
@@ -228,9 +258,22 @@ class FakeInstallation:
                 ]
             ).encode()
         if command[:2] == ["docker", "exec"]:
+            if command[4] == "-m":
+                assert self.notification_activation
+                assert command[2:6] == [
+                    "trading-workspace-backend-1",
+                    "python",
+                    "-m",
+                    "app.tools.monitoring_resume",
+                ]
+                assert command[6] in {"preflight", "review-preview"}
+                return json.dumps(
+                    self.preflight if command[6] == "preflight" else self.preview
+                ).encode()
             assert command[2:5] == ["trading-workspace-backend-1", "python", "-c"]
             assert "/health/ready" in command[5] and "/runtime/status" in command[5]
-            assert "/providers/" not in command[5] and "telegram" not in command[5]
+            assert "/providers/" not in command[5]
+            assert ("telegram" in command[5]) is self.notification_activation
             environment = self.config(self.active_state)["services"]["backend"]["environment"]
             active = self.active_state != self.old
             value = {
@@ -242,11 +285,13 @@ class FakeInstallation:
                     if environment[tool.SCOPE_KEY] == "INDICATIVE_ENTRY_V2"
                     else "indicative-entry-review-v1"
                 ),
-                "review_notifications_enabled": False,
+                "review_notifications_enabled": environment[tool.NOTIFICATIONS_KEY] == "true",
                 "last_cycle_completed_at": None,
                 "last_error": None,
                 "last_result": None,
             }
+            if self.notification_activation:
+                value.update(telegram_enabled=True, telegram_configured=True)
             value.update(self.runtime_after if active else self.runtime_before)
             return json.dumps(value).encode()
         if command[:2] == ["docker", "stop"]:
@@ -269,9 +314,13 @@ class FakeInstallation:
 def installation(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch, request: pytest.FixtureRequest
 ) -> FakeInstallation:
-    scope, previous_activation = getattr(request, "param", ("DISABLED", False))
+    scope, previous_activation, *gettex_opt_in = getattr(request, "param", ("DISABLED", False))
     return FakeInstallation(
-        tmp_path, monkeypatch, scope=scope, previous_activation=previous_activation
+        tmp_path,
+        monkeypatch,
+        scope=scope,
+        previous_activation=previous_activation,
+        gettex_opt_in=gettex_opt_in[0] if gettex_opt_in else None,
     )
 
 
@@ -417,7 +466,13 @@ def test_existing_enabled_review_delivery_requires_separate_review(
 
 @pytest.mark.parametrize(
     "installation",
-    [("DISABLED", False), ("INDICATIVE_ENTRY_V1", False), ("INDICATIVE_ENTRY_V1", True)],
+    [
+        ("DISABLED", False),
+        ("INDICATIVE_ENTRY_V1", False),
+        ("INDICATIVE_ENTRY_V1", True),
+        ("DISABLED", False, "false"),
+        ("INDICATIVE_ENTRY_V1", True, "true"),
+    ],
     indirect=True,
 )
 def test_prepare_then_apply_keeps_seals_images_data_and_normal_update_path(
@@ -451,6 +506,12 @@ def test_prepare_then_apply_keeps_seals_images_data_and_normal_update_path(
     assert f.h._line(state / "phase") == "completed"
     f.h._seal_entries(state, activation=True)
     assert f.h._previous_activation(state) is True
+    if "gettex-opt-in" in original:
+        assert (state / "gettex-opt-in").read_bytes() == original["gettex-opt-in"]
+        assert (
+            legacy.environment(f.live[0])[legacy.GETTEX_AUTO_CONFIGURE]
+            == original["gettex-opt-in"].decode().strip()
+        )
     assert len(f.mutations) == 3 and len(f.backups) == 4
     assert f.live[2]["Id"] == "id-database"
     assert all("--pull" in command and "never" in command for command in f.mutations[1:])

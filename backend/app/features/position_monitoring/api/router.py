@@ -4,6 +4,8 @@ from uuid import UUID
 from fastapi import APIRouter, Depends, HTTPException, Request, status
 
 from app.core.di import ApplicationContainer, get_container
+from app.features.market_data.domain.enums import MarketDataProvider
+from app.features.market_data.service.saved_daily_prices import SavedDailyPriceReader
 from app.features.position_monitoring.api.dtos import (
     DynamicStopResponse,
     MonitoringRuntimeStatusResponse,
@@ -18,6 +20,9 @@ from app.features.position_monitoring.api.dtos import (
     VontobelMarketsSourceHealthResponse,
 )
 from app.features.position_monitoring.api.iv import router as iv_router
+from app.features.position_monitoring.api.quote_acquisition import (
+    router as quote_acquisition_router,
+)
 from app.features.position_monitoring.api.risk import router as risk_router
 from app.features.position_monitoring.service.alert_projection import (
     PositionAlertProjectionService,
@@ -45,6 +50,7 @@ from app.features.position_monitoring.service.source_diagnostics import (
 
 router = APIRouter(prefix="/api/v1/position-monitoring", tags=["position-monitoring"])
 router.include_router(iv_router)
+router.include_router(quote_acquisition_router)
 
 
 @router.get("/runtime/status", response_model=MonitoringRuntimeStatusResponse)
@@ -81,7 +87,7 @@ async def get_monitoring_runtime_status(
 def _health_service(container: ApplicationContainer) -> PositionMonitoringHealthService:
     return PositionMonitoringHealthService(
         database=container.database,
-        market_data=container.eodhd.adapter if container.eodhd is not None else None,
+        market_data=SavedDailyPriceReader(container.database),
         max_completed_price_age_days=(
             container.settings.position_monitoring.max_completed_price_age_days
         ),
@@ -339,14 +345,25 @@ async def get_trade_alert_projection(
 async def get_trade_product_valuation(
     trade_id: UUID,
     container: Annotated[ApplicationContainer, Depends(get_container)],
+    quote_source: MarketDataProvider | None = None,
+    quote_listing_id: UUID | None = None,
 ) -> ProductPositionValuationResponse:
     """Return typed, transparent held-product valuation and analysis reference data."""
 
     service = ProductPositionValuationService(
         database=container.database,
-        quote_resolver=build_warrant_quote_resolver(container),
+        quote_resolver=build_warrant_quote_resolver(container, stored_only=True),
     )
-    value = await service.for_trade(trade_id)
+    if (quote_source is None) != (quote_listing_id is None):
+        raise HTTPException(
+            status_code=status.HTTP_422_UNPROCESSABLE_ENTITY,
+            detail="Quote source and listing must be specified together",
+        )
+    value = await service.for_trade(
+        trade_id,
+        quote_source=quote_source.value if quote_source is not None else None,
+        quote_listing_id=quote_listing_id,
+    )
     if value is None:
         raise HTTPException(
             status_code=status.HTTP_404_NOT_FOUND,
@@ -365,6 +382,7 @@ async def get_trade_product_valuation(
         ask=value.ask,
         currency=value.currency,
         quote_observed_at=value.quote_observed_at,
+        quote_original_bid_at=value.quote_original_bid_at,
         quote_age_seconds=value.quote_age_seconds,
         max_quote_age_seconds=value.max_quote_age_seconds,
         market_value=value.market_value,

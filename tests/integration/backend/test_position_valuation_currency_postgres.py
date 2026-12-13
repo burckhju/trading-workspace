@@ -120,8 +120,12 @@ class CachedQuotes:
 def _install_cached_quotes(monkeypatch: pytest.MonkeyPatch) -> CachedQuotes:
     provider = CachedQuotes()
     resolver = MultiSourceWarrantQuoteResolver((NamedWarrantQuoteSource("EODHD", provider),))
-    monkeypatch.setattr(monitoring_api, "build_warrant_quote_resolver", lambda _: resolver)
-    monkeypatch.setattr(workspace_api, "build_warrant_quote_resolver", lambda _: resolver)
+    monkeypatch.setattr(
+        monitoring_api, "build_warrant_quote_resolver", lambda _, *, stored_only: resolver
+    )
+    monkeypatch.setattr(
+        workspace_api, "build_warrant_quote_resolver", lambda _, *, stored_only: resolver
+    )
     # This controlled route is the only allowed route. Real identity, persistence
     # and automatic source selection still run inside the existing owner command.
     monkeypatch.setattr(
@@ -526,7 +530,9 @@ def test_depot_replaces_earlier_quantity_with_its_actual_valuation_basis(
     _migrate(valuation_database, "head")
     quotes = _install_cached_quotes(monkeypatch)
     if availability == "provider_unavailable":
-        monkeypatch.setattr(workspace_api, "build_warrant_quote_resolver", lambda _: None)
+        monkeypatch.setattr(
+            workspace_api, "build_warrant_quote_resolver", lambda _, *, stored_only: None
+        )
     elif availability == "source_unavailable":
         monkeypatch.setattr(
             capture_dependencies, "_allowed_warrant_quote_providers", lambda _: frozenset()

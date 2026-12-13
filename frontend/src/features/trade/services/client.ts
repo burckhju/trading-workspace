@@ -10,6 +10,7 @@ import type {
   ExecutionCurrencyPreviewContext,
   ExecutionCurrencyPreviewTime,
   ExecutionCurrencyResolution,
+  ExternalPurchaseRequest,
   InitialPurchaseRequest,
   InitialPurchaseResponse,
   PlanPurchaseRequest,
@@ -125,6 +126,12 @@ export const tradeManagementApiClient = {
 
   purchaseFromPlan: (request: PlanPurchaseRequest): Promise<InitialPurchaseResponse> =>
     requestJson<InitialPurchaseResponse>(`${tradePositionUrl}/purchases/from-plan`, {
+      method: 'POST',
+      body: { ...request, price_per_unit: normalizeDecimal(request.price_per_unit) },
+    }),
+
+  purchaseExternal: (request: ExternalPurchaseRequest): Promise<InitialPurchaseResponse> =>
+    requestJson<InitialPurchaseResponse>(`${tradePositionUrl}/purchases/external`, {
       method: 'POST',
       body: { ...request, price_per_unit: normalizeDecimal(request.price_per_unit) },
     }),

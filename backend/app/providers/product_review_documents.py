@@ -1,7 +1,9 @@
 """Bounded original PRIIPs extraction; no quotes, consent gates or historical claims."""
 
 import re
+from dataclasses import dataclass
 from datetime import date
+from decimal import Decimal, InvalidOperation
 from io import BytesIO
 from urllib.parse import urlparse
 
@@ -16,9 +18,195 @@ from app.features.product.domain.review_evidence import (
     ProductPaymentQualifier,
 )
 
-PARSER_VERSION = "current-product-document-v2"
-REPARSEABLE_PARSER_VERSIONS = frozenset({"current-product-document-v1"})
+PARSER_VERSION = "current-product-document-v3"
+REPARSEABLE_PARSER_VERSIONS = frozenset(
+    {"current-product-document-v1", "current-product-document-v2"}
+)
 MAX_BYTES = 2_000_000
+
+# Only values in labelled fields are onboarding facts. In particular a product
+# name, investment example or hypothetical payoff is not a terms table.
+_FIELD_LABELS = (
+    r"Produktname|Produktbezeichnung|Name des Produkts|Emittent(?:in)?|Hersteller|"
+    r"WKN|Produkt-ISIN|ISIN des Produkts|ISIN|"
+    r"Basiswert(?:-ISIN)?|ISIN des Basiswerts|Name des Basiswerts|Basiswertname|"
+    r"Währung des Basiswerts|Basiswertwährung|Optionsart|Optionstyp|"
+    r"Optionsrichtung|Produkttyp|Basispreis|Ausübungspreis|Basispreiswährung|"
+    r"Währung des Basispreises|Bezugsverhältnis|Währung des Produkts|Festgelegte Währung|"
+    r"Kursnotierung|Notierung|Referenzstelle|Maßgebliche Börse|Finaler Bewertungstag|"
+    r"Bewertungstag|Ausübungszeitraum|Ausübungsfrist|Fälligkeitstag|Finaler Zahltag|"
+    r"Rückzahlungstermin|Letzter (?:Börsen)?handelstag|Letzter Handelstag|"
+    r"Handelsplatz des letzten Handelstags|Was ist dieses Produkt"
+)
+
+
+def _label_values(text: str, label: str) -> set[str]:
+    """Stop at a printed field/line boundary, never synthesize an identifying name."""
+    return {
+        " ".join(value.strip().split())
+        for value in re.findall(
+            rf"\b(?:{label})\s*:\s*([^\n;]+?)" rf"(?=\s+\b(?:{_FIELD_LABELS})\b\s*:|[\n;]|$)",
+            text,
+            re.I,
+        )
+    }
+
+
+def _one_field(
+    values: set[str],
+    key: str,
+    issues: list[str],
+    conflicts: dict[str, tuple[str, ...]],
+    field: str,
+) -> str | None:
+    if len(values) > 1:
+        issues.append(f"PRODUCT_DOCUMENT_{key}_CONFLICT")
+        conflicts[field] = tuple(sorted(values))
+        return None
+    return next(iter(values)) if values else None
+
+
+def _number(value: str) -> Decimal | None:
+    """Recognize explicit decimal notation without guessing an ambiguous separator."""
+    if re.fullmatch(r"(?:[0-9]+|[0-9]{1,3}(?:\.[0-9]{3})+),[0-9]+", value):
+        value = value.replace(".", "").replace(",", ".")
+    elif re.fullmatch(r"[0-9]+(?:\.[0-9]+)?", value) is None or re.fullmatch(
+        r"[1-9][0-9]*\.[0-9]{3}", value
+    ):
+        return None
+    try:
+        return Decimal(value)
+    except InvalidOperation:
+        return None
+
+
+@dataclass(frozen=True, slots=True)
+class _MasterData:
+    display_name: str | None
+    wkn: str | None
+    issuer_name: str | None
+    underlying_name: str | None
+    direction: str | None
+    strike: Decimal | None
+    strike_currency: str | None
+    ratio: Decimal | None
+    last_trading_on: date | None
+    last_trading_mic: str | None
+    underlying_currency: str | None
+    issues: tuple[str, ...]
+    conflicts: tuple[tuple[str, tuple[str, ...]], ...]
+
+
+def _master_data(text: str) -> _MasterData:
+    issues: list[str] = []
+    conflicts: dict[str, tuple[str, ...]] = {}
+    names = []
+    for label, key, field in (
+        (
+            r"Produktname|Produktbezeichnung|Name des Produkts",
+            "DISPLAY_NAME",
+            "display_name",
+        ),
+        (r"WKN", "WKN", "wkn"),
+        (r"Emittent(?:in)?", "ISSUER_NAME", "issuer_name"),
+        (r"Name des Basiswerts|Basiswertname", "UNDERLYING_NAME", "underlying_name"),
+    ):
+        value = _one_field(_label_values(text, label), key, issues, conflicts, field)
+        if value is not None and (len(value) > 200 or not value):
+            issues.append(f"PRODUCT_DOCUMENT_{key}_INVALID")
+            value = None
+        if key == "WKN" and value is not None and not re.fullmatch(r"[A-Z0-9]{6}", value):
+            issues.append("PRODUCT_DOCUMENT_WKN_INVALID")
+            value = None
+        names.append(value)
+    direction_values = _label_values(text, r"Optionsart|Optionstyp|Optionsrichtung|Produkttyp")
+    directions = {
+        value.upper().removesuffix(" OPTIONSSCHEIN")
+        for value in direction_values
+        if re.fullmatch(r"(?:Call|Put)(?: Optionsschein)?", value, re.I)
+    }
+    direction = _one_field(directions, "OPTION_DIRECTION", issues, conflicts, "option_direction")
+    if any(
+        re.fullmatch(r"(?:Call|Put)(?: Optionsschein)?", value, re.I) is None
+        for value in direction_values
+    ):
+        issues.append("PRODUCT_DOCUMENT_OPTION_DIRECTION_UNPROVEN")
+        direction = None
+    strike_values = _label_values(text, r"Basispreis|Ausübungspreis")
+    prices: set[Decimal] = set()
+    currencies = _label_values(text, r"Basispreiswährung|Währung des Basispreises")
+    for value in strike_values:
+        match = re.fullmatch(r"([0-9][0-9.,]*)(?:\s+([A-Z]{3}))?", value)
+        number = _number(match[1]) if match else None
+        if number is None:
+            issues.append("PRODUCT_DOCUMENT_STRIKE_UNPROVEN")
+        else:
+            prices.add(number)
+            if match is not None and match[2]:
+                currencies.add(match[2])
+    strike = next(iter(prices)) if len(prices) == 1 else None
+    if len(prices) > 1:
+        issues.append("PRODUCT_DOCUMENT_STRIKE_CONFLICT")
+        conflicts["strike"] = tuple(sorted(str(value) for value in prices))
+    if "PRODUCT_DOCUMENT_STRIKE_UNPROVEN" in issues:
+        strike = None
+    currency = _one_field(currencies, "STRIKE_CURRENCY", issues, conflicts, "strike_currency_code")
+    if currency is not None and not re.fullmatch(r"[A-Z]{3}", currency):
+        issues.append("PRODUCT_DOCUMENT_STRIKE_CURRENCY_UNPROVEN")
+        currency = None
+    ratios = {_number(value) for value in _label_values(text, r"Bezugsverhältnis")}
+    ratio = next(iter(ratios)) if len(ratios) == 1 else None
+    if None in ratios or (ratio is not None and ratio <= 0):
+        issues.append("PRODUCT_DOCUMENT_RATIO_UNPROVEN")
+        ratio = None
+    elif len(ratios) > 1:
+        issues.append("PRODUCT_DOCUMENT_RATIO_CONFLICT")
+        conflicts["ratio"] = tuple(sorted(str(value) for value in ratios))
+    last = _one_field(
+        _label_values(text, r"Letzter Börsenhandelstag|Letzter Handelstag"),
+        "LAST_TRADING_DAY",
+        issues,
+        conflicts,
+        "last_trading_on",
+    )
+    last_on = _one_date(r"^(\d{2}\.\d{2}\.\d{4})$", last) if last else None
+    if last is not None and last_on is None:
+        issues.append("PRODUCT_DOCUMENT_LAST_TRADING_DAY_UNPROVEN")
+    mic = _one_field(
+        _label_values(text, "Handelsplatz des letzten Handelstags"),
+        "LAST_TRADING_VENUE",
+        issues,
+        conflicts,
+        "last_trading_venue_mic",
+    )
+    if mic is not None and re.fullmatch(r"[A-Z0-9]{4}", mic) is None:
+        issues.append("PRODUCT_DOCUMENT_LAST_TRADING_VENUE_UNPROVEN")
+        mic = None
+    underlying_currency = _one_field(
+        _label_values(text, r"Währung des Basiswerts|Basiswertwährung"),
+        "UNDERLYING_CURRENCY",
+        issues,
+        conflicts,
+        "underlying_currency",
+    )
+    if underlying_currency is not None and re.fullmatch(r"[A-Z]{3}", underlying_currency) is None:
+        issues.append("PRODUCT_DOCUMENT_UNDERLYING_CURRENCY_UNPROVEN")
+        underlying_currency = None
+    return _MasterData(
+        names[0],
+        names[1],
+        names[2],
+        names[3],
+        direction,
+        strike,
+        currency,
+        ratio,
+        last_on,
+        mic,
+        underlying_currency,
+        tuple(issues),
+        tuple(conflicts.items()),
+    )
 
 
 def kid_url(issuer: str, isin: str) -> str | None:
@@ -68,19 +256,21 @@ def _one_date(pattern: str, text: str) -> date | None:
 
 def _payment_date(
     text: str, host: str
-) -> tuple[date | None, ProductPaymentBasis | None, ProductPaymentQualifier | None]:
+) -> tuple[date | None, ProductPaymentBasis | None, ProductPaymentQualifier | None, set[str]]:
     """Only a date printed in the same labelled payment field, never date arithmetic."""
     payment = None
     basis: ProductPaymentBasis | None = None
     qualifier: ProductPaymentQualifier | None = None
+    printed_dates: set[str] = set()
     if host == "kid.bnpparibas.com":
-        payment = _one_date(r"\bFälligkeitstag\s*:?\s*(\d{2}\.\d{2}\.\d{4})\b", text)
+        pattern = r"\bFälligkeitstag\s*:?\s*(\d{2}\.\d{2}\.\d{4})\b"
+        payment = _one_date(pattern, text)
+        printed_dates = set(re.findall(pattern, text, re.I))
         basis = "MATURITY_PAYMENT_DAY"
     elif host == "www.onemarkets.de":
-        payment = _one_date(
-            r"\bFinaler Zahltag(?:\s*\(Fälligkeit\))?\s*:?\s*(\d{2}\.\d{2}\.\d{4})\b",
-            text,
-        )
+        pattern = r"\bFinaler Zahltag(?:\s*\(Fälligkeit\))?\s*:?\s*(\d{2}\.\d{2}\.\d{4})\b"
+        payment = _one_date(pattern, text)
+        printed_dates = set(re.findall(pattern, text, re.I))
         basis = "FINAL_PAYMENT_DAY"
     else:
         # The observed JPM original spells the qualifier "voraussichtich".
@@ -93,6 +283,7 @@ def _payment_date(
             text,
             re.I,
         )
+        printed_dates = {value for _, value in fields}
         if len({value for _, value in fields}) == 1:
             payment = _one_date(r"(\d{2}\.\d{2}\.\d{4})", fields[0][1])
             prefixes = " ".join(prefix.casefold() for prefix, _ in fields)
@@ -106,11 +297,13 @@ def _payment_date(
         payment,
         basis if payment is not None else None,
         (qualifier or "DOCUMENTED_DATE") if payment is not None else None,
+        printed_dates,
     )
 
 
 def extract_kid_text(text: str, *, isin: str, source_url: str) -> ExtractedProductFacts:
     """Recognize only observed labeled fields, never investment/ratio example amounts."""
+    master = _master_data(text)
     text = " ".join(text.split())
     if (
         not is_canonical_isin(isin)
@@ -128,9 +321,31 @@ def extract_kid_text(text: str, *, isin: str, source_url: str) -> ExtractedProdu
     }:
         raise ValueError("PRODUCT_DOCUMENT_SOURCE_UNSUPPORTED")
     assert host is not None
+    if source_url not in {
+        kid_url(issuer, isin)
+        for issuer in ("JPMorgan", "BNP Paribas", "Société Générale", "UniCredit")
+    }:
+        raise ValueError("PRODUCT_DOCUMENT_SOURCE_BINDING_MISMATCH")
+    labelled_product_isins = set(
+        re.findall(r"\b(?:Produkt-ISIN|ISIN des Produkts)\s*:\s*([A-Z0-9]{12})\b", text)
+    )
+    for match in re.finditer(r"(?<![A-Za-z0-9-])ISIN\s*:\s*([A-Z0-9]{12})\b", text):
+        prefix = text[max(0, match.start() - 40) : match.start()]
+        if re.search(r"\bBasiswert\s*:?\s+$", prefix, re.I):
+            continue
+        labelled_product_isins.add(match[1])
+    if labelled_product_isins and labelled_product_isins != {isin}:
+        raise ValueError("PRODUCT_DOCUMENT_IDENTITY_UNVERIFIED")
+    field_conflicts = dict(master.conflicts)
+    # A comparison/example ISIN elsewhere in a KID is not its underlying. Only
+    # an explicitly bound identity label is admissible for an automatic match.
     underlyings = {
         value
-        for value in re.findall(r"\b[A-Z]{2}[A-Z0-9]{9}[0-9]\b", text)
+        for value in re.findall(
+            r"\b(?:Basiswert(?:-ISIN|\s+ISIN)?|ISIN des Basiswerts)\s*:?\s*"
+            r"([A-Z]{2}[A-Z0-9]{9}[0-9])\b",
+            text,
+        )
         if value != isin and is_canonical_isin(value)
     }
     currency_matches = set(
@@ -140,11 +355,8 @@ def extract_kid_text(text: str, *, isin: str, source_url: str) -> ExtractedProdu
         )
     )
     currency = next(iter(currency_matches)) if len(currency_matches) == 1 else None
-    unit = (
-        "CURRENCY_PER_WARRANT"
-        if re.search(r"(?:Kursnotierung|Notierung)\s*:?\s*Stücknotiz\b", text)
-        else None
-    )
+    units = set(re.findall(r"(?:Kursnotierung|Notierung)\s*:?\s*(Stücknotiz|Prozentnotiz)\b", text))
+    unit = "CURRENCY_PER_WARRANT" if units == {"Stücknotiz"} else None
     venues = set()
     if re.search(r"(?:Referenzstelle|Maßgebliche Börse)\s*:?\s*New York Stock Exchange", text):
         venues.add("XNYS")
@@ -152,14 +364,20 @@ def extract_kid_text(text: str, *, isin: str, source_url: str) -> ExtractedProdu
         venues.add("XETR")
     maturity = None
     end_basis: ProductEndBasis | None = None
+    end_values: set[str] = set()
     if host == "kid.bnpparibas.com":
-        maturity = _one_date(
-            r"Bewertungstag Der Ausübungstag bzw\. der (\d{2}\.\d{2}\.\d{4})", text
+        end_values = set(
+            re.findall(
+                r"Bewertungstag\s*:?\s*(?:Der Ausübungstag bzw\. der\s*)?" r"(\d{2}\.\d{2}\.\d{4})",
+                text,
+            )
         )
         end_basis = "VALUATION_OR_EXERCISE_DAY"
     elif host == "www.onemarkets.de":
-        maturity = _one_date(r"Finaler Bewertungstag (\d{2}\.\d{2}\.\d{4})", text)
+        end_values = set(re.findall(r"Finaler Bewertungstag\s*:?\s*(\d{2}\.\d{2}\.\d{4})", text))
         end_basis = "FINAL_VALUATION_DAY"
+    if len(end_values) == 1:
+        maturity = _one_date(r"(\d{2}\.\d{2}\.\d{4})", next(iter(end_values)))
     # Dates expressed as month names are parsed only in the exercise-period field.
     if host in {"www.jpmorgan-key-information-documents.com", "kid.sgmarkets.com"}:
         months = {
@@ -191,15 +409,30 @@ def extract_kid_text(text: str, *, isin: str, source_url: str) -> ExtractedProdu
             dates = re.findall(r"(\d{1,2})\. (" + "|".join(months) + r") (\d{4})", period[1])
             if len(dates) == 2:
                 day, month, year = dates[-1]
-                ends.add(date(int(year), months[month], int(day)))
+                try:
+                    ends.add(date(int(year), months[month], int(day)))
+                except ValueError:
+                    continue
         maturity = next(iter(ends)) if len(ends) == 1 else None
+        end_values = {value.strftime("%d.%m.%Y") for value in ends}
         end_basis = "EXERCISE_PERIOD_END"
-    payment, payment_basis, payment_qualifier = _payment_date(text, host)
-    issues: tuple[str, ...] = (
-        () if len(underlyings) == 1 else ("PRODUCT_DOCUMENT_UNDERLYING_AMBIGUOUS",)
-    )
+    payment, payment_basis, payment_qualifier, payment_values = _payment_date(text, host)
+    issues = list(master.issues)
+    for key, field, values in (
+        ("UNDERLYING", "underlying_isin", underlyings),
+        ("CURRENCY", "product_currency", currency_matches),
+        ("REFERENCE_VENUE", "reference_venue_mic", venues),
+        ("UNIT", "price_unit", units),
+        ("PRODUCT_END", "product_end_on", end_values),
+        ("PAYMENT", "payment_on", payment_values),
+    ):
+        if len(values) > 1:
+            issues.append(f"PRODUCT_DOCUMENT_{key}_CONFLICT")
+            field_conflicts[field] = tuple(sorted(values))
+    if len(underlyings) != 1:
+        issues.append("PRODUCT_DOCUMENT_UNDERLYING_AMBIGUOUS")
     if maturity is not None and payment is not None and payment < maturity:
-        issues += ("PRODUCT_DOCUMENT_PAYMENT_BEFORE_END",)
+        issues.append("PRODUCT_DOCUMENT_PAYMENT_BEFORE_END")
     return ExtractedProductFacts(
         isin=isin,
         underlying_isin=next(iter(underlyings)) if len(underlyings) == 1 else None,
@@ -207,12 +440,24 @@ def extract_kid_text(text: str, *, isin: str, source_url: str) -> ExtractedProdu
         unit=unit,
         reference_venue_mic=next(iter(venues)) if len(venues) == 1 else None,
         maturity_on=maturity,
-        issues=issues,
+        issues=tuple(dict.fromkeys(issues)),
         product_end_on=maturity,
         product_end_basis=end_basis if maturity is not None else None,
         payment_on=payment,
         payment_basis=payment_basis,
         payment_qualifier=payment_qualifier,
+        display_name=master.display_name,
+        wkn=master.wkn,
+        issuer_name=master.issuer_name,
+        underlying_name=master.underlying_name,
+        underlying_currency=master.underlying_currency,
+        option_direction=master.direction,
+        strike=master.strike,
+        strike_currency_code=master.strike_currency,
+        ratio=master.ratio,
+        last_trading_on=master.last_trading_on,
+        last_trading_venue_mic=master.last_trading_mic,
+        field_conflicts=tuple(field_conflicts.items()),
     )
 
 

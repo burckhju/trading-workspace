@@ -11,7 +11,7 @@ from alembic.script import ScriptDirectory
 
 from app.database.base import Base
 
-PATH = Path(__file__).parents[5] / "backend/migrations/versions/20261209_0065_plan_purchase.py"
+PATH = Path(__file__).parents[5] / "backend/migrations/versions/20261213_0066_plan_purchase.py"
 LEGACY_PATH = PATH.with_name("20260817_0014_ft009_trade_position_persistence.py")
 
 
@@ -42,7 +42,7 @@ def historical_origin_constraint_name():
 
 def test_origin_constraint_name_matches_the_entire_migration_history():
     scripts = ScriptDirectory(str(PATH.parent.parent))
-    history = list(scripts.walk_revisions(base="base", head="20261209_0064"))
+    history = list(scripts.walk_revisions(base="base", head="20261211_0065"))
     changes = [
         revision.revision
         for revision in history
@@ -50,6 +50,13 @@ def test_origin_constraint_name_matches_the_entire_migration_history():
     ]
     assert changes == ["20260817_0014"]
     assert historical_origin_constraint_name() == "ck_trades_ck_trades_origin_provenance"
+
+
+def test_plan_purchase_follows_published_onboarding_without_a_parallel_head():
+    scripts = ScriptDirectory(str(PATH.parent.parent))
+    assert scripts.get_heads() == ["20261213_0066"]
+    assert scripts.get_revision("20261213_0066").down_revision == "20261211_0065"
+    assert scripts.get_revision("20261211_0065").down_revision == "20261209_0064"
 
 
 def test_upgrade_only_replaces_the_exact_existing_origin_constraint():

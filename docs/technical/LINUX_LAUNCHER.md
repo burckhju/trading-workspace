@@ -84,6 +84,209 @@ Er prüft die unveränderte alte Installation, bewahrt den gescheiterten Vorgang
 und verwendet anschließend erneut diesen unveränderten Starter. Andere
 Fehlerphasen bleiben außerhalb dieses begrenzten Wiederaufnahmewegs.
 
+## gettex-Einrichtung einmal ausdrücklich aktivieren
+
+Dieser Weg ergänzt die bereits vorhandene ISIN-Einrichtung aus PR #388. Er ist
+für eine verwaltete Installation mit laufendem Refresh und bereits für
+Privatnutzung aktiviertem gettex-Provider bestimmt. Bereits wartende gültige
+Einrichtungsaufträge bleiben erhalten und werden vom normalen Hintergrundlauf
+aufgenommen; Produkte und ISINs werden dafür nicht erneut erfasst.
+
+**Vorbereitete Auslieferung v1.5.64:** Der Nutzer hat Merge und PC-Bereitstellung
+freigegeben. Der [Versionsschnitt](../releases/V1.5.64-MANAGED-GETTEX-OPT-IN.md)
+enthält diesen Aktivierungsweg und benötigt eigene erfolgreiche PR- und
+Main-Prüfungen. Der veröffentlichte Tag `v1.5.63` enthält ihn noch nicht. Erst
+nach Veröffentlichung von `v1.5.64` durch den vorhandenen Publisher und
+Rücklesen seines vollständigen Commits den dazu qualifizierten Launcher aus
+diesem exakt geprüften Stand außerhalb des Programmordners speichern und mit
+`bash /pfad/zum/geprueften/trading-workspace.sh install` installieren. Die
+Release-Übergabe liefert Tag, vollständigen Commit und die passenden Befehle.
+Vorbereitung und Veröffentlichung belegen keine Installation oder Aktivierung
+auf dem PC. Die folgende Zeile beschreibt ausschließlich die Syntax:
+
+```text
+trading-workspace update TAG VOLLSTAENDIGER_GEPRUEFTER_COMMIT_SHA --enable-gettex
+```
+
+Das Flag ist die ausdrückliche Zustimmung zu genau
+`TRADING_WORKSPACE_MARKET_DATA__REFRESH__AUTO_CONFIGURE_GETTEX=true`. Es ändert
+den allgemeinen Schalter `AUTO_CONFIGURE` nicht; gettex wird auch bei dessen
+Wert `false` eingerichtet. Provideraktivierung und Privatnutzungsbestätigung,
+andere Automatik- und Benachrichtigungseinstellungen, Depotdaten, Volumes und
+manuelle Zuordnungen behalten ihren bisherigen Zustand. Stopps, Ziele,
+Ausstiegshandelsplätze und Buchungen sind nicht Teil dieses Schritts.
+
+Der Launcher verwendet seine bestehende Vorbereitung, Sicherung und Anwendung.
+Der neue Zustand bindet das Opt-in und die effektiv gerenderte Konfiguration;
+der Konfigurationsvergleich erlaubt nur diese ausdrücklich angeforderte
+Änderung. Helper-Prüfsummen und die übrigen Vergleiche bleiben verbindlich.
+Deshalb gehören weder ein zusätzliches Compose-Overlay außerhalb des Launchers
+noch eine nur beim Start gesetzte Shellvariable zu diesem Verfahren.
+
+Ein normales `update TAG COMMIT` erhält einen fehlenden, ausgeschalteten oder
+eingeschalteten gettex-Schalter unverändert. Nach dem Opt-in reicht für spätere
+Releases wieder dieser normale Updatebefehl. Wiederholtes `--enable-gettex`
+ändert keine weitere Einstellung und erzeugt keinen zweiten Produktauftrag;
+bei identischem bereits installiertem Release und geladenem `true` entfällt
+auch eine weitere Bereitstellung. Wird ein noch ausgeschalteter Schalter bei
+gleicher Programmversion aktiviert, verwendet die Vorbereitung die exakt
+geprüften vorhandenen Releaseimages, ohne deren Tags neu zu bauen. Sicherung,
+Konfigurationsprüfung und reguläre Anwendung bleiben erhalten. Die drei
+Anwendungscontainer werden dabei mit diesen Images neu erstellt, damit ihre
+Compose-Herkunft auf den neuen Zustand zeigt; der Datenbankcontainer bleibt
+erhalten. Abweichende Image-IDs oder Revisionslabels führen zum Abbruch. Der
+versiegelte Datensatz `gettex-opt-in` zeichnet die Zustimmung zum jeweiligen
+Vorgang auf. Bei einem normalen Folgeupdate steht er auf `false`, während die
+wirksame Einstellung in
+`preserve.json` weiterhin `true` bleibt.
+
+Ein fehlgeschlagener Opt-in-Vorgang behält `pending` und seine Diagnose und
+benötigt eine gezielte Prüfung. Der bisherige begrenzte Recoveryhelfer
+verweigert dessen automatische Wiederholung: Er darf die ausdrückliche
+Aktivierungsabsicht nicht durch ein Update ohne Flag verlieren. Auch eine
+Aktivierung bei gleicher Programmversion und ein Wechsel des Helpervertrags
+liegen außerhalb seines bisherigen Wiederaufnahmeumfangs. Keine Marker oder
+versiegelten Dateien manuell ändern.
+
+### Die drei vorhandenen Scheine vor und nach dem Opt-in lesen
+
+Die folgenden beiden Befehle verwenden ausschließlich die vorhandenen lokalen
+GET-Endpunkte. Sie lösen keinen Kursabruf und keinen Einrichtungsauftrag aus.
+Der erste hält die Identität der drei bereits betroffenen Scheine lokal fest;
+der zweite liest später genau diese drei erneut. Auch Produkte ohne Position
+werden berücksichtigt. Der ungefilterte Depot-Coverage-Endpunkt allein würde
+solche Produkte nicht liefern.
+
+**Vor der Aktivierung**, bei laufendem Backend ausführen. Nur bei genau drei
+Treffern mit dem bestätigten Befund wird eine neue private Nachweisdatei unter
+`~/Boerse/gettex-setup-three.json` angelegt, außerhalb des Programmcheckouts.
+Die ausgegebenen Namen müssen die drei bereits erfassten Scheine sein. Eine
+abweichende Anzahl wird nicht durch Auswahl der ersten drei verdeckt; eine
+vorhandene Nachweisdatei wird nicht überschrieben. Bei abweichendem Backend-Port
+in beiden Blöcken nur `api` anpassen.
+
+```bash
+umask 077
+python3 - <<'PY'
+import json
+from datetime import datetime, timezone
+from pathlib import Path
+from urllib.request import urlopen
+from uuid import UUID
+
+api = "http://localhost:8000/api/v1"
+
+def get(path):
+    with urlopen(api + path, timeout=30) as response:
+        return json.load(response)
+
+targets = []
+for product in get("/warrants"):
+    warrant_id = str(UUID(product["id"]))
+    report = get("/market-data/warrants/quote-coverage?warrant_id=" + warrant_id)
+    for item in report["items"]:
+        if (item["coverage"] == "NO_USABLE_ROUTE"
+                and "GETTEX_AUTOMATION_DISABLED" in item["discovery_reasons"]):
+            if item["warrant_id"] != warrant_id:
+                raise SystemExit("Abbruch: Produktidentitaet stimmt nicht ueberein.")
+            targets.append({key: item[key] for key in ("warrant_id", "isin", "name")})
+if len(targets) != 3 or len({item["warrant_id"] for item in targets}) != 3:
+    raise SystemExit(f"Abbruch: {len(targets)} Treffer statt genau drei; Bestand lokal pruefen.")
+path = Path.home() / "Boerse" / "gettex-setup-three.json"
+snapshot = {"captured_at": datetime.now(timezone.utc).isoformat(), "targets": targets}
+with path.open("x", encoding="utf-8") as output:
+    json.dump(snapshot, output, ensure_ascii=False, indent=2)
+    output.write("\n")
+print(json.dumps(snapshot, ensure_ascii=False, indent=2))
+print("Privater Nachweis:", path)
+PY
+```
+
+Nach dem freigegebenen Update mit Opt-in und anschließend
+`trading-workspace status` diesen zweiten Befehl ausführen. Er lässt sich während
+der normalen Wartezeit wiederholen; die Nachweisdatei und Produktdaten bleiben
+unverändert. Die Ausgabe enthält private Produktidentitäten und bleibt lokal.
+
+```bash
+python3 - <<'PY'
+import json
+from pathlib import Path
+from urllib.request import urlopen
+from uuid import UUID
+
+api = "http://localhost:8000/api/v1"
+
+def get(path):
+    with urlopen(api + path, timeout=30) as response:
+        return json.load(response)
+
+snapshot = json.loads((Path.home() / "Boerse" / "gettex-setup-three.json").read_text())
+targets = snapshot["targets"]
+if len(targets) != 3 or len({item["warrant_id"] for item in targets}) != 3:
+    raise SystemExit("Abbruch: Nachweis enthaelt nicht genau drei verschiedene Scheine.")
+status = get("/market-data/refresh/status")
+settings = status["settings"]
+result = {
+    "captured_before_activation_at": snapshot["captured_at"],
+    "automation": {key: status.get(key) for key in ("enabled", "leader", "last_scan_at", "last_error")},
+    "settings": {key: settings.get(key) for key in ("auto_configure", "auto_configure_gettex", "gettex_setup_enabled")},
+    "warrants": [],
+}
+for target in targets:
+    warrant_id = str(UUID(target["warrant_id"]))
+    report = get("/market-data/warrants/quote-coverage?warrant_id=" + warrant_id)
+    items = report["items"]
+    if len(items) != 1 or any(items[0][key] != target[key] for key in ("warrant_id", "isin")):
+        raise SystemExit("Abbruch: gespeicherte Produktidentitaet hat sich geaendert.")
+    item = items[0]
+    key = "GETTEX_MAPPING:" + warrant_id + ":" + target["isin"]
+    job = next((job for job in status["jobs"] if job["job"] == key), None)
+    result["warrants"].append({
+        **target,
+        "assessed_at": report["assessed_at"],
+        "gettex_provider_configured": "GETTEX_DELAYED" in report["configured_sources"],
+        "coverage": item["coverage"],
+        "discovery_reasons": item["discovery_reasons"],
+        "gettex_mapping_job": None if job is None else {
+            field: job.get(field) for field in
+            ("job", "lane", "status", "reason", "checked_at", "next_run_at", "execution")
+        },
+        "gettex_routes": [route for route in item["routes"] if route["provider"] == "GETTEX_DELAYED"],
+    })
+print(json.dumps(result, ensure_ascii=False, indent=2))
+PY
+```
+
+Die Abnahme besteht aus **drei getrennten Nachweisen**:
+
+| Nachweis | Erwarteter Befund |
+|---|---|
+| Automatik an | `enabled=true`, `leader=true`, `auto_configure_gettex=true`, `gettex_setup_enabled=true`, laufend erneuerte `last_scan_at` und `gettex_provider_configured=true`. `auto_configure=false` darf dabei unverändert bleiben. |
+| Belegte Kursroute eingerichtet | Für jeden der drei Scheine eine gettex-Route mit `configured=true`, `mapping_status=ACTIVE`, `mapping_id`, `validated_at` und `route_reason=ROUTE_IDENTITY_VERIFIED`. `provider_identity` entspricht seiner gespeicherten ISIN; `mic`, `provider_exchange_code` und Währung passen zusammen. Der bestehende Einrichtungsowner speichert den verifizierten Dateibeleg; dieser Coverage-GET zeigt dessen qualifiziertes Routenergebnis, nicht die Rohdatei oder deren Hashes. |
+| Frischer Geldkurs gespeichert | Auf genau dieser Route `observation_status=BID_WITHIN_AGE_BUDGET`, ein vorhandener `bid`, originale `observed_at` und `retrieved_at` sowie `age_seconds`, `max_quote_age_seconds` und `feed_delay_seconds`. Der Befund gilt zum ausgegebenen `assessed_at` innerhalb der bestehenden Altersgrenze. |
+
+`running=false` im allgemeinen Refreshstatus bedeutet nur, dass gerade keine
+Queue arbeitet. Es beweist keinen gestoppten Dienst. Bei Wartezeit ist der genaue
+`GETTEX_MAPPING:<warrant_id>:<isin>`-Job in `WARRANT_DISCOVERY` maßgeblich:
+`PENDING`, `execution.running`, `reason`, `checked_at` und `next_run_at` erklären
+seinen Stand. Die Terminangabe ist kein garantierter Startzeitpunkt. Ein
+`NOT_SCHEDULED` des separaten Kursabrufs sagt nichts über diesen Auftrag aus.
+
+Nach erfolgreicher Einrichtung wird der dauerhafte Auftrag quittiert; sein
+prozesslokaler Mappingjob kann beim nächsten Katalogscan verschwinden. Dann sind
+die gespeicherte Route und anschließend der gespeicherte Bid die Nachweise. Eine
+fehlende Route mit `GETTEX_ROUTE_SETUP_PENDING` kann vor dem ersten Scan normal
+sein. Widerspruchs- oder Mehrdeutigkeitsgründe bleiben sichtbar und dürfen nicht
+durch eine neue Zuordnung oder Produkterfassung umgangen werden.
+
+Ein erfolgreicher Mappingjob beweist noch keinen Bid. Ein gespeicherter Bid
+beweist keine ununterbrochene Versorgung und keinen neuen Netzabruf durch diese
+Diagnose. gettex bleibt eine verzögerte Quelle. Die Aktivierung erhält die
+Einstellung zur automatischen Positionsquellenwahl; deren bereits freigegebener
+Hintergrundpfad arbeitet nach den bisherigen Regeln weiter. Dieser rein lesende
+Nachweis ändert keine Quellenwahl. Eine Handelsfreigabe erteilt keiner dieser
+Schritte.
+
 ## Warum nicht einfach start-linux.sh?
 
 `start-linux.sh` ist der bestehende Compose-Build-/Deployment-Einstieg. Ein nackter
@@ -192,6 +395,55 @@ Positionsbereich unter **Produkttermine · fester Ausstiegshandelsplatz** aus de
 Listings wählen.
 Nicht abgedeckte Instrumente, Kalenderjahre und individuelle Produktschlusszeiten
 bleiben ausdrücklich offen.
+
+### Reviewzustellung für eine laufende V2 vorbereiten
+
+Ab dem dafür veröffentlichten v1.5.67 kann derselbe Aktivierungshelfer die
+bereits laufende V2 gezielt um externe Reviewmeldungen erweitern:
+
+```bash
+python3 ~/Boerse/trading-workspace-app/scripts/activate-indicative-monitoring.py notifications-prepare
+```
+
+Voraussetzungen sind ein qualifizierter installierter Tag, aktiver V2-Runner,
+bereits eingeschaltetes und vorkonfiguriertes Telegram sowie noch ausgeschaltete
+Reviewzustellung. Der vorhandene `monitoring_resume preflight` prüft Bot und
+konfiguriertes Ziel ohne Nachricht. `review-preview` liest anschließend den
+gespeicherten Meldungsbestand **aller Arbeitsbereiche** in einem
+`REPEATABLE READ READ ONLY`-Snapshot. Er trennt Einstands-/Terminfamilie,
+ursprüngliche Feststellung, fehlende Outbox, wartende und schon abgeschlossene
+Zustellungen. Zwei Datenprobleme derselben Position können zwei Familien
+betreffen. Alte offene Hinweise sind Teil des offengelegten Bestands.
+
+Die Vorbereitung zeigt eine deutsche Zusammenfassung und gibt den vollständig
+gebundenen `notifications-apply`-Befehl aus. Seine Ausführung bestätigt genau
+diesen Plan. Vor der ersten Anwendungsänderung werden Deployment, Images,
+Konfiguration, Telegram-Preflight und Inventarfingerprint erneut geprüft.
+Geänderte Inventur führt zu einer neuen sichtbaren Vorschau und keiner
+Aktivierung; fortgeschrittene reine Lesezeit verändert den Fingerprint nicht.
+
+Die Anwendung nutzt dieselbe private State-Generation, Sperre, Sicherung und
+Wiederstartstrecke wie der bestehende Aktivierungsweg. Nur
+`TRADING_WORKSPACE_POSITION_MONITORING__REVIEW_NOTIFICATIONS_ENABLED`
+wechselt von `false` auf `true`. Die gültige neue Operation wird ausdrücklich
+von der bestehenden Stateprüfung erkannt; Supportbindungen und Recoveryhelper
+sind gemeinsam qualifiziert. Der nächste normale Updateweg erhält diesen
+Zustand. Ein bereits begonnener Apply wird nicht blind wiederholt.
+
+Der spezielle automatische Update-Recoveryhelper fordert weiterhin
+unveränderte Betriebsvertragsdateien. Der Übergang v1.5.66 → v1.5.67 ändert
+den Support ausdrücklich um die neue Operation und ist deshalb bei einem
+Updatefehler kein qualifizierter Retryfall dieses Spezialhelfers. Die Sperre
+wird durch den neuen Supportpin nicht aufgehoben. Sicherungen und private
+Fehlerdiagnose bleiben für die gezielte Wiederherstellung erhalten.
+
+Reguläre Zyklen dürfen danach fachlich bestätigte aktuelle und noch offene
+ältere Reviewhinweise zustellen. Es gibt keinen zugesicherten Erstversand mit
+fester Nachrichtenanzahl und keine zusätzliche technische Testnachricht.
+Fehlende Prämissen lassen die jeweilige bestehende Nachricht warten;
+aufgelöste Hinweise oder tatsächlich geschlossene Positionen werden vor
+Versand unterdrückt. Eine spätere Daten-/Statusänderung braucht keine neue
+ISIN- oder Stammdateneingabe. [Liefergrenzen und Abnahmenachweise](../releases/V1.5.67-REVIEW-NOTIFICATIONS.md)
 
 Die drei Entwicklungsskripte `check-backend.sh`, `check-frontend.sh` und
 `run-e2e.sh` sind für den täglichen Programmstart nicht erforderlich.

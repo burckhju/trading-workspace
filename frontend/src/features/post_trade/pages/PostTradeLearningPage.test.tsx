@@ -24,7 +24,7 @@ vi.mock('./PostTradeReviewPage', () => ({
     <div>
       <p>review</p>
       <button onClick={onLearningStateChanged}>Review-Änderung simulieren</button>
-      {showMaterializationAction !== false && <button>Als LearningEvidence materialisieren</button>}
+      {showMaterializationAction !== false && <button>Als Lernbeleg übernehmen</button>}
     </div>
   ),
 }));
@@ -115,26 +115,39 @@ describe('PostTradeLearningPage', () => {
     });
   });
 
-  it('keeps visible Trade, product and TradePlan context above the review', async () => {
-    listForEvidence.mockResolvedValue([]);
+  it.each([
+    ['WORKSPACE_SELECTION', 'Produktauswahl im Arbeitsbereich'],
+    ['WORKSPACE_PLAN', 'Gebundener Tradeplan'],
+  ] as const)(
+    'keeps the %s origin, product and TradePlan context above the review',
+    async (origin, label) => {
+      listForEvidence.mockResolvedValue([]);
+      tradeGet.mockResolvedValue({
+        ...trade,
+        origin,
+        product_selection_id: origin === 'WORKSPACE_SELECTION' ? trade.product_selection_id : null,
+        product_evaluation_id:
+          origin === 'WORKSPACE_SELECTION' ? trade.product_evaluation_id : null,
+      });
 
-    render(
-      <MemoryRouter initialEntries={['/post-trade?trade_id=trade-1']}>
-        <PostTradeLearningPage />
-      </MemoryRouter>,
-    );
+      render(
+        <MemoryRouter initialEntries={['/post-trade?trade_id=trade-1']}>
+          <PostTradeLearningPage />
+        </MemoryRouter>,
+      );
 
-    expect(
-      await screen.findByRole('heading', { name: /TR-TRADE-1 · DAX Call 19000/ }),
-    ).toBeInTheDocument();
-    expect(screen.getByText(/ISIN DE000TEST123 · WKN TEST12/)).toBeInTheDocument();
-    expect(screen.getByText('Produktauswahl im Workspace')).toBeInTheDocument();
-    expect(screen.getByText('TP-PLAN-123')).toBeInTheDocument();
-    expect(screen.getByText('Reviewquelle übernommen')).toBeInTheDocument();
-    expect(screen.getByText('review')).toBeInTheDocument();
-    expect(tradeGet).toHaveBeenCalledWith('trade-1', expect.any(AbortSignal));
-    expect(warrantGet).toHaveBeenCalledWith('product-1', expect.any(AbortSignal));
-  });
+      expect(
+        await screen.findByRole('heading', { name: /TR-TRADE-1 · DAX Call 19000/ }),
+      ).toBeInTheDocument();
+      expect(screen.getByText(/ISIN DE000TEST123 · WKN TEST12/)).toBeInTheDocument();
+      expect(screen.getByText(label)).toBeInTheDocument();
+      expect(screen.getByText('TP-PLAN-123')).toBeInTheDocument();
+      expect(screen.getByText('Bewertungsquelle übernommen')).toBeInTheDocument();
+      expect(screen.getByText('review')).toBeInTheDocument();
+      expect(tradeGet).toHaveBeenCalledWith('trade-1', expect.any(AbortSignal));
+      expect(warrantGet).toHaveBeenCalledWith('product-1', expect.any(AbortSignal));
+    },
+  );
 
   it('distinguishes the current review editor from a historical source return pin', async () => {
     listForEvidence.mockResolvedValue([]);
@@ -156,9 +169,9 @@ describe('PostTradeLearningPage', () => {
       </MemoryRouter>,
     );
     await screen.findByRole('heading', { name: /TR-TRADE-1 · DAX Call 19000/ });
-    expect(screen.getByText(/Hier wird der aktuelle Exit Review bearbeitet/)).toBeVisible();
+    expect(screen.getByText(/Hier wird die aktuelle Ausstiegsbewertung bearbeitet/)).toBeVisible();
     expect(screen.getByText('review')).toBeInTheDocument();
-    const link = screen.getByRole('link', { name: 'Historische Reviewquelle öffnen' });
+    const link = screen.getByRole('link', { name: 'Historische Bewertungsquelle öffnen' });
     const destination = new URL(link.getAttribute('href')!, 'http://workspace.test');
     expect(destination.pathname).toBe('/trade-management');
     expect(destination.hash).toBe('#trade-review-sources');
@@ -191,7 +204,7 @@ describe('PostTradeLearningPage', () => {
       </MemoryRouter>,
     );
 
-    const handoff = await screen.findByRole('button', { name: 'An Lessons Learned übergeben' });
+    const handoff = await screen.findByRole('button', { name: 'An Erkenntnisse übergeben' });
     expect(screen.queryByText('lesson-form')).not.toBeInTheDocument();
 
     fireEvent.click(handoff);
@@ -206,7 +219,7 @@ describe('PostTradeLearningPage', () => {
     expect(await screen.findByText('lesson-form')).toBeInTheDocument();
     expect(status).toHaveBeenCalledTimes(2);
     expect(
-      screen.queryByRole('button', { name: 'An Lessons Learned übergeben' }),
+      screen.queryByRole('button', { name: 'An Erkenntnisse übergeben' }),
     ).not.toBeInTheDocument();
   });
 
@@ -279,7 +292,7 @@ describe('PostTradeLearningPage', () => {
       </MemoryRouter>,
     );
     await waitFor(() => expect(status).toHaveBeenCalledTimes(1));
-    expect(screen.queryByRole('button', { name: 'An Lessons Learned übergeben' })).toBeNull();
+    expect(screen.queryByRole('button', { name: 'An Erkenntnisse übergeben' })).toBeNull();
     status.mockResolvedValue({
       ready: true,
       reason: 'READY',
@@ -287,15 +300,11 @@ describe('PostTradeLearningPage', () => {
       learning_evidence_id: null,
       exit_review_version_id: 'version-1',
     });
-    fireEvent.click(screen.getByRole('link', { name: 'Nachbeobachtung & Exit Review' }));
+    fireEvent.click(screen.getByRole('link', { name: 'Nachbeobachtung & Ausstiegsbewertung' }));
     fireEvent.click(screen.getByRole('button', { name: 'Review-Änderung simulieren' }));
     fireEvent.click(screen.getByRole('link', { name: 'Erkenntnisse' }));
-    expect(
-      await screen.findByRole('button', { name: 'An Lessons Learned übergeben' }),
-    ).toBeEnabled();
-    expect(
-      screen.queryByRole('button', { name: 'Als LearningEvidence materialisieren' }),
-    ).toBeNull();
+    expect(await screen.findByRole('button', { name: 'An Erkenntnisse übergeben' })).toBeEnabled();
+    expect(screen.queryByRole('button', { name: 'Als Lernbeleg übernehmen' })).toBeNull();
     expect(materialize).not.toHaveBeenCalled();
   });
 
@@ -312,7 +321,7 @@ describe('PostTradeLearningPage', () => {
         <PostTradeLearningPage />
       </MemoryRouter>,
     );
-    const button = await screen.findByRole('button', { name: 'An Lessons Learned übergeben' });
+    const button = await screen.findByRole('button', { name: 'An Erkenntnisse übergeben' });
     expect(button).toBeDisabled();
     fireEvent.click(button);
     expect(materialize).not.toHaveBeenCalled();
@@ -339,11 +348,11 @@ describe('PostTradeLearningPage', () => {
         <PostTradeLearningPage />
       </MemoryRouter>,
     );
-    fireEvent.click(await screen.findByRole('button', { name: 'An Lessons Learned übergeben' }));
+    fireEvent.click(await screen.findByRole('button', { name: 'An Erkenntnisse übergeben' }));
     await waitFor(() => expect(status).toHaveBeenCalledTimes(2));
     expect(screen.queryByText('lesson-form')).toBeNull();
     expect(listForEvidence).not.toHaveBeenCalled();
-    expect(screen.queryByText('Reviewquelle übernommen')).toBeNull();
+    expect(screen.queryByText('Bewertungsquelle übernommen')).toBeNull();
   });
 
   it('does not treat a failed Lesson readback as an empty evidence relation', async () => {
@@ -354,11 +363,11 @@ describe('PostTradeLearningPage', () => {
       </MemoryRouter>,
     );
     expect(
-      await screen.findByText('Lesson-Verweise konnten nicht geladen werden.'),
+      await screen.findByText('Erkenntnis-Verweise konnten nicht geladen werden.'),
     ).toBeInTheDocument();
     expect(screen.queryByText('lesson-form')).toBeNull();
     listForEvidence.mockResolvedValue([]);
-    fireEvent.click(screen.getByRole('button', { name: 'Lesson-Verweise erneut laden' }));
+    fireEvent.click(screen.getByRole('button', { name: 'Erkenntnis-Verweise erneut laden' }));
     expect(await screen.findByText('lesson-form')).toBeInTheDocument();
   });
 
@@ -433,7 +442,7 @@ describe('PostTradeLearningPage', () => {
       await screen.findByText('Der Learning-Übergabestatus konnte nicht geladen werden.'),
     ).toBeInTheDocument();
     expect(
-      screen.queryByRole('button', { name: 'An Lessons Learned übergeben' }),
+      screen.queryByRole('button', { name: 'An Erkenntnisse übergeben' }),
     ).not.toBeInTheDocument();
     expect(materialize).not.toHaveBeenCalled();
   });

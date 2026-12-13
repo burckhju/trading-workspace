@@ -14,13 +14,12 @@ from sqlalchemy.ext.asyncio import AsyncSession
 from sqlalchemy.orm.exc import StaleDataError
 from sqlalchemy.sql.elements import ColumnElement
 
-from app.features.market.contracts import is_canonical_isin
+from app.features.market.contracts import is_canonical_isin, underlying_reference_eligibility
 from app.features.market.domain.enums import (
     ActorType,
     AggregateType,
     ChangeType,
     DataOrigin,
-    LifecycleStatus,
 )
 from app.features.market.domain.normalization import normalize_isin, normalize_wkn
 from app.features.market.persistence.models import (
@@ -112,6 +111,7 @@ class WarrantService:
         ratio: Decimal,
         strike_currency_code: str | None = None,
         initial_listing: InitialWarrantListing | None = None,
+        commit: bool = True,
     ) -> WarrantModel:
         normalized_name = display_name.strip()
         if not normalized_name:
@@ -167,7 +167,12 @@ class WarrantService:
         request_setup = normalized_isin is not None and is_canonical_isin(normalized_isin)
         if request_setup:
             self._session.add(GettexSetupRequestModel(warrant_id=model.id, isin=normalized_isin))
-        await self._commit(new_warrant=model if listing is not None or request_setup else None)
+        if commit:
+            await self._commit(new_warrant=model if listing is not None or request_setup else None)
+        else:
+            # The proposal owner commits identity, provenance and receipt together.
+            await self._session.flush([model])
+            await self._session.flush()
         return model
 
     async def change_status(
@@ -298,6 +303,7 @@ class WarrantService:
         maturity_date: date,
         ratio: Decimal,
         strike_currency_code: str | None = None,
+        commit: bool = True,
     ) -> WarrantTermsVersionModel:
         self._validate_terms(strike, ratio)
         model = await self.get(workspace_id, warrant_id)
@@ -310,6 +316,7 @@ class WarrantService:
         now = datetime.now(UTC)
         current = await self.current_terms(workspace_id, warrant_id)
         current.effective_to = now
+        await self._session.flush([current])
         next_no = (
             int(
                 (
@@ -339,8 +346,38 @@ class WarrantService:
         model.version += 1
         model.updated_at = now
         self._session.add(terms)
-        await self._commit()
+        if commit:
+            await self._commit()
+        else:
+            await self._session.flush()
         return terms
+
+    async def apply_reviewed_labels(
+        self,
+        workspace_id: UUID,
+        warrant_id: UUID,
+        *,
+        expected_version: int,
+        display_name: str,
+        wkn: str | None,
+    ) -> WarrantModel:
+        """Stage explicitly reviewed labels; identity roles and mappings stay bound."""
+        model = await self.get(workspace_id, warrant_id)
+        if model.version != expected_version:
+            raise WarrantConcurrentModification("Warrant changed during proposal confirmation")
+        name = display_name.strip()
+        if not name or len(name) > 200:
+            raise WarrantServiceError("display_name is invalid", field="display_name")
+        normalized_wkn = normalize_wkn(wkn)
+        if normalized_wkn != model.wkn:
+            await self._require_unique_identifiers(workspace_id, None, normalized_wkn)
+        if (name, normalized_wkn) != (model.display_name, model.wkn):
+            model.display_name = name
+            model.wkn = normalized_wkn
+            model.version += 1
+            model.updated_at = datetime.now(UTC)
+            await self._session.flush()
+        return model
 
     async def add_listing(
         self,
@@ -503,8 +540,11 @@ class WarrantService:
             raise WarrantServiceError(
                 "Underlying does not exist in workspace", field="underlying_id"
             )
-        if underlying.lifecycle_status != LifecycleStatus.ACTIVE:
-            raise InactiveWarrantReference("Underlying is inactive", field="underlying_id")
+        eligibility = underlying_reference_eligibility(underlying.lifecycle_status)
+        if not eligibility.eligible:
+            raise InactiveWarrantReference(
+                f"{eligibility.reason} {eligibility.next_step}", field="underlying_id"
+            )
 
     async def _require_strike_currency(self, value: str | None) -> str | None:
         try:

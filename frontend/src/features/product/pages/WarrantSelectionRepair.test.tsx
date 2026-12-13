@@ -171,6 +171,7 @@ describe('existing warrant administration from a blocked selection', () => {
     vi.mocked(warrantApiClient.list).mockResolvedValue([other]);
     route(`selection_run_id=${id(101)}&underlying_id=${other.underlying_id}`);
     fireEvent.click(await screen.findByRole('button', { name: 'Neues Produkt' }));
+    fireEvent.click(screen.getByRole('button', { name: 'Stammdaten manuell eingeben' }));
     const field = await screen.findByRole('combobox', { name: 'Basiswert *' });
     await waitFor(() => expect(field).toHaveValue(underlying.id));
     expect(field).toBeDisabled();

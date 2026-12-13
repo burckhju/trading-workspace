@@ -2917,3 +2917,78 @@ Gespeicherte gute Revisionen bleiben unverändert, korrupte oder widersprüchlic
 Revisionen werden nicht überschrieben. Das öffentliche Release enthält kein
 Original-PDF. Umfang und Bindung bleiben XSTU, 2026 und `DAY_ONLY`; persönliche
 Ausstiegswahl, 2027 und individueller Produktschluss werden dadurch nicht belegt.
+
+## Reviewzustellung: gebundene Betriebsfreigabe und aktuelle Versandprämissen
+
+Der Folgeschnitt v1.5.67 verwendet den bestehenden Meldungsvertrag, dieselben
+Episoden, die vorhandene Outbox und den Telegramadapter. Er ändert keine
+fachliche Regelentscheidung, Schwelle oder Modellversion. Der aktive
+V1-/V2-Umfang wird ausdrücklich von Bootstrap über Runtime an den
+Versandguard übergeben; ein historischer Assessmentstand bestimmt nicht die
+heute aktive Policy.
+
+Neue indikative Notifications werden nur bei `desired is True` angelegt.
+`None` erhält die offene Episode, ist aber keine Versandfreigabe. Bereits
+wartende indikative Hinweise werden unter der bestehenden Trade-Lock-Grenze
+mit einem aktuellen rein lesenden Ownersnapshot erneut geprüft. Die
+ursprüngliche Episode und ihre Assessmentbindung müssen identisch bleiben;
+der aktuelle Entscheid verwendet die vorhandenen Inputreader und
+Regelfunktionen. Ein früher abgewiesener Abruf wird durch diesen passiven
+Read nicht in einen erfolgreichen Abruf umgedeutet.
+
+Die vier expliziten Pausenergebnisse `REVIEW_DELIVERY_DISABLED`,
+`REVIEW_DEADLINE_INPUTS_UNAVAILABLE`, `REVIEW_INDICATIVE_INPUTS_UNAVAILABLE`
+und `REVIEW_INDICATIVE_CONDITION_NOT_CURRENT`
+legen keinen Zustellversuch an und zählen daher nicht als
+`notification_failures`. Ihre bestehende Outbox bleibt `PENDING`; der
+gespeicherte Zustand ist in der Vorschau sichtbar. Das übrige Verhalten des
+Runtimezählers bleibt unverändert. Kein Fehler und kein Versand ist kein
+Zustellbeleg.
+
+| Aktueller Befund | Wirkung auf ausstehende Zustellung |
+|---|---|
+| Verlustbedingung aktuell bestätigt | Bestehender Eintrag darf über die vorhandene begrenzte Zustellstrecke weiterlaufen. |
+| Verlustprüfung wegen fehlender/veralteter Prämisse unbestimmt | Derselbe Eintrag bleibt wartend; kein Attempt, kein Transport und keine neue Episode. |
+| 20 abgeschlossene Sitzungen unabhängig vom Kurs belegt | Die vorhandene `REVIEW_DUE`-Entscheidung bleibt maßgeblich; ein bloßer Kursfehler sperrt sie nicht pauschal. |
+| Bedingung momentan nicht erfüllt, Ownerepisode aber noch offen | Derselbe Eintrag wartet ohne Attempt. Der reguläre Evaluator bleibt für die Episodenauflösung zuständig; eine Rückkehr vor dessen nächstem Lauf bleibt zustellbar. |
+| Ownerepisode bereits beendet oder ursprüngliches Binding ungültig | Dauerhafte vorhandene Suppressionsstrecke; keine nachträgliche Zustellung. |
+| Effektiver Vollverkauf oder Storno | Vorhandene wirtschaftliche Prüfung unter Trade-Lock unterdrückt die Nachricht. |
+| Lieferung schon extern begonnen | Die bisherige externe Transaktionsgrenze bleibt bestehen; ein späterer Statuswechsel kann eine bereits abgeschickte Anfrage nicht zurückholen. |
+
+Ist das jüngste Assessment neuer als die vor dem Trade-Lock erfasste Prüfuhr,
+pausiert die indikative Zustellung ebenfalls. Ein legitimer konkurrierender
+Prüflauf wird nicht als Laufzeitfehler oder bestätigter Versand ausgegeben.
+
+Die Betriebsoperation `activate-review-notifications` verwendet dieselben
+versiegelten Prepare-/Apply-Phasen wie der bisherige V2-Übergang. Ihre
+Voraussetzungen sind bereits laufende V2, aktives vorkonfiguriertes Telegram
+und ausgeschaltete Reviewzustellung. Nur der Reviewschalter wird geändert.
+Bot- und Empfängerprüfung über `getMe`/`getChat` ist nachrichtenlos und
+belegt keine tatsächliche Schreibberechtigung.
+
+Der öffentliche Application-Read `build_review_delivery_preview` verwendet
+die bestehenden Alert-Readmodelle und den zentralen Katalog der geschützten
+Reviewtypen. `SqlAlchemyAlertReadRepository.list_for_delivery_preview` ist
+ein fachlich neutraler, begrenzter All-Workspace-Read auf offene Alerts und
+alle noch wartenden Reviewzustellungen. Der Wartungs-Composition-Root
+`monitoring_resume review-preview` eröffnet dafür einen einzigen
+`REPEATABLE READ READ ONLY`-Snapshot und führt weder Commands noch HTTP aus.
+Unvollständige oder unerwartete Zielbindungen führen zu einem statischen
+Fehler statt einer scheinbar vollständigen Vorschau; private Zielwerte
+erscheinen nicht in der Ausgabe.
+
+Der Inventarfingerprint bindet gespeicherte Identitäten, Alertgrundlage und
+Zustellzustände, aber keine fortschreitende Lesezeit. Ein anderer Bestand
+vor Apply führt zu einer neuen sichtbaren Vorschau. Die normale Automatik
+kann danach weitere aktuelle Hinweise erzeugen; weder eine exakte spätere
+Nachrichtenanzahl noch ein Ausschluss älterer offener Episoden wird zugesichert.
+Die Vorschau unterscheidet Einstands- und Terminfamilie, auch bei zwei
+`DATA_UNAVAILABLE`-Episoden derselben Position. Bereits terminale Alerts mit
+wartender Outbox werden gesondert kenntlich gemacht.
+
+Der Einschaltvorgang schreibt keine Stammdaten, manuelle Kurszuordnung,
+Ausführung oder Belegkorrektur. Daten- und Quelllücken bleiben in ihren
+jeweiligen Prüfungen sichtbar. Der [Betriebsablauf](../technical/LINUX_LAUNCHER.md#reviewzustellung-für-eine-laufende-v2-vorbereiten)
+und die [Liefernotiz](../releases/V1.5.67-REVIEW-NOTIFICATIONS.md) trennen
+Codequalifikation, veröffentlichte Lieferung, PC-Aktivierung und bestätigte
+externe Zustellung.

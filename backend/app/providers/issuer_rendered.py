@@ -11,6 +11,8 @@ from app.features.market_data.domain.issuer_route_evidence import allowed_produc
 RENDERER_URL = "http://issuer-renderer:8091"
 RENDER_SCHEMA = "ISSUER_RENDERED_DOM_V1"
 MAX_RENDER_RESPONSE = 12_100_000  # JSON escaping may multiply the 2 MB DOM limit by six.
+MAX_RENDER_RETRY_SECONDS = 3600
+RENDER_WAIT_REASONS = frozenset({"ISSUER_RENDERER_BUSY", "ISSUER_RENDERER_THROTTLED"})
 RENDER_ERRORS = frozenset(
     {
         "ISSUER_RENDERER_BUSY",
@@ -30,6 +32,52 @@ RENDER_ERRORS = frozenset(
         "ISSUER_CONSENT_STATE_INVALID",
     }
 )
+
+
+class RenderedPageError(ValueError):
+    """Validated renderer failure; retry metadata contains no page or session data."""
+
+    def __init__(
+        self,
+        reason: str,
+        *,
+        retry_after_seconds: int | None = None,
+        cause_reason: str | None = None,
+    ) -> None:
+        super().__init__(reason)
+        self.retry_after_seconds = retry_after_seconds
+        self.cause_reason = cause_reason
+
+
+class RendererDeferred(RenderedPageError):
+    """The private renderer did not begin acquisition because local work must wait."""
+
+
+def _render_error(payload: dict[str, object]) -> RenderedPageError:
+    reason = payload.get("reason")
+    if not isinstance(reason, str) or reason not in RENDER_ERRORS:
+        return RenderedPageError("ISSUER_RENDERER_UNAVAILABLE")
+    retry = payload.get("retry_after_seconds")
+    cause = payload.get("cause_reason")
+    if (
+        retry is not None and (type(retry) is not int or not 1 <= retry <= MAX_RENDER_RETRY_SECONDS)
+    ) or (
+        cause is not None
+        and (
+            not isinstance(cause, str)
+            or cause not in RENDER_ERRORS - RENDER_WAIT_REASONS
+            or retry is None
+        )
+    ):
+        return RenderedPageError("ISSUER_RENDER_RESPONSE_INVALID")
+    # Older renderer responses without a remaining wait keep their existing
+    # conservative error path; never invent a provider retry deadline.
+    error = (
+        RendererDeferred
+        if reason in RENDER_WAIT_REASONS and retry is not None
+        else RenderedPageError
+    )
+    return error(reason, retry_after_seconds=retry, cause_reason=cause)
 
 
 async def fetch_rendered_page(
@@ -56,10 +104,7 @@ async def fetch_rendered_page(
             if not isinstance(payload, dict):
                 raise ValueError("ISSUER_RENDER_RESPONSE_INVALID")
             if response.status_code != 200:
-                reason = payload.get("reason")
-                if not isinstance(reason, str) or reason not in RENDER_ERRORS:
-                    raise ValueError("ISSUER_RENDERER_UNAVAILABLE")
-                raise ValueError(reason)
+                raise _render_error(payload)
     except (httpx.HTTPError, TimeoutError):
         raise ValueError("ISSUER_RENDERER_UNAVAILABLE") from None
     except (json.JSONDecodeError, UnicodeError):

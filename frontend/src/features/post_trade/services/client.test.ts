@@ -15,6 +15,15 @@ describe('postTradeApiClient', () => {
     requestJsonMock.mockResolvedValue(undefined);
   });
 
+  it('reads the independent factual review context without a write', async () => {
+    const signal = new AbortController().signal;
+    await postTradeApiClient.reviewContext('trade-1', signal);
+    expect(requestJsonMock).toHaveBeenCalledExactlyOnceWith(
+      'http://localhost:8000/api/v1/post-trade/trades/trade-1/review-context',
+      { signal },
+    );
+  });
+
   it('uses the FT-011 observation and evidence routes', async () => {
     const signal = new AbortController().signal;
 

@@ -5,7 +5,8 @@ from typing import Annotated
 from fastapi import Depends
 from sqlalchemy.ext.asyncio import AsyncSession
 
-from app.database.dependencies import get_database_session
+from app.database.dependencies import get_database_manager, get_database_session
+from app.database.manager import DatabaseManager
 from app.features.post_trade.application.exit_review_service import (
     ExitReviewService,
 )
@@ -29,6 +30,10 @@ from app.features.post_trade.application.read_adapters import (
     SqlAlchemyTradeExitContextReader,
     SqlAlchemyUnderlyingListingResolver,
 )
+from app.features.post_trade.application.review_context_reader import (
+    SqlAlchemyPostTradeReviewContextReader,
+)
+from app.features.post_trade.application.review_context_service import PostTradeReviewContextService
 from app.features.post_trade.persistence.unit_of_work import (
     SqlAlchemyPostTradeLearningUnitOfWork,
 )
@@ -104,3 +109,9 @@ def get_post_trade_query_service(
         planning_reader=SqlAlchemyHistoricalPlanningContextReader(session),
         product_reader=SqlAlchemyHistoricalProductContextReader(session),
     )
+
+
+def get_post_trade_review_context_service(
+    database: Annotated[DatabaseManager, Depends(get_database_manager)],
+) -> PostTradeReviewContextService:
+    return PostTradeReviewContextService(SqlAlchemyPostTradeReviewContextReader(database.engine))

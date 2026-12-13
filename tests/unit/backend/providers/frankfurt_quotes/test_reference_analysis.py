@@ -97,7 +97,9 @@ def test_reference_price_reaches_trade_api_without_invented_bid_or_timestamp(
         ),
     )
     monkeypatch.setattr(monitoring_api, "ProductPositionValuationService", lambda **_kw: service)
-    monkeypatch.setattr(monitoring_api, "build_warrant_quote_resolver", lambda _container: None)
+    monkeypatch.setattr(
+        monitoring_api, "build_warrant_quote_resolver", lambda _container, *, stored_only: None
+    )
     app = FastAPI()
     app.include_router(monitoring_api.router)
     app.dependency_overrides[get_container] = lambda: SimpleNamespace(database=None)

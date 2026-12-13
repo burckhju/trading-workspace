@@ -13,8 +13,16 @@ import { WarrantQuoteHistory } from './WarrantQuoteHistory';
 import { WarrantTermsEditor, WarrantTermsValues } from './WarrantTermsEditor';
 import { WarrantValuationEvidence } from './WarrantValuationEvidence';
 import { CurrencyEvidenceEditor } from './CurrencyEvidenceEditor';
+import { WarrantProposalForm } from './WarrantProposalForm';
 
-type Editor = 'terms' | 'listing' | 'identifiers' | 'evidence' | 'currency-evidence' | null;
+type Editor =
+  | 'terms'
+  | 'listing'
+  | 'identifiers'
+  | 'evidence'
+  | 'currency-evidence'
+  | 'proposal'
+  | null;
 const EMPTY_LISTING: ListingFields = {
   trading_venue_id: '',
   symbol: '',
@@ -360,6 +368,35 @@ export function WarrantProductDetail({
       )}
       {dirty && <p className="text-sm text-amber-300">Ungespeicherte Änderungen</p>}
       <div ref={editorRegion} className="space-y-6">
+        {selected.isin && (
+          <section data-active-editor={editor === 'proposal' ? true : undefined}>
+            {editor === 'proposal' ? (
+              <WarrantProposalForm
+                key={editorRevision}
+                initialIsin={selected.isin}
+                expectedUnderlyingId={selectionContext?.underlying.id}
+                onCancel={cancelEditor}
+                onGuardChange={(state) => {
+                  updateDirty(state.dirty);
+                  updateChildBusy(state.busy);
+                }}
+                onConfirmed={() => {
+                  void refresh().catch(() => undefined);
+                }}
+              />
+            ) : (
+              <button
+                type="button"
+                disabled={!canAct || editor !== null}
+                data-editor-trigger="proposal"
+                onClick={() => openEditor('proposal')}
+                className={buttonClass}
+              >
+                Daten zur ISIN ergänzen
+              </button>
+            )}
+          </section>
+        )}
         <section
           data-active-editor={editor === 'identifiers' ? true : undefined}
           aria-label="Produktidentität und Status"

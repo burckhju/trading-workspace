@@ -32,12 +32,14 @@ model = work / 'runtime.json'
 real_git = os.environ['TW_TEST_GIT']
 def git(root, *args):
     return subprocess.check_output([real_git, '-C', str(root), *args], text=True).strip()
-def populate(state, root, rev, env):
+def populate(state, root, rev, env, gettex=None):
     state.mkdir(mode=0o700, parents=True, exist_ok=True)
     (state / 'release-root').write_text(str(root) + '\n')
     (state / 'revision').write_text(rev + '\n')
     (state / 'environment.env').write_bytes(env)
-    (state / 'preserve.json').write_text('{}\n')
+    overlay = {} if gettex is None else {'services': {'backend': {'environment': {
+        'TRADING_WORKSPACE_MARKET_DATA__REFRESH__AUTO_CONFIGURE_GETTEX': gettex}}}}
+    (state / 'preserve.json').write_text(json.dumps(overlay) + '\n')
     for service in ['backend', 'frontend', 'issuer-renderer']:
         (state / (service + '.image')).write_text('sha256:' + service + '-' + rev + '\n')
     (state / 'database-container').write_text('database-unchanged\n')
@@ -50,7 +52,10 @@ def activate(state):
     root = (state / 'release-root').read_text().strip()
     rev = (state / 'revision').read_text().strip()
     services = ['database', 'issuer-renderer', 'backend', 'frontend']
-    model.write_text(json.dumps({'root':root, 'state':str(state), 'rev':rev,
+    overlay = json.loads((state / 'preserve.json').read_text())
+    gettex = overlay.get('services', {}).get('backend', {}).get('environment', {}).get(
+        'TRADING_WORKSPACE_MARKET_DATA__REFRESH__AUTO_CONFIGURE_GETTEX')
+    model.write_text(json.dumps({'root':root, 'state':str(state), 'rev':rev, 'gettex':gettex,
         'health': {s:'running healthy' for s in services}}))
     (state / 'deployed').touch()
 def log(kind, args):
@@ -78,6 +83,8 @@ elif args[:2] == ['inspect', '--format']:
     elif template == '{{.Image}}': print(data.get('image', 'sha256:' + service + '-' + data['rev']))
     elif template == '{{.Id}}': print(data.get('database_id', 'database-unchanged'))
     elif '.State.Status' in template: print(data['health'][service])
+    elif 'AUTO_CONFIGURE_GETTEX=true' in template:
+        print('true' if data.get('gettex') == 'true' else '')
     else: raise AssertionError(args)
 elif args[0] in ['start', 'stop']:
     names = args[1:] if args[0] == 'start' else args[3:]
@@ -87,7 +94,10 @@ elif args[0] in ['start', 'stop']:
     model.write_text(json.dumps(data))
 elif args[0] == 'exec':
     assert args[1] == 'trading-workspace-backend-1'
-    assert '/health/ready' in args[-1]
+    if '/api/v1/market-data/refresh/status' in args[-1]:
+        assert data.get('gettex') == 'true'
+    else:
+        assert '/health/ready' in args[-1]
     sys.exit(1 if (work / 'readiness-fails').exists() else 0)
 elif args[0] == 'logs': print('Synthetic local backend log')
 else: raise AssertionError(args)
@@ -106,7 +116,8 @@ if mode == 'compose':
     if (work / 'config-drift').exists(): sys.exit(2)
     print('Synthetic preserved Compose status')
 elif mode == 'prepare':
-    config, state = map(Path, args)
+    config, state = map(Path, args[:2])
+    assert args[2:] in ([], ['--enable-gettex'])
     runtime = json.loads(model.read_text())
     old = Path(runtime['state'])
     assert (config / 'docker/.env').read_bytes() == (old / 'environment.env').read_bytes()
@@ -116,7 +127,9 @@ elif mode == 'prepare':
         state.mkdir(mode=0o700)
         (state / 'operation.log').write_text('Synthetic prepare failure')
         sys.exit(23)
-    populate(state, root, git(root, 'rev-parse', 'HEAD'), (config / 'docker/.env').read_bytes())
+    gettex = 'true' if args[2:] else runtime.get('gettex')
+    populate(state, root, git(root, 'rev-parse', 'HEAD'),
+             (config / 'docker/.env').read_bytes(), gettex)
 elif mode == 'apply':
     state = Path(args[0])
     assert (state / 'prepared').exists()
@@ -156,7 +169,7 @@ class Installation:
 
     def release(self, version: str, *, unknown_validator: bool = False) -> str:
         remote = self.work / "releases.git"
-        worktree = self.work / "release-source"
+        worktree = self.work / f"release-source-{version}"
         command(GIT, "clone", "--shared", str(remote), str(worktree))
         command(GIT, "config", "user.name", "Fixture", cwd=worktree)
         command(GIT, "config", "user.email", "fixture@example.invalid", cwd=worktree)
@@ -415,7 +428,7 @@ def test_unknown_validator_is_rejected_before_checkout_or_pending_state(
     target = installation.release("v1.5.3", unknown_validator=True)
     result = installation.run("update", "v1.5.3", target)
     assert result.returncode != 0
-    assert "Deployment-Validierung" in result.stderr
+    assert "Deployment-Helfer oder Validierung" in result.stderr
     assert command(GIT, "rev-parse", "HEAD", cwd=installation.app) == installation.revision
     assert not (installation.control / "pending").exists()
     assert_no_mutation(installation)
@@ -428,6 +441,52 @@ def test_launcher_pins_only_explicitly_qualified_deployment_contracts() -> None:
         "backend/app/tools/legacy_issuer_deployment.py",
     ):
         assert hashlib.sha256((ROOT / name).read_bytes()).hexdigest() in content
+
+
+@pytest.mark.parametrize("existing", [None, "false", "true"])
+def test_explicit_gettex_update_is_repeatable_and_survives_regular_update(
+    installation: Installation, existing: str | None
+) -> None:
+    installation.change_runtime(gettex=existing)
+    target = installation.release("v1.5.3")
+    assert_success(installation.run("update", "v1.5.3", target))
+    assert json.loads((installation.work / "runtime.json").read_text())["gettex"] == existing
+    previous = Path((installation.control / "current-state").read_text().strip())
+    previous_bytes = {p.name: p.read_bytes() for p in previous.iterdir()}
+    assert_success(installation.run("update", "v1.5.3", target, "--enable-gettex"))
+    active = Path((installation.control / "current-state").read_text().strip())
+    assert (active != previous) is (existing != "true")
+    assert json.loads((installation.work / "runtime.json").read_text())["gettex"] == "true"
+    assert {p.name: p.read_bytes() for p in previous.iterdir()} == previous_bytes
+    calls = len(installation.calls())
+    state_bytes = {p.name: p.read_bytes() for p in active.iterdir()}
+    runtime_bytes = (installation.work / "runtime.json").read_bytes()
+    assert_success(installation.run("update", "v1.5.3", target, "--enable-gettex"))
+    assert not any(
+        args[:2] in (["helper", "prepare"], ["helper", "apply"])
+        for args in installation.calls()[calls:]
+    )
+    assert {p.name: p.read_bytes() for p in active.iterdir()} == state_bytes
+    assert (installation.work / "runtime.json").read_bytes() == runtime_bytes
+    followup = installation.release("v1.5.4")
+    assert_success(installation.run("update", "v1.5.4", followup))
+    assert json.loads((installation.work / "runtime.json").read_text())["gettex"] == "true"
+    next_state = Path((installation.control / "current-state").read_text().strip())
+    assert (next_state / "environment.env").read_bytes() == previous_bytes["environment.env"]
+
+
+def test_opt_in_is_forwarded_only_by_an_explicit_launcher_argument(
+    installation: Installation,
+) -> None:
+    target = installation.release("v1.5.3")
+    installation.env["TRADING_WORKSPACE_MARKET_DATA__REFRESH__AUTO_CONFIGURE_GETTEX"] = "true"
+    assert_success(installation.run("update", "v1.5.3", target))
+    assert all("--enable-gettex" not in call for call in installation.calls())
+    assert_success(installation.run("update", "v1.5.3", target, "--enable-gettex"))
+    prepares = [args for args in installation.calls() if args[:2] == ["helper", "prepare"]]
+    assert len(prepares) == 2
+    assert prepares[-1][-1] == "--enable-gettex"
+    assert not (installation.control / "pending").exists()
 
 
 def test_fixture_versions_do_not_depend_on_the_repository_release(

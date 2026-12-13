@@ -15,6 +15,7 @@ from app.features.notification.persistence.repositories import SqlAlchemyNotific
 from app.features.notification.service.creation import AlertNotificationService
 from app.features.notification.service.delivery import NotificationDeliveryAdapter
 from app.features.notification.service.durable_delivery import DurableNotificationDeliveryService
+from app.features.position_monitoring.domain.indicative_policy import ReviewActivationScope
 from app.features.position_monitoring.service.cycle import (
     CreatedPositionAlert,
     MonitoringCycleResult,
@@ -71,6 +72,7 @@ class PositionMonitoringRuntimeService:
         product_deadline: ProductDeadlineReviewRuntime | None = None,
         review_notifications_enabled: bool = False,
         deadline_notifications_enabled: bool = False,
+        review_scope: ReviewActivationScope = "DISABLED",
         delivery_max_attempts: int = 3,
         delivery_recovery_timeout: timedelta = timedelta(minutes=5),
     ) -> None:
@@ -80,6 +82,7 @@ class PositionMonitoringRuntimeService:
         self._product_deadline = product_deadline
         self._review_notifications_enabled = review_notifications_enabled
         self._deadline_notifications_enabled = deadline_notifications_enabled
+        self._review_scope = review_scope
         self._database = database
         self._market_data = market_data
         self._products = products
@@ -133,6 +136,7 @@ class PositionMonitoringRuntimeService:
                 self._database,
                 review_delivery_enabled=self._review_notifications_enabled,
                 deadline_delivery_enabled=self._deadline_notifications_enabled,
+                review_scope=self._review_scope,
             ),
             adapter=self._delivery_adapter,
             new_id=uuid4,
@@ -150,7 +154,14 @@ class PositionMonitoringRuntimeService:
             for result in results:
                 if result.status is DeliveryStatus.DELIVERED:
                     delivered += 1
-                else:
+                elif result.error_code not in {
+                    "REVIEW_DELIVERY_DISABLED",
+                    "REVIEW_DEADLINE_INPUTS_UNAVAILABLE",
+                    "REVIEW_INDICATIVE_INPUTS_UNAVAILABLE",
+                    "REVIEW_INDICATIVE_CONDITION_NOT_CURRENT",
+                }:
+                    # These review pauses do not create an attempt or call the
+                    # transport. They remain pending, not failed deliveries.
                     failures += 1
 
         return PositionMonitoringRuntimeResult(

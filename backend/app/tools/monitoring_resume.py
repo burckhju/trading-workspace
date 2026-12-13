@@ -7,13 +7,21 @@ import asyncio
 import json
 import logging
 import sys
+from dataclasses import asdict
 from datetime import UTC, datetime
 from time import monotonic
 from typing import Any
 
 import httpx
+from sqlalchemy import text
 
 from app.core.config import get_settings
+from app.database import DatabaseManager
+from app.features.alert.persistence.read_repository import SqlAlchemyAlertReadRepository
+from app.features.alert.service.review_delivery_preview import (
+    REVIEW_ALERT_TYPES,
+    build_review_delivery_preview,
+)
 from app.features.notification.domain.models import DeliveryStatus
 from app.features.notification.providers.telegram import (
     TelegramDeliveryAdapter,
@@ -153,9 +161,40 @@ async def telegram_test() -> Json:
     }
 
 
+async def review_preview() -> Json:
+    """Inventory every workspace in one read-only snapshot, without provider calls.
+
+    Review delivery is process-wide. The currently selected UI workspace must
+    therefore never restrict the activation preview. The normal runner and
+    delivery owner remain responsible for current eligibility and dispatch.
+    """
+    settings = get_settings()
+    monitoring = settings.position_monitoring
+    if monitoring.review_scope != "INDICATIVE_ENTRY_V2":
+        raise ValueError("MONITORING_REVIEW_PREVIEW_SCOPE_INVALID")
+    database = DatabaseManager(settings.model_copy(update={"database_echo": False}))
+    try:
+        async with database.session_context() as session:
+            await session.execute(text("SET TRANSACTION ISOLATION LEVEL REPEATABLE READ READ ONLY"))
+            alerts = await SqlAlchemyAlertReadRepository(session).list_for_delivery_preview(
+                alert_types=REVIEW_ALERT_TYPES,
+            )
+            result = build_review_delivery_preview(
+                alerts,
+                now=datetime.now(UTC),
+                review_scope=monitoring.review_scope,
+                notifications_enabled=monitoring.review_notifications_enabled,
+            )
+            return asdict(result)
+    finally:
+        await database.dispose()
+
+
 def main() -> None:
     parser = argparse.ArgumentParser(description=__doc__)
-    parser.add_argument("action", choices=("preflight", "verify", "telegram-test"))
+    parser.add_argument(
+        "action", choices=("preflight", "verify", "telegram-test", "review-preview")
+    )
     parser.add_argument("--wait-seconds", type=int, default=0)
     args = parser.parse_args()
     if not 0 <= args.wait_seconds <= 600:
@@ -164,18 +203,24 @@ def main() -> None:
     logging.getLogger("httpx").setLevel(logging.CRITICAL)
     logging.getLogger("httpcore").setLevel(logging.CRITICAL)
     try:
-        action = (
-            preflight()
-            if args.action == "preflight"
-            else telegram_test() if args.action == "telegram-test" else verify(args.wait_seconds)
-        )
+        actions = {
+            "preflight": preflight,
+            "telegram-test": telegram_test,
+            "review-preview": review_preview,
+        }
+        action = verify(args.wait_seconds) if args.action == "verify" else actions[args.action]()
         result = asyncio.run(action)
     except Exception as exc:
         result = {"status": "OPERATION_NOT_CONFIRMED", "error_type": type(exc).__name__}
         if isinstance(exc, ValueError) and str(exc).startswith(("TELEGRAM_", "MONITORING_")):
             result["reason"] = str(exc)
     print(json.dumps(result, indent=2, ensure_ascii=False))
-    if result["status"] not in {"PREFLIGHT_OK", "MONITORING_ACTIVE", "TELEGRAM_TEST_CONFIRMED"}:
+    if result["status"] not in {
+        "PREFLIGHT_OK",
+        "MONITORING_ACTIVE",
+        "TELEGRAM_TEST_CONFIRMED",
+        "PREVIEW_READY",
+    }:
         raise SystemExit(2)
 
 

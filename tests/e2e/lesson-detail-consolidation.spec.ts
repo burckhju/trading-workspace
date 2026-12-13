@@ -253,6 +253,7 @@ async function installApi(
             `/trade-position/trades/${tradeId}`,
             `/post-trade/trades/${tradeId}/observation`,
             `/post-trade/trades/${tradeId}/exit-review`,
+            `/post-trade/trades/${tradeId}/review-context`,
           ].includes(path)
         )
           return json(

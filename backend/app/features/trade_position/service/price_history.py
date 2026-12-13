@@ -34,7 +34,11 @@ class PositionPriceHistory(WarrantPriceHistory):
 
 
 def compose_price_history(
-    position: Position, executions: tuple[ExecutionRecord, ...], history: WarrantPriceHistory
+    position: Position,
+    executions: tuple[ExecutionRecord, ...],
+    history: WarrantPriceHistory,
+    *,
+    include_all_executions: bool = False,
 ) -> PositionPriceHistory:
     if position.product_id != history.warrant_id or any(
         fact.trade_id != position.trade_id or fact.product_id != position.product_id
@@ -45,7 +49,11 @@ def compose_price_history(
     events = []
     for fact in executions:
         # A calendar-date execution's internal midnight anchor is never a chart time.
-        if fact.executed_on is not None and fact.execution_timezone is not None:
+        if include_all_executions:
+            # A lifetime review must retain actual trades even when the quote
+            # collection only covers a later or entirely empty interval.
+            pass
+        elif fact.executed_on is not None and fact.execution_timezone is not None:
             zone = ZoneInfo(fact.execution_timezone)
             if fact.executed_on > history.window_end.astimezone(zone).date() or (
                 history.window_start is not None
