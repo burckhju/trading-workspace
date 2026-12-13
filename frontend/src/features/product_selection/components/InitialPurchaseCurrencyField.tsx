@@ -44,9 +44,9 @@ export function InitialPurchaseCurrencyField({
           <input
             id={`${id}-code`}
             value={currency.draft.code}
-            onChange={(event) =>
-              currency.setDraft({ ...currency.draft, code: event.target.value.toUpperCase() })
-            }
+            onFocus={currency.beginCodeInput}
+            onBlur={currency.endCodeInput}
+            onInput={(event) => currency.setCode(event.currentTarget.value.toUpperCase())}
             maxLength={3}
             autoCapitalize="characters"
             autoComplete="off"
@@ -62,7 +62,7 @@ export function InitialPurchaseCurrencyField({
             id={`${id}-note`}
             value={currency.draft.note}
             maxLength={1000}
-            onChange={(event) => currency.setDraft({ ...currency.draft, note: event.target.value })}
+            onChange={(event) => currency.setNote(event.target.value)}
             className="mt-1 block w-full rounded border border-slate-700 bg-slate-950 p-2"
           />
         </label>

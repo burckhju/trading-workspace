@@ -1,4 +1,5 @@
 import { act, fireEvent, render, renderHook, screen, waitFor } from '@testing-library/react';
+import userEvent from '@testing-library/user-event';
 import { beforeEach, expect, it, vi } from 'vitest';
 
 import { warrantApiClient } from '../../product/services/client';
@@ -65,11 +66,13 @@ function deferred<T>() {
 function Form({
   capture,
   disabled = false,
+  date = context.date,
 }: {
   capture: (payload: object) => void;
   disabled?: boolean;
+  date?: string;
 }) {
-  const currency = useInitialPurchaseCurrency(context);
+  const currency = useInitialPurchaseCurrency({ ...context, date });
   return (
     <>
       <InitialPurchaseCurrencyField currency={currency} disabled={disabled} />
@@ -131,7 +134,7 @@ it('accepts a user-edited actual purchase currency without an extra confirmation
   await waitFor(() =>
     expect(screen.getByLabelText('Ausführungswährung (Code)')).toHaveValue('EUR'),
   );
-  fireEvent.change(screen.getByLabelText('Ausführungswährung (Code)'), {
+  fireEvent.input(screen.getByLabelText('Ausführungswährung (Code)'), {
     target: { value: 'usd' },
   });
   fireEvent.change(screen.getByLabelText('Beleg / Erläuterung (optional)'), {
@@ -146,6 +149,102 @@ it('accepts a user-edited actual purchase currency without an extra confirmation
       source: 'USER_CONFIRMED',
       note: 'Synthetische Kaufabrechnung in USD',
     },
+  });
+});
+
+it('preserves the focused empty code through a late USD proposal before the first EUR input event', async () => {
+  const pending = deferred<ExecutionCurrencyResolution>();
+  read.mockReturnValue(pending.promise);
+  listings.mockResolvedValue([listing('USD')]);
+  const capture = vi.fn();
+  const user = userEvent.setup();
+  render(<Form capture={capture} />);
+  const input = screen.getByLabelText('Ausführungswährung (Code)');
+  act(() => input.focus());
+  expect(input).toHaveFocus();
+  expect(input).toHaveValue('');
+  await act(async () => {
+    pending.resolve(unknown);
+    await pending.promise;
+  });
+  // The pending listing must not consume maxlength=3 between selecting the
+  // field and inserting text, as the real browser trace demonstrated.
+  expect(input).toHaveValue('');
+  expect(screen.getByLabelText('Eigene Währungsänderung')).toHaveTextContent('false');
+  await user.type(input, 'EUR', { skipClick: true });
+  expect(input).toHaveValue('EUR');
+  await user.click(screen.getByRole('button', { name: 'Kauf buchen' }));
+  expect(capture).toHaveBeenCalledExactlyOnceWith({
+    currency_confirmation: { currency_code: 'EUR', source: 'USER_CONFIRMED', note: null },
+  });
+});
+
+it('releases an untouched focus snapshot to a late document without fabricating a confirmation', async () => {
+  const pending = deferred<ExecutionCurrencyResolution>();
+  read.mockReturnValue(pending.promise);
+  const capture = vi.fn();
+  render(<Form capture={capture} />);
+  const input = screen.getByLabelText('Ausführungswährung (Code)');
+  act(() => input.focus());
+  await act(async () => {
+    pending.resolve({ ...historical, source: 'EXECUTION_DOCUMENT' });
+    await pending.promise;
+  });
+  expect(input).toHaveValue('');
+  expect(screen.queryByText(/Belegte Ausführungswährung/)).not.toBeInTheDocument();
+  expect(screen.getByLabelText('Eigene Währungsänderung')).toHaveTextContent('false');
+  act(() => input.blur());
+  expect(input).toHaveValue('USD');
+  expect(screen.getByText(/Belegte Ausführungswährung USD/)).toBeVisible();
+  expect(screen.getByText('Quelle source-usd')).toBeInTheDocument();
+  fireEvent.click(screen.getByRole('button', { name: 'Kauf buchen' }));
+  expect(capture).toHaveBeenCalledExactlyOnceWith({});
+});
+
+it('keeps focus start idempotent until blur without recording a manual edit', async () => {
+  const pending = deferred<ExecutionCurrencyResolution>();
+  read.mockReturnValue(pending.promise);
+  const { result } = renderHook(() => useInitialPurchaseCurrency(context));
+  act(() => result.current.beginCodeInput());
+  await act(async () => {
+    pending.resolve(unknown);
+    await pending.promise;
+  });
+  expect(result.current.draft.code).toBe('');
+  act(() => result.current.beginCodeInput());
+  expect(result.current.draft.code).toBe('');
+  act(() => result.current.endCodeInput());
+  expect(result.current.draft.code).toBe('EUR');
+  expect(result.current.hasUserEdits).toBe(false);
+});
+
+it('pins an explicit equal-value paste across a later document read instead of relying on onChange', async () => {
+  read
+    .mockResolvedValueOnce(unknown)
+    .mockResolvedValueOnce({ ...historical, source: 'EXECUTION_DOCUMENT' });
+  const capture = vi.fn();
+  const view = render(<Form capture={capture} />);
+  const input = screen.getByLabelText('Ausführungswährung (Code)');
+  await waitFor(() => expect(input).toHaveValue('EUR'));
+  act(() => input.focus());
+  // React suppresses onChange for an unchanged tracked value; native input
+  // still records the user's explicit replacement of the selected code.
+  fireEvent.input(input, {
+    target: { value: 'EUR' },
+    inputType: 'insertFromPaste',
+    data: 'EUR',
+  });
+  expect(screen.getByLabelText('Eigene Währungsänderung')).toHaveTextContent('true');
+  view.rerender(<Form capture={capture} date="2026-08-21" />);
+  await waitFor(() => expect(read).toHaveBeenCalledTimes(2));
+  await waitFor(() =>
+    expect(screen.queryByText('Währungsquellen werden geprüft …')).not.toBeInTheDocument(),
+  );
+  expect(input).toHaveValue('EUR');
+  act(() => input.blur());
+  fireEvent.click(screen.getByRole('button', { name: 'Kauf buchen' }));
+  expect(capture).toHaveBeenCalledExactlyOnceWith({
+    currency_confirmation: { currency_code: 'EUR', source: 'USER_CONFIRMED', note: null },
   });
 });
 
@@ -172,7 +271,10 @@ it('keeps a qualified execution document ahead of a different listing without fa
   render(<Form capture={capture} />);
   await screen.findByText(/Belegte Ausführungswährung USD/);
   expect(screen.getByLabelText('Ausführungswährung (Code)')).toHaveValue('USD');
+  act(() => screen.getByLabelText('Ausführungswährung (Code)').focus());
+  expect(screen.getByLabelText('Eigene Währungsänderung')).toHaveTextContent('false');
   expect(screen.queryByText(/Vorschlag/)).not.toBeInTheDocument();
+  // A submit without a preceding blur must retain the document's provenance.
   fireEvent.click(screen.getByRole('button', { name: 'Kauf buchen' }));
   expect(capture).toHaveBeenCalledExactlyOnceWith({});
 });
@@ -236,7 +338,10 @@ it('preserves actual manual currency when the same bound product gains a selecti
     { initialProps: { listingId: null as string | null } },
   );
   await waitFor(() => expect(result.current.draft.code).toBe('EUR'));
-  act(() => result.current.setDraft({ code: 'USD', note: 'Tatsächliche Abrechnung' }));
+  act(() => {
+    result.current.setCode('USD');
+    result.current.setNote('Tatsächliche Abrechnung');
+  });
   rerender({ listingId: 'listing-a' });
   expect(result.current.draft).toEqual({ code: 'USD', note: 'Tatsächliche Abrechnung' });
   await waitFor(() => expect(result.current.loading).toBe(false));
@@ -247,6 +352,34 @@ it('preserves actual manual currency when the same bound product gains a selecti
       source: 'USER_CONFIRMED',
       note: 'Tatsächliche Abrechnung',
     },
+  });
+});
+
+it('preserves begun code input when the same product gains a late selection listing before any input event', async () => {
+  const first = deferred<ExecutionCurrencyResolution>();
+  const selected = deferred<ExecutionCurrencyResolution>();
+  read.mockReturnValueOnce(first.promise).mockReturnValueOnce(selected.promise);
+  listings.mockResolvedValue([listing('USD')]);
+  const { result, rerender } = renderHook(
+    ({ listingId }) => useInitialPurchaseCurrency({ ...context, listingId }),
+    { initialProps: { listingId: null as string | null } },
+  );
+  act(() => result.current.beginCodeInput());
+  rerender({ listingId: 'listing-a' });
+  await act(async () => {
+    selected.resolve(unknown);
+    first.resolve(unknown);
+    await Promise.all([selected.promise, first.promise]);
+  });
+  expect(result.current.loading).toBe(false);
+  expect(result.current.draft.code).toBe('');
+  expect(result.current.hasUserEdits).toBe(false);
+  expect(result.current.suggestion).toBeNull();
+  act(() => result.current.setCode('EUR'));
+  act(() => result.current.endCodeInput());
+  expect(result.current.draft.code).toBe('EUR');
+  expect(result.current.declaration()).toEqual({
+    currency_confirmation: { currency_code: 'EUR', source: 'USER_CONFIRMED', note: null },
   });
 });
 
@@ -263,7 +396,7 @@ it('does not mistake an unreadable owner source for absent evidence and still al
   render(<Form capture={capture} />);
   await screen.findByText('Quelle derzeit nicht erreichbar');
   expect(screen.getByLabelText('Ausführungswährung (Code)')).toHaveValue('');
-  fireEvent.change(screen.getByLabelText('Ausführungswährung (Code)'), {
+  fireEvent.input(screen.getByLabelText('Ausführungswährung (Code)'), {
     target: { value: 'CHF' },
   });
   fireEvent.click(screen.getByRole('button', { name: 'Kauf buchen' }));
@@ -297,14 +430,20 @@ it('never overwrites a manual edit or a deliberately cleared code with a late pr
   const pending = deferred<ExecutionCurrencyResolution>();
   read.mockReturnValue(pending.promise);
   const { result } = renderHook(() => useInitialPurchaseCurrency(context));
-  act(() => result.current.setDraft({ code: 'CHF', note: 'Abrechnung' }));
+  act(() => {
+    result.current.setCode('CHF');
+    result.current.setNote('Abrechnung');
+  });
   await act(async () => {
     pending.resolve(historical);
     await pending.promise;
   });
   expect(result.current.draft).toEqual({ code: 'CHF', note: 'Abrechnung' });
   expect(result.current.suggestion).toBeNull();
-  act(() => result.current.setDraft({ code: '', note: '' }));
+  act(() => {
+    result.current.setCode('');
+    result.current.setNote('');
+  });
   expect(result.current.draft.code).toBe('');
   expect(result.current.hasUserEdits).toBe(true);
   expect(result.current.declaration()).toEqual({});
@@ -314,7 +453,7 @@ it('does not let a note-only edit pin an earlier quote over a newly qualified ex
   const pending = deferred<ExecutionCurrencyResolution>();
   read.mockReturnValue(pending.promise);
   const { result } = renderHook(() => useInitialPurchaseCurrency(context));
-  act(() => result.current.setDraft({ code: '', note: 'Synthetische Abrechnung' }));
+  act(() => result.current.setNote('Synthetische Abrechnung'));
   await act(async () => {
     pending.resolve({ ...historical, source: 'EXECUTION_DOCUMENT' });
     await pending.promise;
@@ -337,6 +476,7 @@ it('invalidates an old proposal immediately when the execution date changes', as
     initialProps: context,
   });
   await waitFor(() => expect(result.current.draft.code).toBe('USD'));
+  act(() => result.current.beginCodeInput());
   rerender({ ...context, date: '2026-08-21' });
   expect(result.current.loading).toBe(true);
   expect(result.current.draft.code).toBe('');
@@ -358,7 +498,8 @@ it('discards late successes and failures across A to B to A context changes', as
   const { result, rerender } = renderHook((props) => useInitialPurchaseCurrency(props), {
     initialProps: context,
   });
-  act(() => result.current.setDraft({ code: 'CHF', note: '' }));
+  act(() => result.current.beginCodeInput());
+  act(() => result.current.setCode('CHF'));
   rerender({ ...context, contextKey: 'plan-b:v1' });
   expect(result.current.hasUserEdits).toBe(false);
   rerender(context);
@@ -377,7 +518,7 @@ it('explicitly retries failed reads without replacing manual inputs and honors a
   const capture = vi.fn();
   const view = render(<Form capture={capture} />);
   await screen.findByText('Lesefehler');
-  fireEvent.change(screen.getByLabelText('Ausführungswährung (Code)'), {
+  fireEvent.input(screen.getByLabelText('Ausführungswährung (Code)'), {
     target: { value: 'CHF' },
   });
   fireEvent.click(screen.getByRole('button', { name: 'Währungsquellen erneut lesen' }));

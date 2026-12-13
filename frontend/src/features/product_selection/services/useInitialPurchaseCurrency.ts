@@ -129,14 +129,24 @@ export function useInitialPurchaseCurrency({
     draft: ExecutionCurrencyDraft;
     codeEdited: boolean;
   } | null>(null);
+  const [codeInput, setCodeInput] = useState<{
+    key: string;
+    code: string;
+    result: ReadResult | null;
+  } | null>(null);
   const [revision, setRevision] = useState(0);
   const [result, setResult] = useState<ReadResult | null>(null);
+  // A late selection listing or refreshed source does not end an input gesture
+  // for the same product and execution time. Only its actual context may do so.
+  const inputKey = JSON.stringify([scope, date, time]);
   const key = JSON.stringify([scope, listingId ?? null, date, time, revision]);
   // Invalidate immediately, including A → B → A before an old request settles.
   if (manual && manual.scope !== scope) setManual(null);
+  if (codeInput && codeInput.key !== inputKey) setCodeInput(null);
   if (result && result.key !== key) setResult(null);
   const current = result?.key === key ? result : null;
   const edited = manual?.scope === scope ? manual : null;
+  const focusedCode = codeInput?.key === inputKey ? codeInput : null;
 
   useEffect(() => {
     if (!productId) return;
@@ -177,27 +187,51 @@ export function useInitialPurchaseCurrency({
     return () => controller.abort();
   }, [key, productId, listingId, date, time]);
 
-  const suggested = edited?.codeEdited ? null : (current?.suggestion ?? null);
-  const documentCurrency = edited?.codeEdited ? null : (current?.documentCurrency ?? null);
+  const visible = !edited?.codeEdited && focusedCode ? focusedCode.result : current;
+  const suggested = edited?.codeEdited ? null : (visible?.suggestion ?? null);
+  const documentCurrency = edited?.codeEdited ? null : (visible?.documentCurrency ?? null);
   const draft = {
-    code: edited?.codeEdited ? edited.draft.code : (documentCurrency ?? suggested?.code ?? ''),
+    code: edited?.codeEdited
+      ? edited.draft.code
+      : (focusedCode?.code ?? documentCurrency ?? suggested?.code ?? ''),
     note: edited?.draft.note ?? '',
   };
 
   return {
     draft,
-    setDraft: (next: ExecutionCurrencyDraft) =>
-      setManual({
+    // Preserve the text already being selected/typed before the first change
+    // event. Keep its provenance together with the text: late reads must not move
+    // the caret, consume the input's three-character limit or change declaration
+    // provenance. Focus alone is not a currency edit; blur releases an untouched
+    // snapshot, while an explicit code edit keeps its independent manual value.
+    beginCodeInput: () =>
+      setCodeInput((previous) =>
+        previous?.key === inputKey
+          ? previous
+          : { key: inputKey, code: draft.code, result: current },
+      ),
+    endCodeInput: () => setCodeInput(null),
+    setCode: (code: string) =>
+      setManual((previous) => ({
         scope,
-        draft: next,
-        codeEdited: Boolean(edited?.codeEdited) || next.code !== draft.code,
+        draft: { code, note: previous?.scope === scope ? previous.draft.note : '' },
+        codeEdited: true,
+      })),
+    setNote: (note: string) =>
+      setManual((previous) => {
+        const sameScope = previous?.scope === scope ? previous : null;
+        return {
+          scope,
+          draft: { code: sameScope?.draft.code ?? draft.code, note },
+          codeEdited: sameScope?.codeEdited ?? false,
+        };
       }),
     hasUserEdits: Boolean(edited),
     loading: Boolean(productId) && !current,
-    resolution: current?.resolution ?? null,
+    resolution: visible?.resolution ?? null,
     suggestion: suggested,
     documentCurrency,
-    issue: current?.issue ?? null,
+    issue: visible?.issue ?? null,
     reload: () => setRevision((value) => value + 1),
     declaration: () =>
       // A real owner document remains its own provenance unless explicitly annotated.

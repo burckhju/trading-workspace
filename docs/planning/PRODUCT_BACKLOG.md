@@ -43,6 +43,14 @@ Der manuelle Browserweg öffnet den bestehenden ausdrücklichen Einstieg;
 der eng belegte Journal-Testabgleich bewahrt erfolgreiche Nachfolger
 überholter passiver Kontextreads. Keine Qualitätsgrenze wird umgangen.
 
+Im gemeinsamen realen Kauf-Browserlauf wurde eine späte USD-Vorschlagsantwort
+während der EUR-Texteingabe als Eingabekonflikt nachgewiesen. Der vorhandene
+Währungsdialog erhält einen Schutz für die begonnene Codeeingabe und eine
+deterministische Regression. Fokus allein bestätigt keine Währung und
+verändert keine Belegherkunft; die EUR-Erwartung des vollständigen realen
+Browserfalls bleibt unverändert. Erst der aktuelle korrigierte Head kann
+erneut qualifiziert und gemergt werden.
+
 
 ## Fachabnahme und Reviewzustellung · Folgeschnitt v1.5.67 · 12.12.2026
 

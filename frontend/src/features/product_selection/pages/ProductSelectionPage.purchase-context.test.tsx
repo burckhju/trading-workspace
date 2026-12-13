@@ -139,7 +139,7 @@ it('retains actual currency and purchase facts when the same bound product gains
     expect(screen.getByLabelText('Ausführungswährung (Code)')).toHaveValue('EUR'),
   );
   fillFacts();
-  fireEvent.change(screen.getByLabelText('Ausführungswährung (Code)'), {
+  fireEvent.input(screen.getByLabelText('Ausführungswährung (Code)'), {
     target: { value: 'USD' },
   });
   fireEvent.change(screen.getByLabelText('Beleg / Erläuterung (optional)'), {

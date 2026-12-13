@@ -240,7 +240,7 @@ describe('initial purchase from the exact bound plan', () => {
       expect(screen.getByLabelText('Ausführungswährung (Code)')).toHaveValue('EUR'),
     );
     await fillActualPurchase();
-    fireEvent.change(screen.getByLabelText('Ausführungswährung (Code)'), {
+    fireEvent.input(screen.getByLabelText('Ausführungswährung (Code)'), {
       target: { value: 'USD' },
     });
     fireEvent.change(screen.getByLabelText('Beleg / Erläuterung (optional)'), {
@@ -272,7 +272,7 @@ describe('initial purchase from the exact bound plan', () => {
       expect(screen.getByLabelText('Kaufpreis')).toHaveValue('2,35');
       expect(screen.getByLabelText('Kaufmenge')).toHaveValue(10);
       expect(screen.getByLabelText('Kaufdatum', { exact: true })).toHaveValue('2026-08-20');
-      fireEvent.change(screen.getByLabelText('Ausführungswährung (Code)'), {
+      fireEvent.input(screen.getByLabelText('Ausführungswährung (Code)'), {
         target: { value: 'EUR' },
       });
       fireEvent.click(screen.getByRole('button', { name: 'Kauf erfassen und Position eröffnen' }));
@@ -291,7 +291,7 @@ describe('initial purchase from the exact bound plan', () => {
     open();
     await screen.findByLabelText('Kaufpreis');
     await fillActualPurchase();
-    fireEvent.change(screen.getByLabelText('Ausführungswährung (Code)'), {
+    fireEvent.input(screen.getByLabelText('Ausführungswährung (Code)'), {
       target: { value: 'CHF' },
     });
     await user.click(screen.getByRole('link', { name: 'Vergleich und Auswahl' }));
