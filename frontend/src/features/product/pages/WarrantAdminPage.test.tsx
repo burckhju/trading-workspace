@@ -148,6 +148,7 @@ it('creates a warrant and refreshes selection', async () => {
   render(<WarrantAdminPage />);
   await screen.findByText('Keine Optionsscheine vorhanden.');
   fireEvent.click(screen.getByRole('button', { name: 'Neues Produkt' }));
+  fireEvent.click(screen.getByRole('button', { name: 'Stammdaten manuell eingeben' }));
   expect(screen.getByText(/freigegebene gettex-Quelle/)).toBeInTheDocument();
 
   fireEvent.change(screen.getByLabelText('Anzeigename *'), { target: { value: 'Neuer Call' } });

@@ -2,6 +2,7 @@
 
 import asyncio
 import importlib.util
+import re
 from pathlib import Path
 from unittest.mock import AsyncMock, MagicMock, Mock
 from uuid import UUID
@@ -12,7 +13,7 @@ from alembic.script import ScriptDirectory
 ROOT = Path(__file__).resolve().parents[3]
 RUN = "00000000-0000-4000-8000-000000000123"
 WORKSPACE = "00000000-0000-4000-8000-000000000001"
-CURRENT = "20261209_0064"
+CURRENT = "20261211_0065"
 
 
 @pytest.fixture(params=["realized_gross", "journal", "candidate_governance"])
@@ -87,10 +88,20 @@ def test_owner_guard_pin_is_exactly_the_repository_head(guard):
 
 
 @pytest.mark.parametrize(
+    "name", ["realized-gross-report-postgres.spec.ts", "closed-trades-report-postgres.spec.ts"]
+)
+def test_browser_schema_expectations_match_the_repository_head(name):
+    source = (ROOT / "tests/e2e" / name).read_text(encoding="utf-8")
+    expected = re.findall(r'expect\(initial\.schema_revision\)\.toBe\("([^"]+)"\)', source)
+    assert expected == ScriptDirectory(str(ROOT / "backend/migrations")).get_heads() == [CURRENT]
+
+
+@pytest.mark.parametrize(
     "revisions",
     [
         [CURRENT],
         [],
+        ["20261209_0064"],
         ["20261118_0060"],
         ["20261109_0049"],
         ["unexpected_head"],

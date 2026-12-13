@@ -6,10 +6,12 @@ The execution owner remains the only source of quantities and acquisition costs.
 
 from dataclasses import dataclass
 from datetime import date, datetime
+from decimal import Decimal
 from typing import Literal
 from uuid import UUID
 
 from app.features.product.domain.listing_unit_evidence import ListingUnitRead
+from app.features.product.domain.onboarding import OnboardingFact
 from app.features.product.domain.price_scale_evidence import ProductPriceScaleBinding
 
 type ReviewEvidenceStatus = Literal["AVAILABLE", "MISSING", "UNSUITABLE"]
@@ -112,3 +114,18 @@ class ExtractedProductFacts:
     payment_basis: ProductPaymentBasis | None = None
     payment_qualifier: ProductPaymentQualifier | None = None
     current_terms_date_role: CurrentTermsDateRole | None = None
+    display_name: str | None = None
+    wkn: str | None = None
+    issuer_name: str | None = None
+    underlying_name: str | None = None
+    underlying_currency: str | None = None
+    option_direction: str | None = None
+    strike: Decimal | None = None
+    strike_currency_code: str | None = None
+    ratio: Decimal | None = None
+    field_conflicts: tuple[tuple[str, tuple[str, ...]], ...] = ()
+    # The bytes remain the original. This owner-generated annotation retains
+    # unresolved alternatives seen together in a confirmed product proposal.
+    review_proposal_id: UUID | None = None
+    review_proposal_fingerprint: str | None = None
+    review_conflicts: tuple[OnboardingFact, ...] = ()

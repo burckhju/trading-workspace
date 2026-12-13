@@ -434,11 +434,16 @@ bleibt erhalten und ersetzt den neuen Nachweis nicht.
 | ungespeicherte Änderungen bleiben bei abgebrochener Navigation erhalten | Frontend-Formular-/Routingregeln | `useProductNavigationGuard.test.tsx` mit echtem MemoryRouter: Route-Wechsel, Zurück-Navigation mit genauem Ziel, Abbrechen/Verwerfen, laufende Speicherung und `beforeunload`; der native Dialog bindet die Tastaturbedienung an die Entscheidung |
 | atomare Anlage und exakter Reparaturrücksprung bleiben erhalten | ADR-S7-004, ADR-S8-002 | `WarrantCreateWithListing.test.tsx`, `WarrantSelectionRepair.test.tsx`, bestehende ProductSelection-Reparatur-/Deep-Link-Tests und `warrant-listing-without-symbol.spec.ts` für tatsächliche Persistenz, historische Runs und Desktop-/Mobilbedienung |
 | Produktwechsel, Terms-Änderung und Löschziel sind im Browser bedienbar | ADR-S7-004, Frontend-Barrierefreiheit | `tests/e2e/warrant-admin-consolidation.spec.ts`: Chromium mit synthetischen API-Antworten, 1440/390 Pixel, Tastaturaktionen, Request-Prüfung und Screenshots; dies ersetzt keine native Backend-/Persistenzprüfung |
+| einmalige exakte ISIN oder Importidentität führt zu derselben belegten Vorschau | [Branch-Entwurf 11.12.2026](../implementation/WARRANT_ONBOARDING.md) | `WarrantOnboardingSources`, `ProductOnboardingImportReader`, `test_onboarding.py`, `test_onboarding_api.py`; Quellen-/Termin-/Währungsrollen bleiben getrennt |
+| ein geprüfter Stand wird atomar und ohne Duplikate bestätigt; manuelle Zuordnungen bleiben erhalten | [Bestätigung und Parallelität](../implementation/WARRANT_ONBOARDING.md#persistenz-bestätigung-und-parallelität) | `WarrantOnboardingService`, Import-Owner mit caller-owned Transaktion, `test_warrant_onboarding_workflow.py`: zwei PostgreSQL-Sitzungen, atomare Importzuordnung, Replay und Rollback nach Owner-Flush |
+| bestätigte Produkt-ID wird an Plan und tatsächlichen externen Kauf übergeben | [Produkt-ID-Übergabe](../implementation/WARRANT_ONBOARDING.md#produkt-id-an-plan-und-tatsächlichen-kauf-übergeben) | `WarrantProposalForm`, `ExternalPurchaseForm`, PostgreSQL-Workflow und `warrant-onboarding.spec.ts`: EUR-Notierung mit USD-Ausführung, kein Markt-/Plankurs als Buchung, kein erneutes Erfassen nach Statuswechsel |
 
-Die neuen Zeilen bezeichnen die vorgesehenen bzw. ergänzten Regressionen, keine
-zusätzliche Fach- oder Releaseabnahme. Der tatsächliche Prüfstand dieses Schnitts
-wird ausschließlich im [PB-011-Eintrag](../planning/PRODUCT_BACKLOG.md#pb-011-warrants)
-fortgeschrieben; die folgenden Sprint-7C-Ergebnisse bleiben historische Nachweise.
+Der Prüfstand des ISIN-Branch-Entwurfs vom 11.12.2026 steht in der
+[Onboarding-Übergabe](../implementation/WARRANT_ONBOARDING.md#synthetische-prüfung-und-grenzen).
+Die bisherigen Zeilen zur Produktkonsolidierung bezeichnen vorgesehene bzw.
+ergänzte Regressionen, keine zusätzliche Fach- oder Releaseabnahme; deren
+Prüfstand bleibt im [PB-011-Eintrag](../planning/PRODUCT_BACKLOG.md#pb-011-warrants).
+Die folgenden Sprint-7C-Ergebnisse bleiben historische Nachweise.
 
 ### Sprint-7C Local Release-Candidate Evidence
 

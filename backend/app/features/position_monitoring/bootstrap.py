@@ -78,6 +78,7 @@ def build_position_monitoring_runtime(
         review_notifications_enabled=(
             monitoring.review_notifications_enabled and monitoring.review_scope != "DISABLED"
         ),
+        review_scope=monitoring.review_scope,
         deadline_notifications_enabled=(
             monitoring.review_notifications_enabled
             and monitoring.review_scope == "INDICATIVE_ENTRY_V2"

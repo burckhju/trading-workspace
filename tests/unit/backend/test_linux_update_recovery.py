@@ -830,13 +830,34 @@ def test_runtime_change_after_source_return_keeps_pending(
     assert not (failed_update.operation / "aborted-before-apply").exists()
 
 
-@pytest.mark.parametrize("problem", ["compose", "validator", "divergent_history"])
+@pytest.mark.parametrize(
+    "problem", ["compose", "validator", "divergent_history", "review_support_upgrade"]
+)
 def test_clean_target_contract_or_history_drift_is_rejected(
     failed_update: FailedUpdate,
     problem: str,
 ) -> None:
     fixture = failed_update
-    if problem == "divergent_history":
+    old_revision = fixture.old_revision
+    if problem == "review_support_upgrade":
+        # Model the actual v1.5.66 -> v1.5.67 support boundary: the new
+        # helper accepts the additional sealed operation, but recovery must
+        # still refuse any source/target deployment-contract change.
+        path = fixture.app / tool.SUPPORT_PATH
+        current_support = path.read_bytes()
+        former_support = current_support.replace(
+            b'                ("activate-review-notifications", 1),\n', b""
+        )
+        assert tool.digest(former_support) == (
+            "9af21e1bd7c8ebfe8716510d8e8e1d96bd57439099bbd547b89a003a22c0f0ee"
+        )
+        path.write_bytes(former_support)
+        command(GIT, "commit", "-am", "Synthetic former support contract", cwd=fixture.app)
+        old_revision = command(GIT, "rev-parse", "HEAD", cwd=fixture.app)
+        path.write_bytes(current_support)
+        command(GIT, "commit", "-am", "Synthetic review notification support", cwd=fixture.app)
+        target = command(GIT, "rev-parse", "HEAD", cwd=fixture.app)
+    elif problem == "divergent_history":
         tree = command(GIT, "rev-parse", fixture.target_revision + "^{tree}", cwd=fixture.app)
         parent = command(GIT, "rev-parse", fixture.old_revision + "^", cwd=fixture.app)
         target = command(
@@ -870,7 +891,7 @@ def test_clean_target_contract_or_history_drift_is_rejected(
             support,
             fixture.app,
             fixture.operation / "release-check.log",
-            fixture.old_revision,
+            old_revision,
             fixture.tag,
             target,
         )
@@ -881,7 +902,7 @@ def test_clean_target_contract_or_history_drift_is_rejected(
 def test_support_contract_matches_independently_qualified_hashes() -> None:
     expected = {
         "scripts/enable-eodhd-linux.py": (
-            "9af21e1bd7c8ebfe8716510d8e8e1d96bd57439099bbd547b89a003a22c0f0ee"
+            "ecd7159172e3b73bac978fcd33d435492a5b0ffa1e1c05336db4a35275b830f3"
         ),
         "scripts/trading-workspace.sh": (
             "905336d5f2f1b52e73535325197c1e24cb99cf316ba98b1e90fd3d74bba2b4d9"

@@ -572,13 +572,39 @@ def test_execution_correction_full_sale_and_late_retry_leave_strict_b04_untouche
                     if row["alert_id"] in active_alert_ids and row["status"] == "PENDING"
                 ]
                 assert len(active_pending) == 3
-                store = SqlAlchemyDurableNotificationDeliveryStore(database)
-                prepared = await store.prepare(
-                    notification_id=active_pending[0]["id"],
+                store = SqlAlchemyDurableNotificationDeliveryStore(
+                    database, review_scope=RULE_SCOPE
+                )
+                active = active_episodes(before_sale)
+                loss_pending = next(
+                    item
+                    for item in active_pending
+                    if item["alert_id"] == active["ENTRY_LOSS"]["alert_id"]
+                )
+                paused = await store.prepare(
+                    notification_id=loss_pending["id"],
                     attempt_id=uuid4(),
-                    now=datetime.now(UTC),
+                    now=at,
                     max_attempts=3,
-                    stale_before=datetime.now(UTC) - timedelta(minutes=5),
+                    stale_before=at - timedelta(minutes=5),
+                )
+                assert paused.attempt is None
+                assert paused.terminal_result.error_code == "REVIEW_INDICATIVE_INPUTS_UNAVAILABLE"
+                assert paused.terminal_result.retryable
+                assert await _state(engine) == before_sale
+                # The data notice remains currently true during the quote gap.
+                # Its in-flight attempt still obeys the existing full-sale owner.
+                data_pending = next(
+                    item
+                    for item in active_pending
+                    if item["alert_id"] == active["DATA_UNAVAILABLE"]["alert_id"]
+                )
+                prepared = await store.prepare(
+                    notification_id=data_pending["id"],
+                    attempt_id=uuid4(),
+                    now=at,
+                    max_attempts=3,
+                    stale_before=at - timedelta(minutes=5),
                 )
                 assert prepared.attempt is not None
 
@@ -791,6 +817,7 @@ def test_existing_background_runner_repeats_and_mock_dispatches_without_user_com
                         delivery_adapter=adapter,
                         indicative_entry=review,
                         review_notifications_enabled=True,
+                        review_scope=RULE_SCOPE,
                     )
                     completed = []
 

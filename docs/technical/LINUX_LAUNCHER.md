@@ -396,6 +396,55 @@ Listings wählen.
 Nicht abgedeckte Instrumente, Kalenderjahre und individuelle Produktschlusszeiten
 bleiben ausdrücklich offen.
 
+### Reviewzustellung für eine laufende V2 vorbereiten
+
+Ab dem dafür veröffentlichten v1.5.67 kann derselbe Aktivierungshelfer die
+bereits laufende V2 gezielt um externe Reviewmeldungen erweitern:
+
+```bash
+python3 ~/Boerse/trading-workspace-app/scripts/activate-indicative-monitoring.py notifications-prepare
+```
+
+Voraussetzungen sind ein qualifizierter installierter Tag, aktiver V2-Runner,
+bereits eingeschaltetes und vorkonfiguriertes Telegram sowie noch ausgeschaltete
+Reviewzustellung. Der vorhandene `monitoring_resume preflight` prüft Bot und
+konfiguriertes Ziel ohne Nachricht. `review-preview` liest anschließend den
+gespeicherten Meldungsbestand **aller Arbeitsbereiche** in einem
+`REPEATABLE READ READ ONLY`-Snapshot. Er trennt Einstands-/Terminfamilie,
+ursprüngliche Feststellung, fehlende Outbox, wartende und schon abgeschlossene
+Zustellungen. Zwei Datenprobleme derselben Position können zwei Familien
+betreffen. Alte offene Hinweise sind Teil des offengelegten Bestands.
+
+Die Vorbereitung zeigt eine deutsche Zusammenfassung und gibt den vollständig
+gebundenen `notifications-apply`-Befehl aus. Seine Ausführung bestätigt genau
+diesen Plan. Vor der ersten Anwendungsänderung werden Deployment, Images,
+Konfiguration, Telegram-Preflight und Inventarfingerprint erneut geprüft.
+Geänderte Inventur führt zu einer neuen sichtbaren Vorschau und keiner
+Aktivierung; fortgeschrittene reine Lesezeit verändert den Fingerprint nicht.
+
+Die Anwendung nutzt dieselbe private State-Generation, Sperre, Sicherung und
+Wiederstartstrecke wie der bestehende Aktivierungsweg. Nur
+`TRADING_WORKSPACE_POSITION_MONITORING__REVIEW_NOTIFICATIONS_ENABLED`
+wechselt von `false` auf `true`. Die gültige neue Operation wird ausdrücklich
+von der bestehenden Stateprüfung erkannt; Supportbindungen und Recoveryhelper
+sind gemeinsam qualifiziert. Der nächste normale Updateweg erhält diesen
+Zustand. Ein bereits begonnener Apply wird nicht blind wiederholt.
+
+Der spezielle automatische Update-Recoveryhelper fordert weiterhin
+unveränderte Betriebsvertragsdateien. Der Übergang v1.5.66 → v1.5.67 ändert
+den Support ausdrücklich um die neue Operation und ist deshalb bei einem
+Updatefehler kein qualifizierter Retryfall dieses Spezialhelfers. Die Sperre
+wird durch den neuen Supportpin nicht aufgehoben. Sicherungen und private
+Fehlerdiagnose bleiben für die gezielte Wiederherstellung erhalten.
+
+Reguläre Zyklen dürfen danach fachlich bestätigte aktuelle und noch offene
+ältere Reviewhinweise zustellen. Es gibt keinen zugesicherten Erstversand mit
+fester Nachrichtenanzahl und keine zusätzliche technische Testnachricht.
+Fehlende Prämissen lassen die jeweilige bestehende Nachricht warten;
+aufgelöste Hinweise oder tatsächlich geschlossene Positionen werden vor
+Versand unterdrückt. Eine spätere Daten-/Statusänderung braucht keine neue
+ISIN- oder Stammdateneingabe. [Liefergrenzen und Abnahmenachweise](../releases/V1.5.67-REVIEW-NOTIFICATIONS.md)
+
 Die drei Entwicklungsskripte `check-backend.sh`, `check-frontend.sh` und
 `run-e2e.sh` sind für den täglichen Programmstart nicht erforderlich.
 

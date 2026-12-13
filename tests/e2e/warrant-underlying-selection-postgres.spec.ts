@@ -93,6 +93,9 @@ async function openForm(page: Page) {
   await page
     .getByRole("button", { name: "Neues Produkt", exact: true })
     .click();
+  await page
+    .getByRole("button", { name: "Stammdaten manuell eingeben", exact: true })
+    .click();
   await expect(
     page.getByLabel("Basiswert suchen", { exact: true }),
   ).toBeVisible();

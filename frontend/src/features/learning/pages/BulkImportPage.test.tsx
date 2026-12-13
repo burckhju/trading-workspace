@@ -1,9 +1,11 @@
 import { act, fireEvent, render, screen, waitFor } from '@testing-library/react';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
-import { createMemoryRouter, Link, RouterProvider } from 'react-router-dom';
+import { createMemoryRouter, Link, MemoryRouter, RouterProvider } from 'react-router-dom';
 
 import { marketApiClient } from '../../market/services/client';
 import { warrantApiClient } from '../../product/services/client';
+import { warrantOnboardingClient } from '../../product/services/onboarding';
+import { onboardingPreview } from '../../product/test/onboardingFixture';
 import { bulkImportClient } from '../services/bulkImportClient';
 import { BulkImportPage } from './BulkImportPage';
 
@@ -12,6 +14,9 @@ vi.mock('../../market/services/client', () => ({
 }));
 vi.mock('../../product/services/client', () => ({
   warrantApiClient: { list: vi.fn() },
+}));
+vi.mock('../../product/services/onboarding', () => ({
+  warrantOnboardingClient: { prepare: vi.fn(), review: vi.fn(), confirm: vi.fn(), get: vi.fn() },
 }));
 vi.mock('../services/bulkImportClient', () => ({
   bulkImportClient: {
@@ -27,6 +32,7 @@ vi.mock('../services/bulkImportClient', () => ({
 const marketClient = vi.mocked(marketApiClient);
 const warrantClient = vi.mocked(warrantApiClient);
 const importClient = vi.mocked(bulkImportClient);
+const onboardingClient = vi.mocked(warrantOnboardingClient);
 
 const parsedJob = {
   job_id: 'job-1',
@@ -85,6 +91,14 @@ describe('BulkImportPage', () => {
       status: 'COMPLETED',
       accepted_observation_version_ids: ['version-1'],
     });
+    onboardingClient.prepare.mockResolvedValue(onboardingPreview({ import_row_id: 'row-1' }));
+    onboardingClient.confirm.mockResolvedValue({
+      outcome: 'CONFIRMED',
+      product_id: 'confirmed-product',
+      underlying_id: 'confirmed-underlying',
+      proposal: null,
+      replayed: false,
+    });
   });
 
   it('uploads multiple-selection input and confirms a ready job', async () => {
@@ -124,6 +138,79 @@ describe('BulkImportPage', () => {
     await waitFor(() =>
       expect(importClient.resolve).toHaveBeenCalledWith('job-1', 'row-1', 'u1', 'w1'),
     );
+  });
+
+  it('prepares from the import identity and carries the confirmed product to assignment and downstream links', async () => {
+    importClient.reviewRows.mockResolvedValueOnce([reviewRow]).mockResolvedValueOnce([]);
+    render(
+      <MemoryRouter>
+        <BulkImportPage />
+      </MemoryRouter>,
+    );
+    fireEvent.change(screen.getByLabelText('Hebeltrader PDFs'), {
+      target: { files: [new File(['synthetic'], 'synthetic.pdf', { type: 'application/pdf' })] },
+    });
+    fireEvent.click(screen.getByRole('button', { name: '1 PDF importieren' }));
+    fireEvent.click(
+      await screen.findByRole('button', { name: 'Optionsschein aus Import vorbereiten' }),
+    );
+    fireEvent.click(screen.getByRole('button', { name: 'Daten aus Import vorbereiten' }));
+    await screen.findByRole('heading', { name: 'Vorschau der Produktdaten' });
+    expect(onboardingClient.prepare).toHaveBeenCalledWith(
+      { import_row_id: 'row-1' },
+      expect.any(AbortSignal),
+    );
+    expect(screen.queryByLabelText('ISIN des Optionsscheins')).not.toBeInTheDocument();
+    expect(importClient.resolve).not.toHaveBeenCalled();
+    fireEvent.click(screen.getByRole('button', { name: 'Geprüften Vorschlag übernehmen' }));
+    expect(
+      await screen.findByText('Bestätigter Optionsschein der Importzeile zugeordnet.'),
+    ).toBeInTheDocument();
+    expect(importClient.resolve).not.toHaveBeenCalled();
+    expect(importClient.getJob).toHaveBeenCalledExactlyOnceWith('job-1');
+    expect(importClient.reviewRows).toHaveBeenCalledTimes(2);
+    expect(
+      screen.getByRole('link', { name: 'Tradeplan für diesen Optionsschein anlegen' }),
+    ).toHaveAttribute('href', '/trade-plans?warrant_id=confirmed-product');
+    expect(
+      screen.getByRole('link', { name: 'Tatsächlichen externen Kauf erfassen' }),
+    ).toHaveAttribute('href', '/executions?product_id=confirmed-product');
+    expect(onboardingClient.confirm).toHaveBeenCalledTimes(1);
+    expect(importClient.confirm).not.toHaveBeenCalled();
+  });
+
+  it('retains the confirmed product when the import reload fails and retries only reads', async () => {
+    importClient.reviewRows
+      .mockResolvedValueOnce([reviewRow])
+      .mockRejectedValueOnce(new Error('Importanzeige ist vorübergehend nicht verfügbar'))
+      .mockResolvedValueOnce([]);
+    render(
+      <MemoryRouter>
+        <BulkImportPage />
+      </MemoryRouter>,
+    );
+    fireEvent.change(screen.getByLabelText('Hebeltrader PDFs'), {
+      target: { files: [new File(['synthetic'], 'synthetic.pdf', { type: 'application/pdf' })] },
+    });
+    fireEvent.click(screen.getByRole('button', { name: '1 PDF importieren' }));
+    fireEvent.click(
+      await screen.findByRole('button', { name: 'Optionsschein aus Import vorbereiten' }),
+    );
+    fireEvent.click(screen.getByRole('button', { name: 'Daten aus Import vorbereiten' }));
+    await screen.findByRole('heading', { name: 'Vorschau der Produktdaten' });
+    fireEvent.click(screen.getByRole('button', { name: 'Geprüften Vorschlag übernehmen' }));
+    expect(await screen.findByRole('alert')).toHaveTextContent(
+      'Optionsschein und Importzuordnung sind bestätigt',
+    );
+    fireEvent.click(screen.getByRole('button', { name: 'Importanzeige erneut laden' }));
+    expect(
+      await screen.findByText('Bestätigter Optionsschein der Importzeile zugeordnet.'),
+    ).toBeInTheDocument();
+    expect(importClient.resolve).not.toHaveBeenCalled();
+    expect(importClient.getJob).toHaveBeenCalledTimes(2);
+    expect(importClient.reviewRows).toHaveBeenCalledTimes(3);
+    expect(onboardingClient.confirm).toHaveBeenCalledTimes(1);
+    expect(onboardingClient.prepare).toHaveBeenCalledTimes(1);
   });
 
   it('guards a pending file selection and releases navigation after its upload is stored', async () => {

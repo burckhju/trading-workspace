@@ -26,7 +26,7 @@ from types import SimpleNamespace
 from typing import Any, NoReturn
 
 SUPPORT_PATH = "scripts/enable-eodhd-linux.py"
-SUPPORT_SHA256 = "9af21e1bd7c8ebfe8716510d8e8e1d96bd57439099bbd547b89a003a22c0f0ee"
+SUPPORT_SHA256 = "ecd7159172e3b73bac978fcd33d435492a5b0ffa1e1c05336db4a35275b830f3"
 PINS = {
     SUPPORT_PATH: SUPPORT_SHA256,
     "scripts/trading-workspace.sh": (

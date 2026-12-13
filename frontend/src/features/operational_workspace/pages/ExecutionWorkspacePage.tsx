@@ -1,10 +1,15 @@
 import { useState } from 'react';
-import { Link } from 'react-router-dom';
+import { Link, useSearchParams } from 'react-router-dom';
 
+import { ExternalPurchaseForm } from '../../trade';
 import { WorkspaceActionLinks } from '../public/WorkspaceActionLinks';
 
 export function ExecutionWorkspacePage() {
   const [tradeId, setTradeId] = useState('');
+  const [params] = useSearchParams();
+  const productIds = params.getAll('product_id');
+  const productId = productIds[0];
+  const validProduct = productIds.length === 1 && Boolean(productId?.trim());
   return (
     <section className="w-full min-w-0 space-y-6">
       <header>
@@ -13,6 +18,13 @@ export function ExecutionWorkspacePage() {
           Tatsächliche Käufe und Verkäufe erfassen und vorhandene Buchungen prüfen.
         </p>
       </header>
+      {validProduct && productId && <ExternalPurchaseForm productId={productId} />}
+      {productIds.length > 0 && !validProduct && (
+        <p role="alert">
+          Die Produktübergabe ist unvollständig oder mehrdeutig. Bitte den Optionsschein erneut
+          öffnen.
+        </p>
+      )}
       <div className="grid gap-4 xl:grid-cols-2">
         <section className="rounded-xl border border-slate-800 bg-slate-900/40 p-5">
           <h2 className="text-xl font-semibold">Ersten Kauf erfassen</h2>

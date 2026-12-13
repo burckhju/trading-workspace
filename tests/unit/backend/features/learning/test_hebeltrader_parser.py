@@ -1,3 +1,5 @@
+import pytest
+
 from app.features.learning.application.hebeltrader_parser import parse_hebeltrader_text
 
 BASE = """
@@ -62,3 +64,78 @@ def test_marks_source_placeholder_without_correcting_it() -> None:
     result = parse_hebeltrader_text(BASE + "\nStand: Xx.xx.26\n")
 
     assert "SOURCE_PLACEHOLDER_DATE" in {issue.code for issue in result.validation_issues}
+
+
+def test_optional_product_isin_is_exact_and_kept_separate_from_underlying() -> None:
+    document = BASE.replace("WKN JE85E1", "WKN TEST12\nISIN DE000TEST124").replace(
+        "WKN A1H6GK", "WKN SYNTH0\nISIN US00SYNTH011"
+    )
+    result = parse_hebeltrader_text(document)
+    assert result.derivative_isin == "DE000TEST124"
+    assert result.validation_issues == ()
+    assert parse_hebeltrader_text(BASE).derivative_isin is None
+
+
+def test_isin_in_underlying_section_is_not_a_product_isin() -> None:
+    result = parse_hebeltrader_text(BASE.replace("WKN A1H6GK", "WKN SYNTH0\nISIN US00SYNTH011"))
+    assert result.derivative_isin is None
+
+
+def test_conflicting_product_isins_remain_unresolved() -> None:
+    result = parse_hebeltrader_text(
+        BASE.replace("WKN JE85E1", "WKN TEST12\nISIN DE000TEST124\nISIN DE000TEST132")
+    )
+    assert result.derivative_isin is None
+    assert [issue.code for issue in result.validation_issues] == ["DERIVATIVE_ISIN_CONFLICT"]
+
+
+def test_invalid_product_isin_is_not_repaired() -> None:
+    result = parse_hebeltrader_text(BASE.replace("WKN JE85E1", "WKN TEST12\nISIN DE000TEST120"))
+    assert result.derivative_isin is None
+    assert [issue.code for issue in result.validation_issues] == ["DERIVATIVE_ISIN_INVALID"]
+
+
+@pytest.mark.parametrize(
+    "label",
+    [
+        "Basiswert-ISIN",
+        "ISIN des Basiswerts:",
+        "Vergleichs-ISIN",
+        "ISIN des Vergleichsprodukts:",
+        "Underlying-ISIN",
+    ],
+)
+@pytest.mark.parametrize("has_product_isin", [False, True])
+def test_foreign_isin_labels_on_first_page_are_never_product_identity(
+    label: str, has_product_isin: bool
+) -> None:
+    product_identity = "\nISIN DE000TEST124" if has_product_isin else ""
+    document = BASE.replace("WKN JE85E1", f"WKN TEST12{product_identity}\n{label} US00SYNTH011")
+    result = parse_hebeltrader_text(document)
+    assert result.derivative_isin == ("DE000TEST124" if has_product_isin else None)
+    assert result.validation_issues == ()
+
+
+@pytest.mark.parametrize("label", ["ISIN", "Produkt-ISIN:", "Optionsschein ISIN", "ISIN\n"])
+def test_explicit_product_identifier_inside_identity_section_remains_supported(label: str) -> None:
+    result = parse_hebeltrader_text(BASE.replace("WKN JE85E1", f"WKN TEST12\n{label} DE000TEST124"))
+    assert result.derivative_isin == "DE000TEST124"
+    assert result.validation_issues == ()
+
+
+@pytest.mark.parametrize(
+    "location", ["before_product", "after_identity", "underlying", "comparison"]
+)
+def test_generic_isin_outside_proven_product_identity_section_stays_unresolved(
+    location: str,
+) -> None:
+    if location == "before_product":
+        document = BASE.replace("Kinder Morgan:", "ISIN US00SYNTH011\nKinder Morgan:")
+    elif location == "after_identity":
+        document = BASE.replace("Laufzeit 18.12.26", "Laufzeit 18.12.26\nISIN US00SYNTH011")
+    else:
+        heading = "Basiswert:" if location == "underlying" else "Vergleichsprodukt:"
+        document = BASE.replace("WKN JE85E1", f"WKN TEST12\n{heading}\nISIN US00SYNTH011")
+    result = parse_hebeltrader_text(document)
+    assert result.derivative_isin is None
+    assert result.validation_issues == ()

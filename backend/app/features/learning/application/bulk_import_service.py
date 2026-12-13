@@ -240,6 +240,7 @@ class ExternalObservationBulkImportService:
         underlying_id: UUID,
         product_id: UUID,
         actor_id: UUID,
+        commit: bool = True,
     ) -> ExternalObservationImportRowModel:
         job = await self.get_job(workspace_id, job_id)
         if job.status == "COMPLETED":
@@ -289,7 +290,10 @@ class ExternalObservationBulkImportService:
         file_model.status = "PARSED"
         file_model.updated_at = now
         await self._refresh_job_status(job)
-        await self._session.commit()
+        if commit:
+            await self._session.commit()
+        else:
+            await self._session.flush()
         return row
 
     async def discard_review_row(
@@ -678,6 +682,8 @@ class ExternalObservationBulkImportService:
                 ExternalObservationImportRowModel.workspace_id == workspace_id,
                 ExternalObservationImportFileModel.job_id == job_id,
             )
+            .with_for_update()
+            .execution_options(populate_existing=True)
         )
         pair = result.one_or_none()
         if pair is None:

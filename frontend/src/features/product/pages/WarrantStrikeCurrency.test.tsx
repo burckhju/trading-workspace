@@ -153,6 +153,7 @@ it('does not infer a legacy strike currency from an EUR quotation', async () => 
   expect(screen.getByText(/Test Venue · EUR/)).toBeInTheDocument();
   fireEvent.click(screen.getByRole('button', { name: 'Bedingungen abbrechen' }));
   fireEvent.click(screen.getByRole('button', { name: 'Neues Produkt' }));
+  fireEvent.click(screen.getByRole('button', { name: 'Stammdaten manuell eingeben' }));
   expect(screen.getByLabelText('Strike-Währung')).toHaveValue('');
 
   fillProduct();
@@ -168,6 +169,7 @@ it.each(['USD', 'CHF'])('posts %s independently of EUR', async (code) => {
   render(<WarrantAdminPage />);
   await screen.findByText(/500 \(Währung ungeklärt\)/);
   fireEvent.click(screen.getByRole('button', { name: 'Neues Produkt' }));
+  fireEvent.click(screen.getByRole('button', { name: 'Stammdaten manuell eingeben' }));
   const selector = screen.getByRole('combobox', { name: 'Strike-Währung' });
   await within(selector).findByRole('option', { name: new RegExp(`^${code}`) });
   fillProduct();

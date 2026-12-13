@@ -194,6 +194,84 @@ async def test_current_unit_can_be_used_only_with_the_explicit_history_assumptio
     assert report.maturity_on == date(2027, 1, 15)
 
 
+@pytest.mark.parametrize(
+    "field",
+    [
+        "DISPLAY_NAME",
+        "WKN",
+        "ISSUER_NAME",
+        "UNDERLYING_NAME",
+        "OPTION_DIRECTION",
+        "STRIKE",
+        "STRIKE_CURRENCY",
+        "RATIO",
+        "LAST_TRADING_DAY",
+    ],
+)
+async def test_onboarding_field_conflicts_do_not_invalidate_independent_unit_or_reference_facts(
+    context, field
+):
+    issue = f"PRODUCT_DOCUMENT_{field}_CONFLICT"
+    row = revision(context, issues=(issue,))
+    report = await current(context)
+    assert report.status == "AVAILABLE"
+    assert issue not in report.reasons
+    stored, _binding, facts, reasons = await context.reader.reference_market_for_review(
+        workspace_id=WORKSPACE, warrant_id=WARRANT, known_at=NOW
+    )
+    assert stored.id == row.id
+    assert facts.reference_venue_mic == "XNYS"
+    assert issue in facts.issues  # The source conflict stays available to onboarding.
+    assert issue not in reasons
+
+
+@pytest.mark.parametrize("field", ["CURRENCY", "UNIT"])
+async def test_currency_or_unit_conflict_blocks_price_scale_but_not_reference_or_deadline(
+    context, field
+):
+    issue = f"PRODUCT_DOCUMENT_{field}_CONFLICT"
+    revision(context, issues=(issue,))
+    report = await current(context)
+    assert report.status == "UNSUITABLE"
+    assert issue in report.reasons
+    _row, _binding, facts, reasons = await context.reader.reference_market_for_review(
+        workspace_id=WORKSPACE, warrant_id=WARRANT, known_at=NOW
+    )
+    assert facts.reference_venue_mic == "XNYS"
+    assert issue not in reasons
+    deadline = await context.reader.deadline_for_review(
+        workspace_id=WORKSPACE, warrant_id=WARRANT, known_at=NOW
+    )
+    assert issue not in deadline.reasons
+
+
+async def test_reference_market_conflict_blocks_only_the_reference_consumer(context):
+    issue = "PRODUCT_DOCUMENT_REFERENCE_VENUE_CONFLICT"
+    revision(context, reference_venue_mic=None, issues=(issue,))
+    assert (await current(context)).status == "AVAILABLE"
+    _row, _binding, facts, reasons = await context.reader.reference_market_for_review(
+        workspace_id=WORKSPACE, warrant_id=WARRANT, known_at=NOW
+    )
+    assert facts.reference_venue_mic is None
+    assert issue in reasons
+    deadline = await context.reader.deadline_for_review(
+        workspace_id=WORKSPACE, warrant_id=WARRANT, known_at=NOW
+    )
+    assert issue not in deadline.reasons
+
+
+async def test_payment_conflict_does_not_replace_a_documented_product_end(context):
+    issue = "PRODUCT_DOCUMENT_PAYMENT_CONFLICT"
+    revision(context, product_end_on=date(2027, 1, 15), payment_on=None, issues=(issue,))
+    assert (await current(context)).status == "AVAILABLE"
+    deadline = await context.reader.deadline_for_review(
+        workspace_id=WORKSPACE, warrant_id=WARRANT, known_at=NOW
+    )
+    assert deadline.product_end_on == date(2027, 1, 15)
+    assert deadline.payment_on is None
+    assert issue not in deadline.reasons
+
+
 @pytest.mark.asyncio
 @pytest.mark.parametrize(
     "scope", [{}, {"workspace_id": UUID(int=999)}, {"warrant_id": UUID(int=998)}]

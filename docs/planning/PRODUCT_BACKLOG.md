@@ -1,5 +1,109 @@
 # Product Backlog
 
+## Freigegebener PR-Abgleich · 13.12.2026
+
+Der Nutzer hat die inhaltliche Prüfung von [#396](https://github.com/burckhju/trading-workspace/pull/396)
+und [#391](https://github.com/burckhju/trading-workspace/pull/391), ihren Merge bei
+erfolgreichen aktuellen Prüfungen und die anschließende PC-Bereitstellung freigegeben.
+#396 wird zuerst mit veröffentlichtem Main `caebc2df` / v1.5.67 vereinigt.
+Beide bisherigen Umfänge bleiben eigenständige Änderungen; #397 ersetzt sie nicht.
+Der vorhandene ISIN-Einstieg bleibt Standard, die Basiswertsuche ergänzt den
+bewusst geöffneten manuellen Produktweg. Die vier Browserfälle öffnen diesen
+bestehenden Einstieg ausdrücklich. Vorherige grüne Läufe gelten ausschließlich
+für ihre damaligen Heads; der aktualisierte Stand benötigt eigene reguläre Gates.
+#391 wird anschließend einschließlich seiner Migration gegen den integrierten
+Stand geprüft. Eine PC-Installation ist damit nicht ausgeführt.
+
+## Fachabnahme und Reviewzustellung · Folgeschnitt v1.5.67 · 12.12.2026
+
+Der Nutzer bestätigt die Installation von **v1.5.66** auf
+`f0818de7fef0a2a148e1eef58b7c895e97836036`: vier gesunde Dienste,
+Bereitschaft `ready` und Schema `20261211_0065`. Der veröffentlichte Mainstand
+aus [#395](https://github.com/burckhju/trading-workspace/pull/395) und dieser
+technische PC-Beleg ersetzen keine fachliche Kurs-/Review- oder Telegramabnahme.
+Die folgenden älteren Einträge behalten ihren jeweiligen datierten Umfang.
+
+Der neue Auftrag lautet, die nächsten Schritte der fachlichen Abnahme und der
+Telegram-/Reviewbereitstellung möglichst selbstständig umzusetzen. Die bereits
+erteilte Freigabe für Merge bei grünen Prüfungen und PC-Bereitstellung gilt für
+diesen anschließenden Schnitt. Ausgangspunkt ist unverändertes Main `f0818de7`;
+der separate Branch ist `feat/review-notification-acceptance`.
+
+Der [v1.5.67-Lieferumfang](../releases/V1.5.67-REVIEW-NOTIFICATIONS.md) erweitert
+die bestehenden Diagnose- und Aktivierungswege. Er erstellt keine zweite
+Kursbeschaffung oder Benachrichtigungspipeline. Die gespeicherte Zustellvorschau
+deckt alle Arbeitsbereiche, beide Reviewfamilien und wartende ältere Meldungen
+ab. Gegenprüfung vor Versand verwendet die vorhandenen Regelentscheidungen;
+eine fehlende Verlustprämisse pausiert nur den betreffenden Hinweis. Die
+20-Sitzungen-Erinnerung bleibt bei ausreichend belegten Sitzungen auch ohne
+aktuellen Geldkurs möglich.
+
+**Noch gesondert nachzuweisen:** eigene reguläre PR-/Main-Prüfungen,
+zurückgelesener veröffentlichter Tag, spätere PC-Installation, ausdrücklich
+angewandte Reviewfreigabe und tatsächliche Zustellung aus der normalen Outbox.
+Ein Telegram-Preflight bestätigt Bot und vorhandenes Ziel, versendet aber keine
+Testnachricht. Er beweist weder Schreibberechtigung noch Zustellung. Die
+Vorbereitung enthält keine privaten Depotdaten, aktiviert keine Anbieter und
+ändert weder Kaufwährungen noch Stammdaten oder manuelle Kurszuordnungen.
+
+**Fachliche Restarbeit nach dem erweiterten privaten Read:** konkrete
+gettex-Auftragsfehler und Regel-/Termingründe auswerten; bei Parserproblemen die
+tatsächlich gespeicherte Originalform beim Product-Owner prüfen. HSBC-KID,
+nicht erkannte BNP-Feldformen, fehlende Listing-Einheiten und Kalenderabdeckung
+werden nicht durch eine Telegramfreigabe gelöst. Bestehende zulässige
+Readiness-/Reparse-/Originalimportpfade bleiben zuständig. Eine fehlende
+persönliche Ausstiegsplatzwahl und echte Belegwidersprüche bleiben konkrete
+Nutzerentscheidungen. Die offenen Entwürfe #391/#396/#335 und andere PRs sind
+kein Bestandteil dieses Schnitts.
+
+## Optionsschein-Vorschlag · freigegebene PC-Bereitstellung v1.5.66 · 11.12.2026
+
+Der Nutzer hat [PR #395](https://github.com/burckhju/trading-workspace/pull/395)
+bei grünen Prüfungen zum Merge und zur PC-Bereitstellung freigegeben. Der
+Feature-Head `470fbba109847da0fa4a2309558602ac9665248b` auf Main
+`72c1e85c3b711db9eb1c64438c6c619d5a675274` hat seine regulären Prüfungen
+bestanden. Die nun ergänzte Versionsvorbereitung auf `1.5.66` benötigt ihre
+eigenen PR-Prüfungen und nach dem Merge die natürlichen Main-Pushprüfungen.
+Der veröffentlichte Tag `v1.5.65` bleibt unverändert auf `72c1e85c`.
+
+Die [Liefernotiz](../releases/V1.5.66-WARRANT-ONBOARDING.md) nennt Umfang,
+Migration `20261211_0065`, Veröffentlichungsfolge und die spätere gepinnte
+PC-Übergabe. Der bestehende Launcher erhält Konfiguration, Compose-Kette,
+Zustimmungen und Sicherungen. Diese Bereitstellung führt keine PC-Installation,
+Produktbestätigung, Buchung oder Anbieteraktivierung aus. #391 und #396 bleiben
+separate Entwürfe. Die folgenden datierten Einträge behalten ihren damaligen
+Nachweisumfang.
+
+## Optionsschein aus exakter ISIN · Branch-Entwurf 11.12.2026
+
+Der separate Branch `feat/warrant-confirmed-onboarding` ergänzt einen gemeinsamen
+Vorschau- und Bestätigungsablauf für einmalige ISIN-Eingabe und bestehende
+Importzeilen. Nach dem zwischenzeitlichen Merge von #394 ist die Basis `main`
+auf `72c1e85c3b711db9eb1c64438c6c619d5a675274`; ursprünglicher Ausgangspunkt
+war `fb714d11f4c4d69426e5e16ef11079ef5b26337c`. Beim Abgleich war
+`v1.5.64` auf `5fda1a7f0f9cda6f3339abeee0d1a8baf074e46c` veröffentlicht,
+während `main` bereits 1.5.65 vorbereitet.
+Die zusammengeführten gettex-Schnitte #388/#390 werden wiederverwendet.
+Der offene Entwurf #391 bleibt getrennt. Die nun integrierte Kursversorgung aus
+#394 bleibt für die zweckgebundene Prüfung tatsächlicher Positionen zuständig.
+
+Stammdaten, Originalbelege, Notierungen und drei getrennte Kurs-/Prüfzustände
+werden vorgelegt. Erst eine Bestätigung übernimmt den geprüften Stand und
+gegebenenfalls die Importzuordnung atomar. Geänderte Grundlagen führen zu
+einer aktualisierten Vorschau; bestätigte Vorschläge bleiben idempotent.
+Die Produkt-ID führt zum bestehenden Tradeplan und zur ausdrücklich externen
+tatsächlichen Kauferfassung. Markt- oder Plankurse füllen keine Buchungsdaten.
+
+[Umfang, Quellen, echte Entscheidungen, Transaktionsvertrag und Prüfstand](../implementation/WARRANT_ONBOARDING.md).
+Die gezielten Backend-/PostgreSQL-Prüfungen und der Frontend-/Browserablauf sind
+dort getrennt dokumentiert. Die vollständige Qualifikation ist an die
+[regulären Prüfungen von PR #395](https://github.com/burckhju/trading-workspace/pull/395/checks)
+und dessen jeweiligen Head gebunden. Ein lokal wegen der temporären Ablage
+abgebrochener Komplettversuch zählt nicht als bestandener Gesamtnachweis.
+Keine eigene Versionsänderung gegenüber `main`, kein PR-Merge oder Release und kein Zugriff auf den
+Linux-PC. Die folgenden datierten gettex- und Betriebsnachweise behalten ihren
+historischen Geltungsbereich.
+
 ## Vorhandene Aktie als Optionsschein-Basiswert · Arbeitsstand 11.12.2026
 
 Der aktuelle Fehlerkorrekturauftrag wird auf Main `72c1e85` in
