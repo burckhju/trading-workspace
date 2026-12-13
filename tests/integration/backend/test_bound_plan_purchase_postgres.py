@@ -311,16 +311,28 @@ def test_published_onboarding_upgrade_preserves_drafts_receipts_bookings_and_leg
             response = await client.get(f"/api/v1/warrants/{confirmed.product_id}")
             assert response.status_code == 200, response.text
             product = response.json()
-            old = await post(client, BASE + "/purchases/external", purchase(product["id"]))
-            plan = await make_plan(client, product)
+            # Preserve a separate legacy holding; the confirmed onboarding product
+            # must remain free for its later first purchase under the existing guard.
+            legacy_product = await post(client, "/api/v1/warrants", await _product_payload(client))
+            old = await post(client, BASE + "/purchases/external", purchase(legacy_product["id"]))
+            assert old["trade"]["product_id"] == legacy_product["id"] != product["id"]
+            plan = await make_plan(client, legacy_product)
             await sql(
                 database,
                 "UPDATE trade_plans SET warrant_id=NULL WHERE id=:id",
                 {"id": plan["plan"]["id"]},
             )
-            return await _state(manager.engine), plan, product, old, proposal, pending
+            return (
+                await _state(manager.engine),
+                plan,
+                product,
+                old,
+                proposal,
+                pending,
+                legacy_product,
+            )
 
-    before, plan, product, old, proposal, pending = asyncio.run(seed())
+    before, plan, product, old, proposal, pending, legacy_product = asyncio.run(seed())
     rows = before["warrant_onboarding_proposals"]
     assert len(rows) == 2
     assert sum(row["confirmed_at"] is not None for row in rows) == 1
@@ -333,7 +345,7 @@ def test_published_onboarding_upgrade_preserves_drafts_receipts_bookings_and_leg
             after = await _state(manager.engine)
             assert {k: v for k, v in after.items() if k != "alembic_version"} == expected_state
             blocked = await client.post(
-                BASE + "/purchases/from-plan", json=plan_payload(plan, product)
+                BASE + "/purchases/from-plan", json=plan_payload(plan, legacy_product)
             )
             assert blocked.status_code == 409, blocked.text
             assert blocked.json()["code"] == "TRADE_PLAN_WARRANT_UNRESOLVED"
