@@ -72,10 +72,13 @@ beforeEach(() => {
   read.mockResolvedValue(historical);
 });
 
-it('exports the two explicit purchase adapters with the existing controlled draft contract', () => {
+it('exports the explicit purchase adapters with the existing controlled draft contract', () => {
   expect(Object.keys(tradePublic).sort()).toEqual([
     'ExternalPurchaseForm',
     'InitialPurchaseCurrencyPreview',
+    'executionCurrencyDeclaration',
+    'executionCurrencyReason',
+    'readInitialPurchaseCurrency',
   ]);
   expectTypeOf<keyof InitialPurchaseCurrencyPreviewProps>().toEqualTypeOf<
     'productId' | 'date' | 'time' | 'value' | 'onChange' | 'disabled'

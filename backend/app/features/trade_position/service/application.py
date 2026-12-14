@@ -10,6 +10,7 @@ from decimal import Decimal
 from typing import Protocol
 from uuid import UUID, uuid4
 
+from app.features.trade_plan.service.purchase_context import BoundPlanPurchaseContext
 from app.features.trade_position.domain.currency import ExecutionCurrencyDeclaration
 from app.features.trade_position.domain.currency_resolution import resolve_execution_currencies
 from app.features.trade_position.domain.enums import (
@@ -65,6 +66,12 @@ class ProductResolver(Protocol):
         workspace_id: UUID,
         product_id: UUID,
     ) -> ResolvedProduct | None: ...
+
+
+class BoundPlanResolver(Protocol):
+    async def resolve(
+        self, workspace_id: UUID, trade_plan_id: UUID, trade_plan_version_id: UUID
+    ) -> BoundPlanPurchaseContext: ...
 
 
 class PositionQuoteSourceSelector(Protocol):
@@ -151,6 +158,7 @@ class TradePositionService:
         currency_confirmations: ExecutionCurrencyConfirmationService | None = None,
         currency_evidence: SqlAlchemyCurrencyEvidenceRepository | None = None,
         trade_reader: TradeReader | None = None,
+        bound_plans: BoundPlanResolver | None = None,
     ) -> None:
         self._uow = uow
         self._workspace_selections = workspace_selections
@@ -159,6 +167,7 @@ class TradePositionService:
         self._currency_confirmations = currency_confirmations
         self._currency_evidence = currency_evidence
         self._trade_reader = trade_reader
+        self._bound_plans = bound_plans
 
     async def _capture_currency(
         self,
@@ -313,6 +322,111 @@ class TradePositionService:
             )
             await uow.commit()
 
+        return trade, execution, position
+
+    async def record_purchase_from_plan(
+        self,
+        *,
+        workspace_id: UUID,
+        trade_plan_id: UUID,
+        trade_plan_version_id: UUID,
+        product_id: UUID,
+        quantity: int,
+        price_per_unit: Decimal,
+        executed_at: datetime,
+        actor: UUID,
+        executed_on: date | None = None,
+        execution_timezone: str | None = None,
+        request_id: UUID | None = None,
+        currency_confirmation: ExecutionCurrencyDeclaration | None = None,
+    ) -> tuple[Trade, ExecutionRecord, Position]:
+        request_key, request_fingerprint = self._request_identity(
+            workspace_id,
+            request_id,
+            f"plan:{trade_plan_id}:{trade_plan_version_id}:{product_id}",
+            quantity,
+            price_per_unit,
+            executed_at,
+            executed_on,
+            execution_timezone,
+            currency_confirmation,
+        )
+        replay = await self._replay(workspace_id, request_key, request_fingerprint)
+        if replay is not None:
+            return replay
+        if self._bound_plans is None or self._products is None:
+            raise ValueError("bound plan and product resolvers are required")
+        if self._quote_source_selector is None:
+            raise ValueError("quote source selector is required")
+
+        async with self._uow as uow:
+            plan = await self._bound_plans.resolve(
+                workspace_id, trade_plan_id, trade_plan_version_id
+            )
+            if (
+                plan.workspace_id != workspace_id
+                or plan.trade_plan_id != trade_plan_id
+                or plan.trade_plan_version_id != trade_plan_version_id
+                or plan.product_id != product_id
+            ):
+                raise capture_conflict(
+                    "TRADE_PLAN_PRODUCT_MISMATCH",
+                    "Der Optionsschein stimmt nicht mit der geöffneten Planbindung überein. "
+                    "Bitte den Plan erneut öffnen und das Produkt prüfen.",
+                )
+            product = await self._products.resolve(workspace_id, plan.product_id)
+            if product is None:
+                raise ValueError("product not found")
+            if (
+                product.workspace_id != workspace_id
+                or product.product_id != plan.product_id
+                or product.underlying_id != plan.underlying_id
+            ):
+                raise capture_conflict(
+                    "TRADE_PLAN_PRODUCT_MISMATCH",
+                    "Plan und Optionsschein passen nicht zusammen.",
+                )
+            now = datetime.now(UTC)
+            trade = Trade(
+                id=uuid4(),
+                workspace_id=workspace_id,
+                product_id=plan.product_id,
+                origin=TradeOrigin.WORKSPACE_PLAN,
+                created_at=now,
+                created_by=actor,
+                trade_plan_id=plan.trade_plan_id,
+                trade_plan_version_id=plan.trade_plan_version_id,
+            )
+            execution = ExecutionRecord(
+                id=uuid4(),
+                trade_id=trade.id,
+                product_id=trade.product_id,
+                quantity=quantity,
+                price_per_unit=price_per_unit,
+                executed_at=executed_at,
+                recorded_at=now,
+                recorded_by=actor,
+                executed_on=executed_on,
+                execution_timezone=execution_timezone,
+                request_key=request_key,
+                request_fingerprint=request_fingerprint,
+            )
+            position = Position.from_execution(id=uuid4(), trade=trade, execution=execution)
+            await uow.trades.add(trade)
+            await uow.executions.add(execution)
+            await uow.positions.add(position)
+            execution = await self._capture_currency(
+                workspace_id, execution, currency_confirmation, actor
+            )
+            execution = await self._enrich_execution(trade, execution, [execution])
+            await uow.flush()
+            await self._quote_source_selector.select_once(
+                workspace_id=workspace_id,
+                position_id=position.id,
+                warrant_id=trade.product_id,
+                selected_at=now,
+            )
+            await uow.commit()
         return trade, execution, position
 
     async def record_external_purchase(

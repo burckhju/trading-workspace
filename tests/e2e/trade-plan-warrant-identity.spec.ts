@@ -243,7 +243,9 @@ for (const width of [1280, 390]) {
       .getByRole("link", { name: "Tatsächlichen Kauf erfassen", exact: true })
       .click();
     await expect(
-      page.getByText(`Kauf für: ${selected.display_name}`, { exact: true }),
+      page
+        .getByRole("region", { name: "Optionsschein für diesen Kauf" })
+        .getByText(selected.display_name, { exact: true }),
     ).toBeVisible();
     await expect(
       page.getByRole("button", { name: "Kauf erfassen und Position eröffnen" }),

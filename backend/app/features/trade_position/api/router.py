@@ -24,6 +24,7 @@ from app.features.trade_position.api.dtos import (
     Ft011EligibilityResponse,
     InitialPurchaseResponse,
     ManagementEventCorrectionRequest,
+    PlanPurchaseRequest,
     PositionResponse,
     PriceManagementRequest,
     SaleRequest,
@@ -314,6 +315,34 @@ async def record_purchase_from_selection(
         trade=_trade(trade),
         execution=_execution(execution),
         position=_position(position),
+    )
+
+
+@router.post(
+    "/purchases/from-plan",
+    response_model=InitialPurchaseResponse,
+    status_code=status.HTTP_201_CREATED,
+)
+async def record_purchase_from_plan(
+    request: PlanPurchaseRequest,
+    service: Annotated[TradePositionService, Depends(get_trade_position_service)],
+    actor_id: Annotated[UUID | None, Header(alias="X-Actor-ID")] = None,
+) -> InitialPurchaseResponse:
+    try:
+        trade, execution, position = await service.record_purchase_from_plan(
+            workspace_id=WORKSPACE_ID,
+            trade_plan_id=request.trade_plan_id,
+            trade_plan_version_id=request.trade_plan_version_id,
+            product_id=request.product_id,
+            quantity=request.quantity,
+            price_per_unit=request.price_per_unit,
+            **_capture_time(request),
+            actor=actor_id or LOCAL_ACTOR_ID,
+        )
+    except ValueError as error:
+        raise _translate(error) from error
+    return InitialPurchaseResponse(
+        trade=_trade(trade), execution=_execution(execution), position=_position(position)
     )
 
 

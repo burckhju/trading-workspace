@@ -25,6 +25,33 @@ The user normally enters only:
 - `quantity`,
 - `price_per_unit`.
 
+### Purchase from a bound plan
+
+An approved version of a TradePlan with a concrete `TradePlan.warrant_id` can
+directly open initial purchase capture. The user sees the exact product and its known master
+data. The capture request names the plan, version and expected product; the
+owner validates that binding again. It never substitutes another warrant on
+the same underlying or fabricates a ProductSelection/evaluation.
+
+Only missing actual execution facts are requested. Neither a plan price nor a
+market quote supplies the actual purchase price. An unbound legacy plan stays
+unbound and cannot use this command. Existing executions are not changed.
+
+For this first purchase, an unambiguous evidenced quotation currency may be an
+explicitly labelled, editable suggestion. The booking action confirms its
+conscious adoption through the existing currency declaration; no extra checkbox
+is required. Actual execution evidence or an expressly entered different
+execution currency takes priority. Underlying, strike and plan currencies do
+not supply this suggestion. Missing or conflicting evidence leaves only the
+unresolved currency open. Follow-up purchase, sale and correction provenance
+continues to use the existing execution owner.
+
+The current repository has no qualified pending broker-execution import with
+quantity, price and date. Existing execution-currency documents reference an
+already recorded execution; external observation imports do not prove an own
+purchase. This cut adds no broker importer. See
+[the source inventory and acceptance contract](../implementation/BOUND_PLAN_INITIAL_PURCHASE.md).
+
 ### External purchase
 A TradePlan or ProductSelection is not required. The purchased product must resolve to an existing stable product identity from the reference/product domain.
 
@@ -60,12 +87,15 @@ A Trade is the stable identity of the real trading case. An ExecutionRecord is a
 
 ## Trade origin
 
-V1 distinguishes:
+The current capture contract distinguishes:
 
 - `WORKSPACE_SELECTION`
+- `WORKSPACE_PLAN`
 - `EXTERNAL`
 
-A workspace-origin Trade references the exact `ProductSelection`. An external Trade does not fabricate a ProductSelection.
+A `WORKSPACE_SELECTION` Trade references the exact `ProductSelection`.
+A `WORKSPACE_PLAN` Trade references the bound plan and its version without
+selection/evaluation IDs. An external Trade does not fabricate either history.
 
 ## Purchase execution V1
 
@@ -162,6 +192,13 @@ ProductSelection
 -> confirm
 -> Trade + ExecutionRecord + Position
 ```
+
+### Bound-plan initial purchase
+
+Open the approved bound plan, review its product identity and known master
+data, enter the missing actual execution facts, review or change any labelled
+currency suggestion, and book the purchase. The owner creates Trade,
+ExecutionRecord and Position together with the exact plan-version provenance.
 
 ### External initial purchase
 

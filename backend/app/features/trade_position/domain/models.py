@@ -53,6 +53,14 @@ class Trade:
         if self.origin is TradeOrigin.EXTERNAL and any(value is not None for value in provenance):
             raise ValueError("external trade must not carry product selection provenance")
 
+        if self.origin is TradeOrigin.WORKSPACE_PLAN and (
+            self.trade_plan_id is None
+            or self.trade_plan_version_id is None
+            or self.product_selection_id is not None
+            or self.product_evaluation_id is not None
+        ):
+            raise ValueError("plan trade requires exact plan provenance without product selection")
+
 
 @dataclass(frozen=True, slots=True)
 class ExecutionRecord:

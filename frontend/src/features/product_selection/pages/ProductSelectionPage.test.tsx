@@ -4,6 +4,7 @@ import { MemoryRouter, useLocation } from 'react-router-dom';
 import { beforeEach, afterEach, describe, expect, it, vi } from 'vitest';
 
 import { warrantApiClient } from '../../product/services/client';
+import { marketApiClient } from '../../market/services/client';
 import { tradeManagementApiClient } from '../../trade/services/client';
 import { tradePlanOverviewApiClient } from '../../trade_plan/services/overviewClient';
 
@@ -129,7 +130,7 @@ function CurrentRoute() {
   return <div data-testid="current-route">{location.search}</div>;
 }
 
-it('reuses evidenced initial BUY currency without entering or falsely confirming it', async () => {
+it('offers evidenced initial BUY currency and confirms it only with the explicit purchase', async () => {
   vi.spyOn(productSelectionApiClient, 'get').mockResolvedValue(selected);
   vi.mocked(tradeManagementApiClient.executionCurrencyPreview).mockResolvedValue({
     currency_code: 'EUR',
@@ -153,8 +154,8 @@ it('reuses evidenced initial BUY currency without entering or falsely confirming
     </MemoryRouter>,
   );
   await user.click(await screen.findByRole('link', { name: 'Kauf erfassen' }));
-  await screen.findByText(/Vorhandene Währung: EUR/);
-  expect(screen.queryByLabelText('Ausführungswährung (Code)')).not.toBeInTheDocument();
+  await screen.findByText(/Vorschlag EUR/);
+  expect(screen.getByLabelText('Ausführungswährung (Code)')).toHaveValue('EUR');
   expect(screen.getByLabelText('Kaufmenge')).toHaveValue(null);
   expect(screen.getByLabelText('Kaufpreis')).toHaveValue('');
   expect(capture).not.toHaveBeenCalled();
@@ -168,7 +169,11 @@ it('reuses evidenced initial BUY currency without entering or falsely confirming
     quantity: 10,
     price_per_unit: '2.35',
   });
-  expect(capture.mock.calls[0][0]).not.toHaveProperty('currency_confirmation');
+  expect(capture.mock.calls[0][0].currency_confirmation).toEqual({
+    currency_code: 'EUR',
+    source: 'USER_CONFIRMED',
+    note: null,
+  });
 });
 
 async function readyProductChoices(boundIndex = 0) {
@@ -185,6 +190,9 @@ async function readyProductChoices(boundIndex = 0) {
 }
 
 beforeEach(() => {
+  vi.spyOn(warrantApiClient, 'terms').mockResolvedValue([]);
+  vi.spyOn(warrantApiClient, 'listings').mockResolvedValue([]);
+  vi.spyOn(marketApiClient, 'listIssuers').mockResolvedValue({ items: [] });
   vi.spyOn(tradeManagementApiClient, 'executionCurrencyPreview').mockResolvedValue({
     currency_code: null,
     source: 'UNKNOWN',

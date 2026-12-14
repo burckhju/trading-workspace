@@ -66,3 +66,36 @@ Schritt 7 fixiert Pfade, Verben, Statuscodes, Dependency Injection, Serialisieru
 - `GET /api/v1/underlyings/{underlying_id}/audit-events` liefert die paginierte Historie des Basiswerts einschließlich seiner Listings.
 - `GET /api/v1/underlyings/{underlying_id}/usages` liefert die nach Verwendungstyp gruppierte Verwendungsübersicht.
 - Summary-Antworten enthalten `primary_listing`; Listing-Antworten enthalten Handelsplatz-MIC und -Name.
+
+## Ergänzung: vorhandene Basiswerte verwenden (2026-12-11)
+
+`GET /api/v1/underlyings` durchsucht den aktuellen Workspace vor der Pagination.
+`q` findet weiterhin Teilzeichenfolgen in Name, ISIN, WKN und Ticker. Zusätzlich
+werden gültige ISIN-/WKN-Eingaben mit denselben Domain-Normalizern wie bei der
+Anlage als exakte Kennung gesucht. Namen werden dadurch nicht zu Identitäten.
+Eine leere Suche lässt `q` weg. Die stabile Sortierung bleibt `name, id`;
+`offset` und `limit` (HTTP maximal 100) sowie `total` bleiben maßgeblich.
+Ohne expliziten Markt-/Währungsfilter sind weder Notierung noch Kursquelle nötig.
+
+Summary- und Detailantworten enthalten additiv `reference_eligibility` mit
+`eligible`, `code`, `reason` und `next_step`. Der Market-Owner entscheidet die
+Referenzzulässigkeit anhand des Aktivstatus. Eine inaktive Aktie erhält
+`UNDERLYING_INACTIVE`, den Grund „Der Basiswert ist deaktiviert.“ und den Schritt
+„In den Stammdaten prüfen und bei Bedarf ausdrücklich reaktivieren.“.
+Qualitätsstatus und Kursbereitschaft sind davon getrennt. Die Produktanlage
+nutzt nach ihrem unveränderten Workspace-Lookup denselben Vertrag.
+
+Die bestehenden HTTP-409-Codes `UNDERLYING_DUPLICATE_ISIN`,
+`UNDERLYING_DUPLICATE_WKN` und `LISTING_DUPLICATE_MARKET_TICKER` bleiben erhalten.
+Bei der Anlage ergänzt ein eindeutiger kompatibler Kennungs-/Listingtreffer
+`details[].context.existing_underlying_id`. Die UI liest genau diese ID erneut
+und bietet bei zulässigem Status „Vorhandene Aktie verwenden“ an. Ein bloßer
+gleicher Name liefert keine solche Zuordnung. Widersprechen sich ISIN, WKN,
+Listing-Owner oder Instrumenttyp, enthält der Kontext `identity_conflict: true`
+und keine Übernahme-ID. Der Nutzer muss die Kennungen und Stammdaten prüfen.
+Ein konkurrierender Gewinner der bestehenden Unique-Constraints wird nach dem
+Rollback durch dieselben Workspace-Abfragen aufgelöst.
+
+Diese Ergänzungen erzeugen keine zweite Aktie und verändern weder
+Duplikat-Constraints noch Workspace-Grenzen oder Aktivstatus. Es gibt keine
+Schemaänderung. [Ursache, Bedienweg und Prüfungen](../../implementation/WARRANT_UNDERLYING_SELECTION.md).

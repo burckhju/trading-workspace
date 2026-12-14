@@ -743,8 +743,10 @@ it('discards the old purchase date explicitly when evaluating a new run and rout
   const user = userEvent.setup();
   renderContext(`/product-selection?run_id=${run.run.id}`);
   await ready();
+  await user.click(screen.getByRole('link', { name: 'Kauf erfassen' }));
   const initialDate = screen.getByLabelText<HTMLInputElement>('Kaufdatum').value;
   fireEvent.change(screen.getByLabelText('Kaufdatum'), { target: { value: '2026-08-15' } });
+  await user.click(screen.getByRole('link', { name: 'Vergleich und Auswahl' }));
   await user.click(screen.getByRole('button', { name: 'Produkte neu bewerten' }));
   await screen.findByText('new-saved-run');
   await ready();
@@ -756,9 +758,9 @@ it('discards the old purchase date explicitly when evaluating a new run and rout
     'Neu geprüft',
   );
   await user.click(screen.getByRole('button', { name: 'Auswahl dokumentieren' }));
+  await user.click(screen.getByRole('link', { name: 'Kauf erfassen' }));
   expect(await screen.findByLabelText('Kaufdatum')).toHaveValue(initialDate);
   expect(screen.getByLabelText('Kaufpreis')).toHaveValue('');
-  await user.click(screen.getByRole('link', { name: 'Kauf erfassen' }));
   expect(screen.getByLabelText('Kaufmenge')).toHaveValue(null);
   expect(productSelectionApiClient.start).toHaveBeenCalledOnce();
   expect(productSelectionApiClient.get).toHaveBeenCalledOnce();

@@ -115,26 +115,39 @@ describe('PostTradeLearningPage', () => {
     });
   });
 
-  it('keeps visible Trade, product and TradePlan context above the review', async () => {
-    listForEvidence.mockResolvedValue([]);
+  it.each([
+    ['WORKSPACE_SELECTION', 'Produktauswahl im Arbeitsbereich'],
+    ['WORKSPACE_PLAN', 'Gebundener Tradeplan'],
+  ] as const)(
+    'keeps the %s origin, product and TradePlan context above the review',
+    async (origin, label) => {
+      listForEvidence.mockResolvedValue([]);
+      tradeGet.mockResolvedValue({
+        ...trade,
+        origin,
+        product_selection_id: origin === 'WORKSPACE_SELECTION' ? trade.product_selection_id : null,
+        product_evaluation_id:
+          origin === 'WORKSPACE_SELECTION' ? trade.product_evaluation_id : null,
+      });
 
-    render(
-      <MemoryRouter initialEntries={['/post-trade?trade_id=trade-1']}>
-        <PostTradeLearningPage />
-      </MemoryRouter>,
-    );
+      render(
+        <MemoryRouter initialEntries={['/post-trade?trade_id=trade-1']}>
+          <PostTradeLearningPage />
+        </MemoryRouter>,
+      );
 
-    expect(
-      await screen.findByRole('heading', { name: /TR-TRADE-1 · DAX Call 19000/ }),
-    ).toBeInTheDocument();
-    expect(screen.getByText(/ISIN DE000TEST123 · WKN TEST12/)).toBeInTheDocument();
-    expect(screen.getByText('Produktauswahl im Arbeitsbereich')).toBeInTheDocument();
-    expect(screen.getByText('TP-PLAN-123')).toBeInTheDocument();
-    expect(screen.getByText('Bewertungsquelle übernommen')).toBeInTheDocument();
-    expect(screen.getByText('review')).toBeInTheDocument();
-    expect(tradeGet).toHaveBeenCalledWith('trade-1', expect.any(AbortSignal));
-    expect(warrantGet).toHaveBeenCalledWith('product-1', expect.any(AbortSignal));
-  });
+      expect(
+        await screen.findByRole('heading', { name: /TR-TRADE-1 · DAX Call 19000/ }),
+      ).toBeInTheDocument();
+      expect(screen.getByText(/ISIN DE000TEST123 · WKN TEST12/)).toBeInTheDocument();
+      expect(screen.getByText(label)).toBeInTheDocument();
+      expect(screen.getByText('TP-PLAN-123')).toBeInTheDocument();
+      expect(screen.getByText('Bewertungsquelle übernommen')).toBeInTheDocument();
+      expect(screen.getByText('review')).toBeInTheDocument();
+      expect(tradeGet).toHaveBeenCalledWith('trade-1', expect.any(AbortSignal));
+      expect(warrantGet).toHaveBeenCalledWith('product-1', expect.any(AbortSignal));
+    },
+  );
 
   it('distinguishes the current review editor from a historical source return pin', async () => {
     listForEvidence.mockResolvedValue([]);

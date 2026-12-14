@@ -108,21 +108,22 @@ def test_lifetime_bookings_survive_empty_quote_history_and_later_collection_wind
     assert compose_price_history(position, facts, history).events == ()
 
 
-def _planned_trade():
+def _planned_trade(origin):
     trade = trade_fact().trade
     return replace(
         trade,
-        origin=TradeOrigin.WORKSPACE_SELECTION,
+        origin=origin,
         trade_plan_id=uuid4(),
         trade_plan_version_id=uuid4(),
-        product_selection_id=uuid4(),
-        product_evaluation_id=uuid4(),
+        product_selection_id=uuid4() if origin is TradeOrigin.WORKSPACE_SELECTION else None,
+        product_evaluation_id=uuid4() if origin is TradeOrigin.WORKSPACE_SELECTION else None,
     )
 
 
 @pytest.mark.asyncio
-async def test_bound_plan_version_is_preserved_and_amendment_never_replaces_it():
-    trade = _planned_trade()
+@pytest.mark.parametrize("origin", [TradeOrigin.WORKSPACE_SELECTION, TradeOrigin.WORKSPACE_PLAN])
+async def test_bound_plan_version_is_preserved_and_amendment_never_replaces_it(origin):
+    trade = _planned_trade(origin)
     underlying_id = uuid4()
     original = replace(
         version(trade.trade_plan_id, trade.created_by),
@@ -162,8 +163,9 @@ async def test_bound_plan_version_is_preserved_and_amendment_never_replaces_it()
 @pytest.mark.parametrize(
     "problem", ["missing_version", "missing_plan", "wrong_product", "wrong_underlying"]
 )
-async def test_missing_or_misbound_plan_never_falls_back_to_latest(problem):
-    trade, underlying_id = _planned_trade(), uuid4()
+@pytest.mark.parametrize("origin", [TradeOrigin.WORKSPACE_SELECTION, TradeOrigin.WORKSPACE_PLAN])
+async def test_missing_or_misbound_plan_never_falls_back_to_latest(problem, origin):
+    trade, underlying_id = _planned_trade(origin), uuid4()
     plan = SimpleNamespace(
         id=trade.trade_plan_id, underlying_id=underlying_id, warrant_id=trade.product_id
     )

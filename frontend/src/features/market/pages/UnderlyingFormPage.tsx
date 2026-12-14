@@ -1,7 +1,18 @@
 import { FormEvent, useEffect, useLayoutEffect, useRef, useState } from 'react';
-import { Link, useNavigate, useParams, useSearchParams } from 'react-router-dom';
+import {
+  Link,
+  useNavigate,
+  useParams,
+  useSearchParams,
+  type NavigateFunction,
+} from 'react-router-dom';
 import { ErrorNotice, LoadingNotice } from '../components/ApiFeedback';
 import { marketApiClient } from '../services/client';
+import {
+  duplicateUnderlyingId,
+  underlyingIdentityLabel,
+  underlyingReferenceBlock,
+} from '../services/underlyingReference';
 import {
   underlyingListReturnTo,
   withUnderlyingListReturnTo,
@@ -10,10 +21,12 @@ import type {
   CurrencyResponse,
   TradingVenueResponse,
   UnderlyingDetailResponse,
+  UnderlyingSummaryResponse,
   UnderlyingType,
 } from '../types/api';
 
 export function UnderlyingFormPage() {
+  const navigate = useNavigate();
   const { underlyingId } = useParams();
   const [searchParams] = useSearchParams();
   const proposalParams = new URLSearchParams(searchParams);
@@ -27,6 +40,34 @@ export function UnderlyingFormPage() {
       underlyingId={underlyingId}
       search={search}
       returnTo={returnTo}
+      navigate={navigate}
+    />
+  );
+}
+
+export interface UnderlyingFormGuard {
+  dirty: boolean;
+  busy: boolean;
+}
+
+/** Public inline creation slot. The owning workflow retains its own draft. */
+export function UnderlyingCreateForm({
+  onCreated,
+  onCancel,
+  onGuardChange,
+}: {
+  onCreated: (item: UnderlyingSummaryResponse) => void;
+  onCancel: () => void;
+  onGuardChange: (guard: UnderlyingFormGuard) => void;
+}) {
+  return (
+    <UnderlyingForm
+      underlyingId={undefined}
+      search=""
+      returnTo={undefined}
+      onCreated={onCreated}
+      onCancel={onCancel}
+      onGuardChange={onGuardChange}
     />
   );
 }
@@ -35,15 +76,22 @@ function UnderlyingForm({
   underlyingId,
   search,
   returnTo,
+  navigate,
+  onCreated,
+  onCancel,
+  onGuardChange,
 }: {
   underlyingId: string | undefined;
   search: string;
   returnTo: string | undefined;
+  navigate?: NavigateFunction;
+  onCreated?: (item: UnderlyingSummaryResponse) => void;
+  onCancel?: () => void;
+  onGuardChange?: (guard: UnderlyingFormGuard) => void;
 }) {
   // Keep the proposal snapshot stable for this keyed form, including equivalent URL encodings.
   const [searchParams] = useState(() => new URLSearchParams(search));
   const editing = Boolean(underlyingId);
-  const navigate = useNavigate();
   const backTo =
     returnTo ?? (editing && underlyingId ? `/underlyings/${underlyingId}` : '/underlyings');
   const [existing, setExisting] = useState<UnderlyingDetailResponse | null>(null);
@@ -56,13 +104,21 @@ function UnderlyingForm({
   const [venueId, setVenueId] = useState('');
   const [ticker, setTicker] = useState('');
   const [currency, setCurrency] = useState('');
+  const [formChanged, setFormChanged] = useState(false);
   const [error, setError] = useState<unknown>(null);
+  const [duplicate, setDuplicate] = useState<UnderlyingDetailResponse | null>(null);
+  const [duplicateReadError, setDuplicateReadError] = useState('');
   const [loading, setLoading] = useState(true);
   const [saving, setSaving] = useState(false);
   const [ready, setReady] = useState(false);
   const active = useRef(false);
   const savePending = useRef(false);
   const currentReturnTo = useRef(returnTo);
+  const dirty = formChanged || Boolean(name || isin || wkn || ticker);
+
+  useEffect(() => {
+    onGuardChange?.({ dirty, busy: saving });
+  }, [dirty, saving, onGuardChange]);
 
   // A list-context change is navigation, not a new creation proposal. Keep the
   // form and pending write intact while its completion uses the current safe target.
@@ -155,7 +211,10 @@ function UnderlyingForm({
     if (editing && (!existing || existing.id !== underlyingId)) return;
     savePending.current = true;
     setSaving(true);
+    onGuardChange?.({ dirty, busy: true });
     setError(null);
+    setDuplicate(null);
+    setDuplicateReadError('');
     try {
       if (editing && existing) {
         const updated = await marketApiClient.updateUnderlying(existing.id, {
@@ -165,7 +224,7 @@ function UnderlyingForm({
           wkn: wkn || null,
         });
         if (active.current)
-          void navigate(currentReturnTo.current ?? `/underlyings/${updated.id}`, {
+          void navigate?.(currentReturnTo.current ?? `/underlyings/${updated.id}`, {
             replace: Boolean(currentReturnTo.current),
           });
       } else if (!editing) {
@@ -181,16 +240,35 @@ function UnderlyingForm({
             is_primary: true,
           },
         });
-        if (active.current)
-          void navigate(
-            withUnderlyingListReturnTo(`/underlyings/${created.id}`, currentReturnTo.current),
-          );
+        if (active.current) {
+          if (onCreated) onCreated(created);
+          else
+            void navigate?.(
+              withUnderlyingListReturnTo(`/underlyings/${created.id}`, currentReturnTo.current),
+            );
+        }
       }
     } catch (reason) {
       if (active.current) setError(reason);
+      const existingId = !editing ? duplicateUnderlyingId(reason) : null;
+      if (existingId && active.current) {
+        try {
+          const item = await marketApiClient.getUnderlying(existingId);
+          if (item.id !== existingId) throw new Error('Unpassende Basiswertidentität');
+          if (active.current) setDuplicate(item);
+        } catch {
+          if (active.current)
+            setDuplicateReadError(
+              'Die vorhandene Aktie konnte nicht geprüft werden. Bitte ihre Stammdaten öffnen oder den Anlageversuch erneut prüfen.',
+            );
+        }
+      }
     } finally {
       savePending.current = false;
-      if (active.current) setSaving(false);
+      if (active.current) {
+        setSaving(false);
+        onGuardChange?.({ dirty, busy: false });
+      }
     }
   }
 
@@ -198,9 +276,11 @@ function UnderlyingForm({
   return (
     <section className="w-full max-w-3xl space-y-6">
       <div>
-        <Link to={backTo} className="text-sm text-sky-300">
-          ← Zurück
-        </Link>
+        {!onCreated && (
+          <Link to={backTo} className="text-sm text-sky-300">
+            ← Zurück
+          </Link>
+        )}
         <h1 className="mt-3 text-3xl font-semibold">
           {editing ? 'Basiswert bearbeiten' : 'Basiswert anlegen'}
         </h1>
@@ -226,6 +306,41 @@ function UnderlyingForm({
         </div>
       )}
       {error !== null && <ErrorNotice error={error} />}
+      {duplicateReadError && (
+        <p role="alert" className="text-sm text-amber-200">
+          {duplicateReadError}
+        </p>
+      )}
+      {duplicate && (
+        <section
+          aria-label="Vorhandene Aktie"
+          className="space-y-3 rounded border border-sky-800 p-4 text-sm"
+        >
+          <p>{underlyingIdentityLabel(duplicate)}</p>
+          {underlyingReferenceBlock(duplicate) ? (
+            <p role="alert">{underlyingReferenceBlock(duplicate)}</p>
+          ) : onCreated ? (
+            <button
+              type="button"
+              disabled={saving}
+              onClick={() => onCreated(duplicate)}
+              className="rounded bg-sky-700 px-4 py-2"
+            >
+              Vorhandene Aktie verwenden
+            </button>
+          ) : (
+            <Link
+              to={withUnderlyingListReturnTo(
+                `/underlyings/${duplicate.id}`,
+                currentReturnTo.current,
+              )}
+              className="text-sky-300 underline"
+            >
+              Vorhandene Aktie verwenden
+            </Link>
+          )}
+        </section>
+      )}
       {!ready && (
         <p className="text-sm text-slate-300">
           Speichern ist gesperrt, weil das Formular nicht vollständig geladen werden konnte. Bitte
@@ -252,6 +367,12 @@ function UnderlyingForm({
         </p>
       )}
       <form
+        aria-label={editing ? 'Basiswert bearbeiten' : 'Basiswert anlegen'}
+        onChange={() => {
+          setFormChanged(true);
+          setDuplicate(null);
+          setDuplicateReadError('');
+        }}
         onSubmit={(event) => {
           void submit(event);
         }}
@@ -376,9 +497,20 @@ function UnderlyingForm({
           </fieldset>
         )}
         <div className="flex justify-end gap-3">
-          <Link to={backTo} className="rounded-lg border border-slate-700 px-4 py-2">
-            Abbrechen
-          </Link>
+          {onCancel ? (
+            <button
+              type="button"
+              disabled={saving}
+              onClick={onCancel}
+              className="rounded-lg border border-slate-700 px-4 py-2"
+            >
+              Abbrechen
+            </button>
+          ) : (
+            <Link to={backTo} className="rounded-lg border border-slate-700 px-4 py-2">
+              Abbrechen
+            </Link>
+          )}
           <button
             disabled={!ready || saving || proposalMismatch}
             className="rounded-lg bg-sky-500 px-5 py-2 font-semibold text-slate-950 disabled:opacity-50"

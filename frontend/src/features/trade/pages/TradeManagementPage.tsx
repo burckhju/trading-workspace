@@ -734,7 +734,11 @@ function TradeManagementContext({ tradeId }: { tradeId: string }) {
             <div className="mt-2 space-y-1 break-all">
               <p>
                 Ursprung:{' '}
-                {trade.origin === 'WORKSPACE_SELECTION' ? 'Workspace-Produktauswahl' : 'Extern'}
+                {trade.origin === 'WORKSPACE_SELECTION'
+                  ? 'Workspace-Produktauswahl'
+                  : trade.origin === 'WORKSPACE_PLAN'
+                    ? 'Gebundener Tradeplan'
+                    : 'Extern'}
               </p>
               <p>
                 TradePlan:{' '}

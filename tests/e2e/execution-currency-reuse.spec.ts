@@ -138,15 +138,16 @@ test("historical currency is reused through an explicit initial BUY, additional 
   await page.getByRole("link", { name: "Kauf erfassen", exact: true }).click();
   await page.getByLabel("Kaufdatum", { exact: true }).fill("2026-08-17");
   await expect(
-    page.getByText(/Vorhandene Währung: EUR · automatisch aus historischen/),
+    page.getByText(/Vorschlag EUR aus den historischen Produktnotierungen/),
   ).toBeVisible();
-  await expect(page.getByLabel("Ausführungswährung (Code)")).toHaveCount(0);
+  await expect(page.getByLabel("Ausführungswährung (Code)")).toHaveValue("EUR");
+  await expect(page.getByRole("checkbox")).toHaveCount(0);
   await expect(page.getByLabel("Kaufmenge")).toHaveValue("");
   await expect(page.getByLabel("Kaufpreis")).toHaveValue("");
   expect(writes).toHaveLength(0);
-  await page.getByText("Verwendete Währungsherkunft", { exact: true }).click();
+  await page.getByText("Währungsquellen", { exact: true }).click();
   await expect(
-    page.getByText(`Quelle: Synthetic archived venue statement ${token}`, {
+    page.getByText(`Synthetic archived venue statement ${token} · Quelle ${evidence.id}`, {
       exact: true,
     }),
   ).toBeVisible();
@@ -182,12 +183,15 @@ test("historical currency is reused through an explicit initial BUY, additional 
     trade_plan_version_id: plan.latest_version.id,
     product_selection_id: selected.selection.id,
   });
-  expect(captured.execution.currency_confirmation).toBeNull();
+  expect(captured.execution.currency_confirmation).toMatchObject({
+    currency_code: "EUR",
+    source: "USER_CONFIRMED",
+  });
   expect(captured.execution.currency_resolution).toMatchObject({
     currency_code: "EUR",
-    source: "HISTORICAL_LISTINGS",
-    confirmation_ids: [],
-    evidence_ids: [evidence.id],
+    source: "USER_CONFIRMED",
+    confirmation_ids: [captured.execution.currency_confirmation.id],
+    evidence_ids: [],
   });
   await page
     .getByRole("link", { name: "Position und Überwachung öffnen" })
@@ -254,8 +258,11 @@ test("historical currency is reused through an explicit initial BUY, additional 
     confirmation_ids: [],
   });
   expect(writes).toHaveLength(3);
+  expect(writes[0].postDataJSON().currency_confirmation).toEqual({
+    currency_code: "EUR", source: "USER_CONFIRMED", note: null,
+  });
   expect(
-    writes.every(
+    writes.slice(1).every(
       (write) => write.postDataJSON().currency_confirmation === undefined,
     ),
   ).toBe(true);
@@ -271,6 +278,7 @@ test("historical currency is reused through an explicit initial BUY, additional 
   expect(timeline.map((entry: { id: string }) => entry.id).sort()).toEqual(
     [captured.execution.id, bought.execution.id, sold.execution.id].sort(),
   );
+  expect(timeline.filter((entry: { currency_confirmation: unknown }) => entry.currency_confirmation)).toHaveLength(1);
   expect((await body(await request.get(evidenceUrl), 200)).history).toEqual([
     evidence,
   ]);

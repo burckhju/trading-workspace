@@ -13,6 +13,7 @@ import type {
   ExternalPurchaseRequest,
   InitialPurchaseRequest,
   InitialPurchaseResponse,
+  PlanPurchaseRequest,
   PositionResponse,
   PriceManagementRequest,
   ProductPositionValuationResponse,
@@ -121,6 +122,12 @@ export const tradeManagementApiClient = {
         ...request,
         price_per_unit: normalizeDecimal(request.price_per_unit),
       },
+    }),
+
+  purchaseFromPlan: (request: PlanPurchaseRequest): Promise<InitialPurchaseResponse> =>
+    requestJson<InitialPurchaseResponse>(`${tradePositionUrl}/purchases/from-plan`, {
+      method: 'POST',
+      body: { ...request, price_per_unit: normalizeDecimal(request.price_per_unit) },
     }),
 
   purchaseExternal: (request: ExternalPurchaseRequest): Promise<InitialPurchaseResponse> =>

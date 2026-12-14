@@ -142,7 +142,7 @@ async def read_execution_overviews(
             )
             .where(
                 TradeModel.workspace_id == workspace_id,
-                TradeModel.origin == "WORKSPACE_SELECTION",
+                TradeModel.origin.in_(("WORKSPACE_SELECTION", "WORKSPACE_PLAN")),
                 TradeModel.trade_plan_id.in_(list(current_versions)),
             )
             .order_by(TradeModel.created_at, TradeModel.id)

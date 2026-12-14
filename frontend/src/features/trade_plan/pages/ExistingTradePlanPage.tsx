@@ -65,7 +65,7 @@ function nextStep(status: TradePlanVersionResponse['status'], bound: boolean): s
   if (status === 'READY_FOR_REVIEW') return 'Explizit freigeben';
   if (status === 'APPROVED')
     return bound
-      ? 'Produktauswahl starten oder neue Planversion erstellen'
+      ? 'Tatsächlichen Kauf erfassen, Produkte vergleichen oder neue Planversion erstellen'
       : 'Neue Planversion erstellen';
   if (status === 'ABANDONED') return 'Kein weiterer Schritt – TradePlan wurde aufgegeben';
   return 'Historischer, abgelöster Versionsstand';
@@ -734,15 +734,26 @@ export function ExistingTradePlanPage({
                   {current.status === 'APPROVED' && (
                     <>
                       {detail.plan.warrant_id && (
-                        <Link
-                          to={withPlanListContext(
-                            `/product-selection?trade_plan_id=${encodeURIComponent(detail.plan.id)}&trade_plan_version_id=${encodeURIComponent(current.id)}`,
-                            searchParams,
-                          )}
-                          className="rounded-lg border border-emerald-700 px-4 py-2 text-sm"
-                        >
-                          Produktauswahl starten
-                        </Link>
+                        <>
+                          <Link
+                            to={withPlanListContext(
+                              `/product-selection?trade_plan_id=${encodeURIComponent(detail.plan.id)}&trade_plan_version_id=${encodeURIComponent(current.id)}#purchase`,
+                              searchParams,
+                            )}
+                            className="rounded-lg border border-sky-700 px-4 py-2 text-sm"
+                          >
+                            Kauf für diesen Optionsschein erfassen
+                          </Link>
+                          <Link
+                            to={withPlanListContext(
+                              `/product-selection?trade_plan_id=${encodeURIComponent(detail.plan.id)}&trade_plan_version_id=${encodeURIComponent(current.id)}`,
+                              searchParams,
+                            )}
+                            className="rounded-lg border border-emerald-700 px-4 py-2 text-sm"
+                          >
+                            Produktauswahl starten
+                          </Link>
+                        </>
                       )}
                       <button
                         type="button"

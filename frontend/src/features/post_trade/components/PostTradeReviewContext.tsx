@@ -158,7 +158,11 @@ export function PostTradeReviewContext({ context }: { context: PostTradeReviewCo
         </h2>
         <p className="text-sm text-slate-300">
           {context.product_name ?? 'Optionsschein mit gespeicherter Produktkennung'} ·{' '}
-          {context.origin === 'EXTERNAL' ? 'Externer Trade' : 'Trade aus dem Arbeitsbereich'}
+          {context.origin === 'EXTERNAL'
+            ? 'Externer Trade'
+            : context.origin === 'WORKSPACE_PLAN'
+              ? 'Trade aus einem gebundenen Tradeplan'
+              : 'Trade aus dem Arbeitsbereich'}
         </p>
         <p className="text-sm text-slate-400">
           Plan und dokumentierte Entscheidung zuerst betrachten. Die spätere Kursentwicklung

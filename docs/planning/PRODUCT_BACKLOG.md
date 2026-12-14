@@ -1,5 +1,57 @@
 # Product Backlog
 
+## #391 und #396 · freigegebene gemeinsame PC-Lieferung v1.5.68 · 13.12.2026
+
+Der Nutzer hat beide offenen PRs ausdrücklich zur fachlichen Prüfung, zum
+Merge bei grünen aktuellen Gates und zur PC-Bereitstellung freigegeben.
+#397 hat diese beiden Umfänge nicht ersetzt. #396 wurde mit dem veröffentlichten Main `caebc2df` / v1.5.67
+abgeglichen. Sein aktueller Head `4cd35f005684827773d0b10ab046407df986048a`
+ist mit vollständiger Historie in den gemeinsamen #391-Lieferstand übernommen. Die ursprünglichen datierten Aufträge unten
+behalten ihre damaligen Grenzen; die neue Freigabe gilt für diesen Schnitt.
+
+Die [Liefernotiz v1.5.68](../releases/V1.5.68-BOUND-PURCHASE-AND-UNDERLYING.md)
+verbindet die vollständige bestehende Basiswertsuche mit dem direkten ersten
+Kauf aus einer freigegebenen, produktgebundenen Planversion. Der ISIN-Einstieg,
+die Produkt-ID-Übergabe, Quellenbelege, externe Buchungen, Kurswege und
+Reviewzustellung bleiben beim jeweiligen bestehenden Owner. Ein tatsächlicher
+USD-Kauf darf auch bei bekannter EUR-Notierung als USD gespeichert werden.
+Eine Marktnotierung oder ein Plankurs liefert keine ausgeführte Menge, keinen
+Kaufpreis und keine Ausführungszeit.
+
+Die unveröffentlichte Plankaufmigration wird zu `20261213_0066` nach dem
+unveränderten veröffentlichten `20261211_0065`. Alle aktuellen Schema-Guards
+werden auf den einzelnen neuen Head abgestimmt; der reale Updatefall umfasst
+den Bestand einschließlich gespeicherter Produktvorschläge. Die fünf
+Versionswerte steigen gemeinsam auf `1.5.68`. Eigene reguläre PR-/Main-Gates,
+ein zurückgelesener veröffentlichter Tag und spätere PC-Installation sind
+weiterhin getrennt nachzuweisen. Historische grüne Branchläufe werden dem
+neuen gemeinsamen Stand nicht zugerechnet.
+
+Auf ausdrücklichen Nutzerauftrag sind #315, #335 und #341 als technisch ersetzt
+geschlossen. Ihre geprüften Nachfolger sind #314, #377 beziehungsweise
+#343/#375. #204 ist bereits gemergt; sein Head und Mergecommit sind vollständig
+Vorfahren des aktuellen Main. Die PR-Historien bleiben als Nachweise erhalten.
+Der Status einer ergänzenden Quellbranchentfernung ist gesondert zu prüfen.
+
+Beide aktuellen PR-Heads müssen ihre eigenen vollständigen regulären Gates
+gegen unverändertes Main bestehen. Der geschützte Merge von #391 enthält
+anschließend auch den geprüften Head von #396; beide Commitfolgen bleiben
+erhalten. Danach sind die GitHub-Mergestatus beider PRs, die erreichbaren
+Heads, der gemeinsame Main-Tree und die natürlichen Main-Prüfungen direkt
+zurückzulesen. Ein unerwarteter Main- oder Headwechsel erfordert neuen Abgleich.
+Der manuelle Browserweg öffnet den bestehenden ausdrücklichen Einstieg;
+der eng belegte Journal-Testabgleich bewahrt erfolgreiche Nachfolger
+überholter passiver Kontextreads. Keine Qualitätsgrenze wird umgangen.
+
+Im gemeinsamen realen Kauf-Browserlauf wurde eine späte USD-Vorschlagsantwort
+während der EUR-Texteingabe als Eingabekonflikt nachgewiesen. Der vorhandene
+Währungsdialog erhält einen Schutz für die begonnene Codeeingabe und eine
+deterministische Regression. Fokus allein bestätigt keine Währung und
+verändert keine Belegherkunft; die EUR-Erwartung des vollständigen realen
+Browserfalls bleibt unverändert. Erst der aktuelle korrigierte Head kann
+erneut qualifiziert und gemergt werden.
+
+
 ## Fachabnahme und Reviewzustellung · Folgeschnitt v1.5.67 · 12.12.2026
 
 Der Nutzer bestätigt die Installation von **v1.5.66** auf
@@ -90,6 +142,19 @@ Keine eigene Versionsänderung gegenüber `main`, kein PR-Merge oder Release und
 Linux-PC. Die folgenden datierten gettex- und Betriebsnachweise behalten ihren
 historischen Geltungsbereich.
 
+## Vorhandene Aktie als Optionsschein-Basiswert · Arbeitsstand 11.12.2026
+
+Der aktuelle Fehlerkorrekturauftrag wird auf Main `72c1e85` in
+`fix/existing-warrant-underlying` umgesetzt. Belegt sind die auf 100 aktive
+Einträge begrenzte einmalige Formularladung und eine abweichende Normalisierung
+formatierter Kennungen gegenüber der Duplikatprüfung. Serverseitige Suche und
+Folgeseiten, bewusste Übernahme der bestehenden ID bei eindeutigem Duplikat und
+konkrete Sperrgründe sind implementiert; fachliche Abnahme und Integration bleiben
+separate Schritte. [Ursache, Schutzgrenzen und synthetische Prüfungen](../implementation/WARRANT_UNDERLYING_SELECTION.md).
+PR #395 wurde isoliert auf exakte Wiederverwendung geprüft und bleibt separat.
+Dieser Auftrag erlaubt keinen Merge, Release oder Eingriff am Linux-PC; die
+folgenden älteren Lieferaufträge werden dadurch nicht erneut ausgeführt.
+
 ## Gezielte Kursversorgung und Depotprüfung · Arbeitsstand 11.12.2026
 
 Der Nutzer hat den ergänzten Schnitt aus [PR #394](https://github.com/burckhju/trading-workspace/pull/394)
@@ -117,6 +182,30 @@ Die tatsächliche Installation und Versorgung jeder bestehenden Position sind
 dadurch nicht vorweggenommen. Eine echte verbleibende Quellenlücke wird erst nach
 dieser lokalen Abnahme bewertet. Die folgenden datierten Einträge behalten ihren
 historischen Umfang.
+
+## Gebundener Plan bis zum ersten Kauf · Auftrag 09.12.2026
+
+**Aktiver enger Schnitt:** Auf `main` `4a02824d652d97524eae63e5bc9a46a6bf828040`
+(`1.5.63`) den direkten Kaufweg für den gebundenen Optionsschein vervollständigen:
+bekannte Stammdaten anzeigen, nur fehlende tatsächliche Ausführungsangaben
+erfassen und eine eindeutige Notierungswährung als änderbaren Vorschlag erst
+mit der bewussten Buchung übernehmen. Produktbindung und bestehende Herkunft
+für Nachkäufe, Verkäufe und Korrekturen bleiben erhalten. Plan-/Marktpreise
+werden keine Kaufpreise; frühere Buchungen und ungebundene Altpläne bleiben
+unverändert. Kein neuer Brokerimport.
+
+**Abnahme und Stand:** Umsetzung und synthetische Qualifikation auf separatem
+Branch. Zwei Scheine desselben Basiswerts, Währungspriorität/Lücken/Konflikte,
+drei verschiedene Plan-/Markt-/Kaufpreise sowie Herkunft und Wiederholung
+sind im [Abnahmevertrag](../implementation/BOUND_PLAN_INITIAL_PURCHASE.md)
+festgelegt. Testnachweisstellen und die tatsächlichen Laufnachweise sind dort
+sowie im [Entwurfs-PR #391](https://github.com/burckhju/trading-workspace/pull/391)
+mit dem jeweils geprüften Stand verknüpft.
+
+**Freigabegrenze:** Keine echten Buchungen, kein Merge, Release oder Eingriff
+am Linux-PC beauftragt. Die nachfolgenden datierten Betriebs-, Liefer- und
+Quellennachweise bleiben historische Nachweise ihres jeweiligen Umfangs;
+sie erteilen keine zusätzliche Freigabe für diesen Auftrag.
 
 ## Neue Optionsscheine mit ISIN · Arbeitsstand 07.12.2026
 

@@ -13,7 +13,7 @@ from alembic.script import ScriptDirectory
 ROOT = Path(__file__).resolve().parents[3]
 RUN = "00000000-0000-4000-8000-000000000123"
 WORKSPACE = "00000000-0000-4000-8000-000000000001"
-CURRENT = "20261211_0065"
+CURRENT = "20261213_0066"
 
 
 @pytest.fixture(params=["realized_gross", "journal", "candidate_governance"])
@@ -101,6 +101,7 @@ def test_browser_schema_expectations_match_the_repository_head(name):
     [
         [CURRENT],
         [],
+        ["20261211_0065"],
         ["20261209_0064"],
         ["20261118_0060"],
         ["20261109_0049"],

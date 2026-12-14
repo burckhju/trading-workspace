@@ -27,6 +27,19 @@ function show(context: PostTradeReviewContextResponse = postTradeReviewContextFi
   );
 }
 
+it('identifies a bound-plan purchase and retains its exact original plan without inventing a selection', () => {
+  const context = postTradeReviewContextFixture();
+  context.origin = 'WORKSPACE_PLAN';
+  show(context);
+  expect(screen.getByText(/Trade aus einem gebundenen Tradeplan/)).toBeVisible();
+  expect(screen.getByText('Ursprüngliche Planversion V1')).toBeVisible();
+  expect(screen.getByRole('link', { name: 'Genau diese Planversion öffnen' })).toHaveAttribute(
+    'href',
+    expect.stringContaining(`trade_plan_version_id=${context.planning.original!.id}`),
+  );
+  expect(screen.queryByText('Externer Trade')).not.toBeInTheDocument();
+});
+
 it('shows the pinned original, dated draft amendment and complete lifetime owner amounts across the year boundary', async () => {
   const context = postTradeReviewContextFixture();
   context.planning.amendments[0].status = 'DRAFT';

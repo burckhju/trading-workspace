@@ -214,7 +214,9 @@ export function ClosedTradeSources({
           Ursprung:{' '}
           {item.origin === 'WORKSPACE_SELECTION'
             ? 'Eigener Trade aus Produktauswahl'
-            : 'Als eigener Trade erfasste externe Quelle'}
+            : item.origin === 'WORKSPACE_PLAN'
+              ? 'Eigener Trade aus gebundenem Plan'
+              : 'Als eigener Trade erfasste externe Quelle'}
           . Der Produktname ist die heutige Stammdatenanzeige und kein historischer Währungsbeleg.
         </p>
         <ul className="mt-2 list-inside list-disc break-all">

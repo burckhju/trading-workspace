@@ -4,6 +4,15 @@ Trading Workspace unterstützt einen benutzergesteuerten Tradingprozess: Referen
 
 ## Softwarestand und Planung
 
+**Optionsschein bis zur ersten Kaufbuchung · v1.5.68 vorbereitet:** Die getrennten
+Änderungen aus #391 und #396 werden gegen den veröffentlichten Stand geprüft.
+Die manuelle Produktanlage findet vorhandene Basiswerte auch hinter der ersten
+Suchseite; ein freigegebener, produktgebundener Tradeplan führt direkt zur
+Erfassung der tatsächlichen Ausführung. ISIN-Vorschau, Produktidentität und
+historische Buchungswährungen bleiben erhalten. Die neue Migration
+`20261213_0066` folgt auf das veröffentlichte Onboarding-Schema `20261211_0065`.
+[Lieferumfang, Prüfgrenzen und PC-Abnahme](docs/releases/V1.5.68-BOUND-PURCHASE-AND-UNDERLYING.md)
+
 **Fachabnahme und Reviewzustellung für v1.5.67 vorbereitet:** Der vorhandene
 Versorgungsbericht nennt jetzt konkrete Abrufaufträge, einzelne gesperrte
 Regelprüfungen und den getrennten Produktterminstand. Eine gespeicherte

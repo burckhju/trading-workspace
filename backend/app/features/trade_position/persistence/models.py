@@ -53,6 +53,14 @@ class TradeModel(Base):
             )
             OR
             (
+                origin = 'WORKSPACE_PLAN'
+                AND trade_plan_id IS NOT NULL
+                AND trade_plan_version_id IS NOT NULL
+                AND product_selection_id IS NULL
+                AND product_evaluation_id IS NULL
+            )
+            OR
+            (
                 origin = 'EXTERNAL'
                 AND trade_plan_id IS NULL
                 AND trade_plan_version_id IS NULL

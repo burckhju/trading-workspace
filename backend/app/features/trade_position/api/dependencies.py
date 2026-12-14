@@ -15,6 +15,7 @@ from app.features.market_data.service.provider_eligibility import (
     allowed_warrant_quote_providers as _allowed_warrant_quote_providers,
 )
 from app.features.product.service.application import WarrantService
+from app.features.trade_plan.service.purchase_context import TradePlanPurchaseContextService
 from app.features.trade_position.persistence.currency_evidence import (
     SqlAlchemyCurrencyEvidenceRepository,
 )
@@ -41,6 +42,7 @@ def get_trade_position_service(
         uow=SqlAlchemyTradePositionUnitOfWork(session),
         trade_reader=SqlAlchemyReadOnlyTradeRepository(session),
         workspace_selections=SqlAlchemyWorkspaceSelectionResolver(session),
+        bound_plans=TradePlanPurchaseContextService(session),
         products=WarrantProductResolver(WarrantService(session)),
         currency_confirmations=ExecutionCurrencyConfirmationService(session),
         currency_evidence=SqlAlchemyCurrencyEvidenceRepository(session),
