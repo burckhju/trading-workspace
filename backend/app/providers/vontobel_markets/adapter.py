@@ -140,16 +140,23 @@ class VontobelMarketsWarrantQuoteAdapter:
     async def _download(
         self, identity: VontobelIdentity
     ) -> tuple[WarrantQuoteSnapshot | None, datetime]:
-        url = (
-            f"{self._settings.base_url}/{self._settings.culture}/produkte/hebel/"
-            f"optionsscheine/{identity.isin}"
-        )
+        base = f"{self._settings.base_url}/{self._settings.culture}/produkte/hebel"
         owns_client = self._client is None
         client = self._client or httpx.AsyncClient(
             timeout=self._settings.timeout_seconds, follow_redirects=False
         )
         try:
-            response = await client.get(url, headers={"Accept": "text/html"})
+            url = f"{base}/optionsscheine/{identity.isin}"
+            response = await client.get(
+                url, headers={"Accept": "text/html"}, follow_redirects=False
+            )
+            if response.status_code == 404:
+                # The issuer has a separate official route for discount warrants.
+                # A missing classic page is not evidence that the instrument is absent.
+                url = f"{base}/discount-optionsscheine/{identity.isin}"
+                response = await client.get(
+                    url, headers={"Accept": "text/html"}, follow_redirects=False
+                )
             response.raise_for_status()
             if str(response.url) != url:
                 raise self._invalid("Vontobel product request changed identity through a redirect")
