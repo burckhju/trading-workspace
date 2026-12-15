@@ -180,3 +180,69 @@ async def test_disabled_provider_fails_closed() -> None:
 
     with pytest.raises(MarketDataConfigurationError, match="disabled"):
         await adapter.get_warrant_listing_quote(request)
+
+
+@pytest.mark.asyncio
+async def test_classic_not_found_checks_exact_discount_route() -> None:
+    requested: list[str] = []
+
+    def handler(request: httpx.Request) -> httpx.Response:
+        requested.append(request.url.path)
+        if "/optionsscheine/" in request.url.path:
+            return httpx.Response(404)
+        return httpx.Response(200, text=_html())
+
+    async with httpx.AsyncClient(transport=httpx.MockTransport(handler)) as client:
+        adapter = VontobelMarketsWarrantQuoteAdapter(
+            database=object(),  # type: ignore[arg-type]
+            settings=VontobelMarketsSettings(enabled=True),
+            client=client,
+        )
+        quote, _ = await adapter._download(_identity())
+
+    assert requested == [
+        "/de-de/produkte/hebel/optionsscheine/DE000VH2LU21",
+        "/de-de/produkte/hebel/discount-optionsscheine/DE000VH2LU21",
+    ]
+    assert quote is not None
+    assert quote.bid == Decimal("0.24")
+    assert quote.source_mode == "OFFICIAL_ISSUER_INDICATION"
+
+
+@pytest.mark.parametrize("error_status", [302, 403, 429, 503])
+@pytest.mark.asyncio
+async def test_classic_failure_does_not_try_discount(error_status: int) -> None:
+    requested: list[str] = []
+
+    def handler(request: httpx.Request) -> httpx.Response:
+        requested.append(request.url.path)
+        return httpx.Response(error_status, headers={"Location": "https://example.test/untrusted"})
+
+    async with httpx.AsyncClient(
+        transport=httpx.MockTransport(handler), follow_redirects=True
+    ) as client:
+        adapter = VontobelMarketsWarrantQuoteAdapter(
+            database=object(),  # type: ignore[arg-type]
+            settings=VontobelMarketsSettings(enabled=True),
+            client=client,
+        )
+        with pytest.raises(httpx.HTTPStatusError):
+            await adapter._download(_identity())
+    assert requested == ["/de-de/produkte/hebel/optionsscheine/DE000VH2LU21"]
+
+
+@pytest.mark.asyncio
+async def test_discount_payload_must_match_exact_instrument() -> None:
+    def handler(request: httpx.Request) -> httpx.Response:
+        if "/optionsscheine/" in request.url.path:
+            return httpx.Response(404)
+        return httpx.Response(200, text=_html(isin="DE000OTHER00"))
+
+    async with httpx.AsyncClient(transport=httpx.MockTransport(handler)) as client:
+        adapter = VontobelMarketsWarrantQuoteAdapter(
+            database=object(),  # type: ignore[arg-type]
+            settings=VontobelMarketsSettings(enabled=True),
+            client=client,
+        )
+        with pytest.raises(MarketDataInvalidResponseError, match="ISIN does not match"):
+            await adapter._download(_identity())
