@@ -14,8 +14,12 @@ from typing import Any
 PROJECT = "trading-workspace"
 SERVICES = ("backend", "issuer-renderer", "database", "frontend")
 PREFIX = "TRADING_WORKSPACE_"
-DEPLOYMENT_CONTRACT_VERSION = "legacy-issuer-gettex-opt-in-v3"
+DEPLOYMENT_CONTRACT_VERSION = "legacy-issuer-provider-opt-in-v4"
 GETTEX_AUTO_CONFIGURE = f"{PREFIX}MARKET_DATA__REFRESH__AUTO_CONFIGURE_GETTEX"
+VONTOBEL_KEYS = {
+    f"{PREFIX}MARKET_DATA__VONTOBEL_MARKETS__ENABLED",
+    f"{PREFIX}MARKET_DATA__REFRESH__AUTO_CONFIGURE_VONTOBEL",
+}
 # The only additive configuration transition admitted by this version. Existing
 # values still require exact equality; deployment cannot activate either scope.
 ADDITIVE_BACKEND_DEFAULTS = {
@@ -163,6 +167,7 @@ def make_overlay(
     revision: str,
     *,
     enable_gettex: bool = False,
+    enable_vontobel: bool = False,
 ) -> dict[str, Any]:
     containers = containers_by_service(items)
     validate_runtime(containers)
@@ -176,10 +181,12 @@ def make_overlay(
     }
     # Unlike the legacy keys, this setting is optional. Its absence retains the
     # backend's existing inheritance from auto_configure; never add a default.
-    preserved = PRESERVED_KEYS | ({GETTEX_AUTO_CONFIGURE} & current.keys())
+    preserved = PRESERVED_KEYS | (({GETTEX_AUTO_CONFIGURE} | VONTOBEL_KEYS) & current.keys())
     allowed = preserved | additive_backend_defaults(current, configured)
     if enable_gettex:
         allowed.add(GETTEX_AUTO_CONFIGURE)
+    if enable_vontobel:
+        allowed.update(VONTOBEL_KEYS)
     require(
         differences <= allowed,
         "Unreviewed backend settings differ from base: " + ", ".join(sorted(differences - allowed)),
@@ -210,6 +217,8 @@ def make_overlay(
     )
     if enable_gettex:
         services["backend"]["environment"][GETTEX_AUTO_CONFIGURE] = "true"
+    if enable_vontobel:
+        services["backend"]["environment"].update(dict.fromkeys(sorted(VONTOBEL_KEYS), "true"))
     overlay = {
         "services": services,
         "volumes": {
@@ -221,7 +230,11 @@ def make_overlay(
 
 
 def validate_candidate(
-    items: list[dict[str, Any]], candidate: dict[str, Any], *, enable_gettex: bool = False
+    items: list[dict[str, Any]],
+    candidate: dict[str, Any],
+    *,
+    enable_gettex: bool = False,
+    enable_vontobel: bool = False,
 ) -> None:
     candidate = compose_runtime(candidate)
     containers = containers_by_service(items)
@@ -265,8 +278,17 @@ def validate_candidate(
         if service == "backend":
             changed -= additive_backend_defaults(current, proposed)
             if enable_gettex:
-                require(proposed.get(GETTEX_AUTO_CONFIGURE) == "true", "gettex opt-in is missing")
+                require(
+                    proposed.get(GETTEX_AUTO_CONFIGURE) == "true",
+                    "gettex opt-in is missing",
+                )
                 changed.discard(GETTEX_AUTO_CONFIGURE)
+            if enable_vontobel:
+                require(
+                    all(proposed.get(key) == "true" for key in VONTOBEL_KEYS),
+                    "Vontobel opt-in is missing",
+                )
+                changed -= VONTOBEL_KEYS
         require(not changed, f"Target environment differs: {service}/" + ", ".join(sorted(changed)))
         current_ports = {
             (port, binding.get("HostIp") or "", binding["HostPort"])
@@ -361,16 +383,33 @@ def main() -> int:
         arguments = sys.argv[2:]
         if mode == "overlay":
             revision, *options = arguments
-            require(options in ([], ["--enable-gettex"]), "Unknown overlay option")
+            require(
+                options in ([], ["--enable-gettex"], ["--enable-vontobel"]),
+                "Unknown overlay option",
+            )
             print(
                 json.dumps(
-                    make_overlay(payload[0], payload[1], revision, enable_gettex=bool(options)),
+                    make_overlay(
+                        payload[0],
+                        payload[1],
+                        revision,
+                        enable_gettex="--enable-gettex" in options,
+                        enable_vontobel="--enable-vontobel" in options,
+                    ),
                     indent=2,
                 )
             )
         elif mode == "validate":
-            require(arguments in ([], ["--enable-gettex"]), "Unknown validation option")
-            validate_candidate(payload[0], payload[1], enable_gettex=bool(arguments))
+            require(
+                arguments in ([], ["--enable-gettex"], ["--enable-vontobel"]),
+                "Unknown validation option",
+            )
+            validate_candidate(
+                payload[0],
+                payload[1],
+                enable_gettex="--enable-gettex" in arguments,
+                enable_vontobel="--enable-vontobel" in arguments,
+            )
         elif mode == "identity":
             verify_identity(payload[0], payload[1])
         elif mode == "config":

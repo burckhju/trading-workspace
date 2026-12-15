@@ -39,11 +39,12 @@ Trading Workspace – tägliche Bedienung
   trading-workspace logs            Letzte Backend-Meldungen anzeigen
   trading-workspace update TAG SHA  Geprüftes Release im selben Programmordner installieren
     --enable-gettex                 Dabei ausschließlich die gettex-Einrichtung freigeben
+    --enable-vontobel               Vontobel-Kurse und deren automatische Zuordnung freigeben
   bash trading-workspace.sh install Starter und Anwendungsmenü einmalig einrichten
 
 Start baut keine Images und führt keine Datenbankmigration aus.
 Updates verlangen einen veröffentlichten Release-Tag und den geprüften vollständigen Commit-SHA.
-Ohne --enable-gettex bleibt die bisherige gettex-Einstellung unverändert.
+Ohne Freigabeoption bleiben die bisherigen Anbieter-Einstellungen unverändert.
 EOF
 }
 
@@ -190,9 +191,9 @@ start_services() {
 
 update_release() {
   local TW_TAG="$1" TW_TARGET="$2" TW_NEXT TW_CONFIG TW_VALIDATOR_SHA TW_MIGRATION_SHA
-  local TW_GETTEX_SUPPORTED=false
-  local TW_GETTEX_OPTIONS=()
-  if [[ "${3:-}" == --enable-gettex ]]; then TW_GETTEX_OPTIONS=(--enable-gettex); fi
+  local TW_GETTEX_SUPPORTED=false TW_VONTOBEL_SUPPORTED=false
+  local TW_PROVIDER_OPTIONS=()
+  if [[ -n "${3:-}" ]]; then TW_PROVIDER_OPTIONS=("$3"); fi
   case "$TW_SELF" in "$TW_APP"/*) fail 'Den Starter zuerst mit install außerhalb des Programmordners installieren.' ;; esac
   for command in mktemp tar; do
     command -v "$command" >/dev/null || fail "Erforderliches Programm fehlt: $command"
@@ -204,21 +205,38 @@ update_release() {
   git -C "$TW_OLD_ROOT" fetch origin "refs/tags/$TW_TAG:refs/tags/$TW_TAG" </dev/null
   [[ "$(git -C "$TW_OLD_ROOT" rev-parse "$TW_TAG^{commit}")" == "$TW_TARGET" ]] || fail 'Der veröffentlichte Tag zeigt nicht auf den geprüften Commit.'
   [[ "$(git -C "$TW_OLD_ROOT" show "$TW_TARGET:VERSION")" == "${TW_TAG#v}" ]] || fail 'VERSION und Tag widersprechen sich.'
-  # Qualify exact shell/validator pairs. The opt-in is supported only by v3;
-  # neither an unknown helper nor a mixed generation may authorize it.
+  # Qualify exact shell/validator pairs; an unknown or mixed generation is refused.
   TW_MIGRATION_SHA="$(git -C "$TW_OLD_ROOT" show "$TW_TARGET:scripts/migrate-legacy-issuer.sh" | sha256sum | cut -d ' ' -f 1)"
   TW_VALIDATOR_SHA="$(git -C "$TW_OLD_ROOT" show "$TW_TARGET:backend/app/tools/legacy_issuer_deployment.py" | sha256sum | cut -d ' ' -f 1)"
   case "$TW_MIGRATION_SHA:$TW_VALIDATOR_SHA" in
     98e654752c7da85828d7367d19e3f145c43960634dfc831be17778caae7756d9:37319d79a373f3f4fe0a7f7d416164cde165787be30714731d61d538f70de4f4|98e654752c7da85828d7367d19e3f145c43960634dfc831be17778caae7756d9:a9a158d631359fa26554983589c942a9f5ee973de30ec56b4cb6fad8337ffb55) ;;
     0c61ed3b4ebcdba360a48622d9b44648c0e9528ead19fac6ff43400085ad870c:a1e85030ad861d4044de12ac3785950e12268bdb94f016412032b77be81a194b) TW_GETTEX_SUPPORTED=true ;;
+    68e9603d4e6ee90189d706ba3d633b4f07d13ca7e0c61fd8d29edd88164e6442:19029708b8d2be68dbebca28b89a3773c4c832d025005a38f7e5ef8d076659de) TW_GETTEX_SUPPORTED=true; TW_VONTOBEL_SUPPORTED=true ;;
     *) fail 'Deployment-Helfer oder Validierung wurde verändert; Updateweg muss neu geprüft werden.' ;;
   esac
-  if (( ${#TW_GETTEX_OPTIONS[@]} )); then
-    [[ "$TW_GETTEX_SUPPORTED" == true ]] || fail 'Dieses Release unterstützt die verwaltete gettex-Aktivierung noch nicht.'
-  fi
+  case "${3:-}" in
+    --enable-gettex)
+      [[ "$TW_GETTEX_SUPPORTED" == true ]] || fail 'Dieses Release unterstützt die verwaltete gettex-Aktivierung noch nicht.' ;;
+    --enable-vontobel)
+      [[ "$TW_VONTOBEL_SUPPORTED" == true ]] || fail 'Dieses Release unterstützt die verwaltete Vontobel-Aktivierung noch nicht.' ;;
+  esac
   if [[ "$TW_OLD_REV" == "$TW_TARGET" ]]; then
-    if (( ${#TW_GETTEX_OPTIONS[@]} == 0 )) || [[ "$(docker inspect --format '{{range .Config.Env}}{{if eq . "TRADING_WORKSPACE_MARKET_DATA__REFRESH__AUTO_CONFIGURE_GETTEX=true"}}true{{end}}{{end}}' trading-workspace-backend-1)" == true ]]; then
-      printf 'Bereits installiert%s: %s (%s). Keine Änderung.\n' "${TW_GETTEX_OPTIONS[*]:+ und gettex-Automatik freigegeben}" "$TW_TAG" "$TW_TARGET"
+    local needs_update=false opt_in
+    case "${3:-}" in
+      --enable-gettex)
+        opt_in="$(docker inspect --format '{{range .Config.Env}}{{if eq . "TRADING_WORKSPACE_MARKET_DATA__REFRESH__AUTO_CONFIGURE_GETTEX=true"}}true{{end}}{{end}}' trading-workspace-backend-1)"
+        [[ "$opt_in" == true ]] || needs_update=true ;;
+      --enable-vontobel)
+        opt_in="$(docker inspect --format '{{range .Config.Env}}{{if or (eq . "TRADING_WORKSPACE_MARKET_DATA__VONTOBEL_MARKETS__ENABLED=true") (eq . "TRADING_WORKSPACE_MARKET_DATA__REFRESH__AUTO_CONFIGURE_VONTOBEL=true")}}true{{end}}{{end}}' trading-workspace-backend-1)"
+        [[ "$opt_in" == truetrue ]] || needs_update=true ;;
+    esac
+    if [[ "$needs_update" == false ]]; then
+      local suffix=""
+      case "${3:-}" in
+        --enable-gettex) suffix=" und gettex-Automatik freigegeben" ;;
+        --enable-vontobel) suffix=" und Vontobel-Automatik freigegeben" ;;
+      esac
+      printf 'Bereits installiert%s: %s (%s). Keine Änderung.\n' "$suffix" "$TW_TAG" "$TW_TARGET"
       return 0
     fi
   fi
@@ -246,7 +264,7 @@ update_release() {
   [[ -z "$(git -C "$TW_APP" status --porcelain --untracked-files=all)" ]] || fail 'Fester Checkout ist nicht sauber.'
 
   TW_PHASE=prepare
-  bash "$TW_APP/scripts/migrate-legacy-issuer.sh" prepare "$TW_CONFIG" "$TW_NEXT" "${TW_GETTEX_OPTIONS[@]}" </dev/null
+  bash "$TW_APP/scripts/migrate-legacy-issuer.sh" prepare "$TW_CONFIG" "$TW_NEXT" "${TW_PROVIDER_OPTIONS[@]}" </dev/null
   TW_PHASE=apply
   bash "$TW_APP/scripts/migrate-legacy-issuer.sh" apply "$TW_NEXT" </dev/null
   [[ -f "$TW_NEXT/deployed" ]] || fail 'Deployment wurde nicht erfolgreich abgeschlossen.'
@@ -256,9 +274,12 @@ update_release() {
   bash "$TW_APP/scripts/migrate-legacy-issuer.sh" compose "$TW_NEXT" ps </dev/null
   bash "$TW_APP/scripts/migrate-legacy-issuer.sh" compose "$TW_NEXT" exec -T backend python -m alembic current </dev/null
   bash "$TW_APP/scripts/migrate-legacy-issuer.sh" compose "$TW_NEXT" exec -T backend python -c 'import urllib.request; r = urllib.request.urlopen("http://127.0.0.1:8000/health/ready", timeout=10); assert r.status == 200; print("Readiness:", r.status)' </dev/null
-  if (( ${#TW_GETTEX_OPTIONS[@]} )); then
-    docker exec trading-workspace-backend-1 python -c 'import json, urllib.request; s = json.load(urllib.request.urlopen("http://127.0.0.1:8000/api/v1/market-data/refresh/status", timeout=10))["settings"]; assert s["auto_configure_gettex"] is True and s["gettex_setup_enabled"] is True; print("gettex-Automatik: ausdrücklich aktiviert. Kursroute und frischer Geldkurs sind separat nachzuweisen.")' </dev/null
-  fi
+  case "${3:-}" in
+    --enable-gettex)
+      docker exec trading-workspace-backend-1 python -c 'import json, urllib.request; s = json.load(urllib.request.urlopen("http://127.0.0.1:8000/api/v1/market-data/refresh/status", timeout=10))["settings"]; assert s["auto_configure_gettex"] is True and s["gettex_setup_enabled"] is True; print("gettex-Automatik: ausdrücklich aktiviert. Kursroute und frischer Geldkurs sind separat nachzuweisen.")' </dev/null ;;
+    --enable-vontobel)
+      docker exec trading-workspace-backend-1 python -c 'from app.core.config.settings import get_settings; m = get_settings().market_data; assert m.vontobel_markets.enabled and m.refresh.auto_configure_vontobel is True; print("Vontobel-Automatik: ausdrücklich aktiviert. Kursroute und frischer Geldkurs sind separat nachzuweisen.")' </dev/null ;;
+  esac
   mv -- "$TW_CONTROL/pending" "$TW_ATTEMPT/completed"
   printf '\nInstalliert: %s (%s)\nProgrammordner: %s\nSicherungen: %s\nOberfläche: http://localhost:8080\n' "$TW_TAG" "$TW_TARGET" "$TW_APP" "$TW_ATTEMPT"
   printf '%s\n' 'Provider-Kurse und den nächsten regulären Monitoring-Zyklus anschließend separat prüfen.'
@@ -269,7 +290,7 @@ case "$TW_ACTION" in
   help|--help|-h) usage; exit 0 ;;
   install|start|status|stop|logs) [[ $# == 0 ]] || fail 'Unerwartete Argumente. trading-workspace --help zeigt die Befehle.' ;;
   update)
-    [[ ( $# == 2 || ( $# == 3 && "$3" == --enable-gettex ) ) && "$1" =~ ^v[0-9]+\.[0-9]+\.[0-9]+$ && "$2" =~ ^[0-9a-f]{40}$ ]] || fail 'Aufruf: trading-workspace update vX.Y.Z GEPRUEFTER_VOLLSTAENDIGER_SHA [--enable-gettex]'
+    [[ ( $# == 2 || ( $# == 3 && ( "$3" == --enable-gettex || "$3" == --enable-vontobel ) ) ) && "$1" =~ ^v[0-9]+\.[0-9]+\.[0-9]+$ && "$2" =~ ^[0-9a-f]{40}$ ]] || fail 'Aufruf: trading-workspace update vX.Y.Z GEPRUEFTER_VOLLSTAENDIGER_SHA [--enable-gettex|--enable-vontobel]'
     ;;
   *) usage; fail 'Unbekannter Befehl.' ;;
 esac

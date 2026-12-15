@@ -902,16 +902,16 @@ def test_clean_target_contract_or_history_drift_is_rejected(
 def test_support_contract_matches_independently_qualified_hashes() -> None:
     expected = {
         "scripts/enable-eodhd-linux.py": (
-            "ecd7159172e3b73bac978fcd33d435492a5b0ffa1e1c05336db4a35275b830f3"
+            "c7f11239efa72c6b6fed7d098dae08198c2a4a7e9472c14d527a86bcb1f50293"
         ),
         "scripts/trading-workspace.sh": (
-            "905336d5f2f1b52e73535325197c1e24cb99cf316ba98b1e90fd3d74bba2b4d9"
+            "1b62abc234b96105bbad6b7e4a2f1b9238aa39a80187619d8550fc79e7297e70"
         ),
         "scripts/migrate-legacy-issuer.sh": (
-            "0c61ed3b4ebcdba360a48622d9b44648c0e9528ead19fac6ff43400085ad870c"
+            "68e9603d4e6ee90189d706ba3d633b4f07d13ca7e0c61fd8d29edd88164e6442"
         ),
         "backend/app/tools/legacy_issuer_deployment.py": (
-            "a1e85030ad861d4044de12ac3785950e12268bdb94f016412032b77be81a194b"
+            "19029708b8d2be68dbebca28b89a3773c4c832d025005a38f7e5ef8d076659de"
         ),
     }
     assert expected == tool.PINS

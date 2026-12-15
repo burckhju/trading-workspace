@@ -465,3 +465,27 @@ Für einen abweichenden Basisordner kann `TRADING_WORKSPACE_BASE` gesetzt werden
 dieser wird beim Installieren im Menüeintrag festgehalten. `XDG_DATA_HOME` und
 `TRADING_WORKSPACE_BIN_DIR` steuern nur die Installationsziele. Der normale
 JMBbot-Aufruf benötigt keine dieser Variablen.
+
+## Vontobel-Kurse ausdrücklich freigeben
+
+Nur mit einem veröffentlichten Release und einem dafür qualifizierten, neu
+installierten Launcher verwenden. Ein älterer Launcher lehnt den neuen
+Deployment-Vertrag absichtlich ab. Die Release-Übergabe muss Tag und vollständigen
+Commit für **beide** Schritte belegen. Dies ist nur die Syntax:
+
+```text
+trading-workspace update TAG VOLLSTAENDIGER_GEPRUEFTER_COMMIT_SHA --enable-vontobel
+```
+
+Der Schalter aktiviert nur den Vontobel-Adapter und dessen automatische
+Zuordnung. Die allgemeine Einrichtung, gettex und alle Warnungseinstellungen
+bleiben unverändert. Ohne das Flag werden bestehende Werte übernommen.
+Vontobel und gettex können nicht im selben Aufruf freigeschaltet werden.
+Bei einem abgebrochenen Opt-in den gespeicherten Zustand prüfen, nicht ohne
+Flag erneut versuchen. Automatische Wiederaufnahme über verschiedene Versionen
+des Deployment-Vertrags hinweg bleibt gesperrt.
+
+Nach der Freigabe den normalen Lauf abwarten und einen eindeutig zugeordneten
+Vontobel-Schein prüfen: Kurs innerhalb des zulässigen Alters, EUR-Geldkurs,
+Quelle Vontobel und Original-Kurszeit. Ein Vontobel-Emittentenkurs ist kein
+Nachweis für einen ausführbaren Börsenkurs oder eine ausgewertete Warnregel.

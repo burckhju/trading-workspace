@@ -577,3 +577,25 @@ def test_cross_checkout_diagnostics_retain_integrity_gates(
     assert "private-value" not in result.stdout + result.stderr
     assert not any(args[0] == "compose" and action in args for args in calls(root)[start:])
     assert not (state / "apply-started").exists()
+
+
+def test_vontobel_opt_in_is_sealed_applied_and_retained(migration_checkout):
+    root, state, env = migration_checkout
+    env["TEST_RENDER_OVERLAY"] = "1"
+    result = run(migration_checkout, "prepare", "--enable-vontobel")
+    assert result.returncode == 0, result.stderr
+    assert (state / "vontobel-opt-in").read_text() == "true\n"
+    assert (state / "gettex-opt-in").read_text() == "false\n"
+    assert "  vontobel-opt-in\n" in (state / "inputs.sha256").read_text()
+    result = run(migration_checkout, "apply")
+    assert result.returncode == 0, result.stderr
+
+    later = root.parent / "later"
+    result = run((root, later, env), "prepare")
+    assert result.returncode == 0, result.stderr
+    assert (later / "candidate.json").read_bytes() == (state / "candidate.json").read_bytes()
+    (later / "vontobel-opt-in").write_text("true\n")
+    result = run((root, later, env), "apply")
+    assert result.returncode != 0
+    assert "Prepared inputs changed" in result.stderr
+    assert not (later / "apply-started").exists()
