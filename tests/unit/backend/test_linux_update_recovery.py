@@ -563,34 +563,36 @@ def test_invalid_replacement_identity_is_rejected_before_inspecting_state(
         tool.close_failed_prepare(tmp_path, "v1.5.50", "a" * 40, replacement=replacement)
 
 
+@pytest.mark.parametrize("provider", ["gettex", "vontobel"])
 @pytest.mark.parametrize("value", [None, b"false\n", b"true\n", b"true", b"false\n\n", b""])
-def test_preparation_guard_never_discards_a_requested_gettex_activation(
-    failed_update: FailedUpdate, value: bytes | None
+def test_preparation_guard_never_discards_a_requested_provider_activation(
+    failed_update: FailedUpdate, provider: str, value: bytes | None
 ) -> None:
     fixture = failed_update
     if value is not None:
-        private(fixture.failed / "gettex-opt-in", value)
+        private(fixture.failed / f"{provider}-opt-in", value)
     before = snapshot(fixture.control)
     support = tool._support(fixture.app)
     if value in (None, b"false\n"):
         tool._phase_is_unused(support, fixture.failed)
     else:
-        with pytest.raises(tool.RecoveryError, match="gettex opt-in requires separate review"):
+        with pytest.raises(tool.RecoveryError, match=f"{provider} opt-in requires separate review"):
             tool._phase_is_unused(support, fixture.failed)
     assert snapshot(fixture.control) == before
     assert command(GIT, "rev-parse", "HEAD", cwd=fixture.app) == fixture.target_revision
 
 
+@pytest.mark.parametrize("provider", ["gettex", "vontobel"])
 @pytest.mark.parametrize("replacement", [False, True])
-def test_failed_gettex_activation_keeps_pending_and_diagnostics_for_separate_review(
-    failed_update: FailedUpdate, replacement: bool
+def test_failed_provider_activation_keeps_pending_and_diagnostics_for_separate_review(
+    failed_update: FailedUpdate, provider: str, replacement: bool
 ) -> None:
     fixture = failed_update
     new_release = replacement_release(fixture) if replacement else None
-    private(fixture.failed / "gettex-opt-in", b"true\n")
+    private(fixture.failed / f"{provider}-opt-in", b"true\n")
     failed_before, old_before = snapshot(fixture.failed), snapshot(fixture.old)
     pending_before = (fixture.control / "pending").read_bytes()
-    with pytest.raises(tool.RecoveryError, match="gettex opt-in requires separate review"):
+    with pytest.raises(tool.RecoveryError, match=f"{provider} opt-in requires separate review"):
         fixture.close(replacement=new_release)
     assert snapshot(fixture.failed) == failed_before
     assert snapshot(fixture.old) == old_before
@@ -831,31 +833,27 @@ def test_runtime_change_after_source_return_keeps_pending(
 
 
 @pytest.mark.parametrize(
-    "problem", ["compose", "validator", "divergent_history", "review_support_upgrade"]
+    "problem", ["compose", "validator", "divergent_history", "support_contract_change"]
 )
 def test_clean_target_contract_or_history_drift_is_rejected(
     failed_update: FailedUpdate,
     problem: str,
 ) -> None:
     fixture = failed_update
+    pending = (fixture.control / "pending").read_bytes()
     old_revision = fixture.old_revision
-    if problem == "review_support_upgrade":
-        # Model the actual v1.5.66 -> v1.5.67 support boundary: the new
-        # helper accepts the additional sealed operation, but recovery must
-        # still refuse any source/target deployment-contract change.
+    if problem == "support_contract_change":
+        # Recovery must reject every support-tool change between releases,
+        # even one that does not alter runtime behavior. Do not reconstruct
+        # historical release bytes by editing the current helper.
         path = fixture.app / tool.SUPPORT_PATH
         current_support = path.read_bytes()
-        former_support = current_support.replace(
-            b'                ("activate-review-notifications", 1),\n', b""
-        )
-        assert tool.digest(former_support) == (
-            "9af21e1bd7c8ebfe8716510d8e8e1d96bd57439099bbd547b89a003a22c0f0ee"
-        )
+        former_support = current_support + b"\n# Synthetic previous support contract\n"
         path.write_bytes(former_support)
         command(GIT, "commit", "-am", "Synthetic former support contract", cwd=fixture.app)
         old_revision = command(GIT, "rev-parse", "HEAD", cwd=fixture.app)
         path.write_bytes(current_support)
-        command(GIT, "commit", "-am", "Synthetic review notification support", cwd=fixture.app)
+        command(GIT, "commit", "-am", "Restore qualified support contract", cwd=fixture.app)
         target = command(GIT, "rev-parse", "HEAD", cwd=fixture.app)
     elif problem == "divergent_history":
         tree = command(GIT, "rev-parse", fixture.target_revision + "^{tree}", cwd=fixture.app)
@@ -886,7 +884,8 @@ def test_clean_target_contract_or_history_drift_is_rejected(
     support = tool._support(fixture.app)
     # Exercise the independent release guard with real Git even on a host whose
     # writable temporary parent is itself a Git checkout. No layout guard is bypassed.
-    with pytest.raises(tool.RecoveryError, match=r"contracts differ|ancestry"):
+    expected = "ancestry" if problem == "divergent_history" else "contracts differ"
+    with pytest.raises(tool.RecoveryError, match=expected):
         tool._release_checks(
             support,
             fixture.app,
@@ -895,7 +894,7 @@ def test_clean_target_contract_or_history_drift_is_rejected(
             fixture.tag,
             target,
         )
-    assert (fixture.control / "pending").exists()
+    assert (fixture.control / "pending").read_bytes() == pending
     assert command(GIT, "rev-parse", "HEAD", cwd=fixture.app) == target
 
 
