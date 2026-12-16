@@ -51,6 +51,7 @@ LEGACY_CONTRACTS = (
         "0c61ed3b4ebcdba360a48622d9b44648c0e9528ead19fac6ff43400085ad870c",
         "a1e85030ad861d4044de12ac3785950e12268bdb94f016412032b77be81a194b",
     ),
+    ("68e9603d4e6ee90189d706ba3d633b4f07d13ca7e0c61fd8d29edd88164e6442", "19029708b8d2be68dbebca28b89a3773c4c832d025005a38f7e5ef8d076659de"),
 )
 # Qualify whole generations; individually known but mixed tooling is refused.
 LEGACY_HASHES = {
@@ -363,14 +364,16 @@ def _run_file_command(
 
 
 def _deployment_inputs(state: Path) -> set[str]:
-    """Retain the optional v3 audit record without granting an activation here."""
+    """Retain sealed audit records without granting any provider activation here."""
     names = set(LEGACY_INPUTS)
-    if os.path.lexists(state / "gettex-opt-in"):
-        require(
-            _read_private(state / "gettex-opt-in") in (b"true\n", b"false\n"),
-            "Invalid gettex opt-in record.",
-        )
-        names.add("gettex-opt-in")
+    for provider in ("gettex", "vontobel"):
+        name = f"{provider}-opt-in"
+        if os.path.lexists(state / name):
+            require(
+                _read_private(state / name) in (b"true\n", b"false\n"),
+                f"Invalid {provider} opt-in record.",
+            )
+            names.add(name)
     return names
 
 

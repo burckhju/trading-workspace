@@ -207,6 +207,7 @@ class MarketDataRefreshSettings(BaseModel):
     request_spacing_seconds: Annotated[float, Field(ge=1, le=60)] = 15.0
     auto_configure: bool = False
     auto_configure_gettex: bool | None = None
+    auto_configure_vontobel: bool | None = None
     auto_select_position_sources: bool = False
     auto_discover_issuer_routes: bool = False
     issuer_renderer_enabled: bool = False
@@ -217,6 +218,15 @@ class MarketDataRefreshSettings(BaseModel):
         if self.auto_configure_gettex is None:
             return self.auto_configure
         return self.auto_configure_gettex
+
+    @property
+    def vontobel_setup_enabled(self) -> bool:
+        """Keep legacy discovery unless Vontobel has an explicit override."""
+        return (
+            self.auto_configure
+            if self.auto_configure_vontobel is None
+            else self.auto_configure_vontobel
+        )
 
 
 class MarketDataSettings(BaseModel):

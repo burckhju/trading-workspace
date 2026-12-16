@@ -157,7 +157,7 @@ def test_old_release_accepts_only_additive_disabled_review_defaults() -> None:
     items, target = deployment_fixture()
     old = copy.deepcopy(items)
     defaults = migration.ADDITIVE_BACKEND_DEFAULTS
-    assert migration.DEPLOYMENT_CONTRACT_VERSION == "legacy-issuer-gettex-opt-in-v3"
+    assert migration.DEPLOYMENT_CONTRACT_VERSION == "legacy-issuer-provider-opt-in-v4"
     assert not (migration.environment(items[0]).keys() & defaults.keys())
     target["services"]["backend"]["environment"].update(defaults)
 
@@ -521,3 +521,36 @@ def test_configuration_cli_ignores_presentation_and_rejects_ambiguous_inputs(
     assert migration.main() == (0 if success else 2)
     output = capsys.readouterr()
     assert "private-" not in output.out + output.err
+
+
+def test_vontobel_opt_in_persists_without_allowing_gettex_or_general_discovery_changes():
+    items, base = deployment_fixture()
+    gettex = migration.GETTEX_AUTO_CONFIGURE
+    general = "TRADING_WORKSPACE_MARKET_DATA__REFRESH__AUTO_CONFIGURE"
+    backend = base["services"]["backend"]["environment"]
+    backend.update({general: "false"})
+    items[0]["Config"]["Env"].extend([f"{gettex}=true", f"{general}=false"])
+    overlay = migration.make_overlay(items, base, REVISION, enable_vontobel=True)
+    candidate = copy.deepcopy(base)
+    env = candidate["services"]["backend"]["environment"]
+    env.update(overlay["services"]["backend"]["environment"])
+    expected = migration.environment(items[0]) | dict.fromkeys(migration.VONTOBEL_KEYS, "true")
+    assert migration.compose_runtime(env) == expected
+    migration.validate_candidate(items, candidate, enable_vontobel=True)
+    with pytest.raises(migration.DeploymentError, match="Target environment differs"):
+        migration.validate_candidate(items, candidate)
+    for key in (*migration.VONTOBEL_KEYS, general, gettex):
+        invalid = copy.deepcopy(candidate)
+        invalid["services"]["backend"]["environment"][key] = "true" if key == general else "false"
+        with pytest.raises(migration.DeploymentError):
+            migration.validate_candidate(items, invalid, enable_vontobel=True)
+
+    deployed = copy.deepcopy(items)
+    deployed[0]["Config"]["Env"] = [f"{name}={value}" for name, value in expected.items()]
+    followup = migration.make_overlay(deployed, base, "b" * 40)
+    next_candidate = copy.deepcopy(base)
+    next_candidate["services"]["backend"]["environment"].update(
+        followup["services"]["backend"]["environment"]
+    )
+    migration.validate_candidate(deployed, next_candidate)
+    migration.verify_configuration(candidate, next_candidate)

@@ -48,9 +48,9 @@ def test_support_pins_only_qualified_shell_and_validator_pairs(tmp_path: Path) -
         shutil.copyfile(ROOT / relative, destination)
         assert tool._digest(destination.read_bytes()) in checksums
     checked = tool._legacy(tmp_path)
-    assert checked["DEPLOYMENT_CONTRACT_VERSION"] == "legacy-issuer-gettex-opt-in-v3"
-    assert len(tool.LEGACY_HASHES["scripts/migrate-legacy-issuer.sh"]) == 2
-    assert len(tool.LEGACY_HASHES["backend/app/tools/legacy_issuer_deployment.py"]) == 3
+    assert checked["DEPLOYMENT_CONTRACT_VERSION"] == "legacy-issuer-provider-opt-in-v4"
+    assert len(tool.LEGACY_HASHES["scripts/migrate-legacy-issuer.sh"]) == 3
+    assert len(tool.LEGACY_HASHES["backend/app/tools/legacy_issuer_deployment.py"]) == 4
 
 
 def test_individually_known_but_mixed_deployment_generations_are_rejected(

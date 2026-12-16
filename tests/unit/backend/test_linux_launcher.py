@@ -32,13 +32,18 @@ model = work / 'runtime.json'
 real_git = os.environ['TW_TEST_GIT']
 def git(root, *args):
     return subprocess.check_output([real_git, '-C', str(root), *args], text=True).strip()
-def populate(state, root, rev, env, gettex=None):
+def populate(state, root, rev, env, gettex=None, vontobel=None):
     state.mkdir(mode=0o700, parents=True, exist_ok=True)
     (state / 'release-root').write_text(str(root) + '\n')
     (state / 'revision').write_text(rev + '\n')
     (state / 'environment.env').write_bytes(env)
-    overlay = {} if gettex is None else {'services': {'backend': {'environment': {
-        'TRADING_WORKSPACE_MARKET_DATA__REFRESH__AUTO_CONFIGURE_GETTEX': gettex}}}}
+    provider_env = {}
+    if gettex is not None:
+        provider_env['TRADING_WORKSPACE_MARKET_DATA__REFRESH__AUTO_CONFIGURE_GETTEX'] = gettex
+    if vontobel is not None:
+        provider_env['TRADING_WORKSPACE_MARKET_DATA__VONTOBEL_MARKETS__ENABLED'] = vontobel
+        provider_env['TRADING_WORKSPACE_MARKET_DATA__REFRESH__AUTO_CONFIGURE_VONTOBEL'] = vontobel
+    overlay = {'services': {'backend': {'environment': provider_env}}} if provider_env else {}
     (state / 'preserve.json').write_text(json.dumps(overlay) + '\n')
     for service in ['backend', 'frontend', 'issuer-renderer']:
         (state / (service + '.image')).write_text('sha256:' + service + '-' + rev + '\n')
@@ -55,7 +60,10 @@ def activate(state):
     overlay = json.loads((state / 'preserve.json').read_text())
     gettex = overlay.get('services', {}).get('backend', {}).get('environment', {}).get(
         'TRADING_WORKSPACE_MARKET_DATA__REFRESH__AUTO_CONFIGURE_GETTEX')
+    vontobel = overlay.get('services', {}).get('backend', {}).get('environment', {}).get(
+        'TRADING_WORKSPACE_MARKET_DATA__REFRESH__AUTO_CONFIGURE_VONTOBEL')
     model.write_text(json.dumps({'root':root, 'state':str(state), 'rev':rev, 'gettex':gettex,
+        'vontobel': vontobel,
         'health': {s:'running healthy' for s in services}}))
     (state / 'deployed').touch()
 def log(kind, args):
@@ -85,6 +93,8 @@ elif args[:2] == ['inspect', '--format']:
     elif '.State.Status' in template: print(data['health'][service])
     elif 'AUTO_CONFIGURE_GETTEX=true' in template:
         print('true' if data.get('gettex') == 'true' else '')
+    elif 'AUTO_CONFIGURE_VONTOBEL=true' in template:
+        print('truetrue' if data.get('vontobel') == 'true' else '')
     else: raise AssertionError(args)
 elif args[0] in ['start', 'stop']:
     names = args[1:] if args[0] == 'start' else args[3:]
@@ -96,6 +106,8 @@ elif args[0] == 'exec':
     assert args[1] == 'trading-workspace-backend-1'
     if '/api/v1/market-data/refresh/status' in args[-1]:
         assert data.get('gettex') == 'true'
+    elif 'm.refresh.auto_configure_vontobel' in args[-1]:
+        assert data.get('vontobel') == 'true'
     else:
         assert '/health/ready' in args[-1]
     sys.exit(1 if (work / 'readiness-fails').exists() else 0)
@@ -117,7 +129,7 @@ if mode == 'compose':
     print('Synthetic preserved Compose status')
 elif mode == 'prepare':
     config, state = map(Path, args[:2])
-    assert args[2:] in ([], ['--enable-gettex'])
+    assert args[2:] in ([], ['--enable-gettex'], ['--enable-vontobel'])
     runtime = json.loads(model.read_text())
     old = Path(runtime['state'])
     assert (config / 'docker/.env').read_bytes() == (old / 'environment.env').read_bytes()
@@ -127,9 +139,10 @@ elif mode == 'prepare':
         state.mkdir(mode=0o700)
         (state / 'operation.log').write_text('Synthetic prepare failure')
         sys.exit(23)
-    gettex = 'true' if args[2:] else runtime.get('gettex')
+    gettex = 'true' if '--enable-gettex' in args[2:] else runtime.get('gettex')
+    vontobel = 'true' if '--enable-vontobel' in args[2:] else runtime.get('vontobel')
     populate(state, root, git(root, 'rev-parse', 'HEAD'),
-             (config / 'docker/.env').read_bytes(), gettex)
+             (config / 'docker/.env').read_bytes(), gettex, vontobel)
 elif mode == 'apply':
     state = Path(args[0])
     assert (state / 'prepared').exists()
@@ -497,3 +510,22 @@ def test_fixture_versions_do_not_depend_on_the_repository_release(
     target = installation.release("v1.5.3")
     assert target != installation.revision
     assert command(GIT, "show", "v1.5.3:VERSION", cwd=installation.work / "releases.git") == "1.5.3"
+
+
+def test_vontobel_launcher_opt_in_repeats_safely_and_preserves_gettex(installation):
+    installation.change_runtime(gettex="true")
+    target = installation.release("v1.5.3")
+    result = installation.run("update", "v1.5.3", target, "--enable-vontobel")
+    assert_success(result)
+    runtime = json.loads((installation.work / "runtime.json").read_text())
+    assert runtime["gettex"] == runtime["vontobel"] == "true"
+    calls = len(installation.calls())
+    assert_success(installation.run("update", "v1.5.3", target, "--enable-vontobel"))
+    assert not any(
+        args[:2] in (["helper", "prepare"], ["helper", "apply"])
+        for args in installation.calls()[calls:]
+    )
+    followup = installation.release("v1.5.4")
+    assert_success(installation.run("update", "v1.5.4", followup))
+    runtime = json.loads((installation.work / "runtime.json").read_text())
+    assert runtime["gettex"] == runtime["vontobel"] == "true"

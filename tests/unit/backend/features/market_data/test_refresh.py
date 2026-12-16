@@ -103,6 +103,47 @@ async def test_gettex_switch_only_changes_gettex_mapping_jobs(
 
 
 @pytest.mark.asyncio
+@pytest.mark.parametrize(
+    ("enabled", "general", "override", "expected"),
+    [
+        (True, False, None, False),
+        (True, False, True, True),
+        (True, True, False, False),
+        (False, False, True, False),
+    ],
+)
+async def test_vontobel_switch_is_issuer_scoped_and_independent(
+    monkeypatch, enabled, general, override, expected
+):
+    value = runtime(
+        auto_configure=general,
+        auto_configure_gettex=False,
+        auto_configure_vontobel=override,
+    )
+    warrant = RefreshInstrument(uuid4(), "Synthetic", "DE000SYN0013", issuer="Vontobel")
+    other = RefreshInstrument(uuid4(), "Other", "DE000SYN0021", issuer="HSBC")
+    stock = RefreshInstrument(uuid4(), "Underlying", None, listing_id=uuid4())
+    value.container = SimpleNamespace(
+        database=object(),
+        gettex=object(),
+        frankfurt=SimpleNamespace(settings=public_settings()),
+        vontobel=object() if enabled else None,
+    )
+    monkeypatch.setattr(module, "read_catalog", AsyncMock(return_value=([warrant, other], [stock])))
+    pending = AsyncMock()
+    monkeypatch.setattr(module, "read_gettex_setup_requests", pending)
+    value._run_lane = AsyncMock()
+
+    await value.run_once()
+
+    assert (f"VONTOBEL_MAPPING:{warrant.id}" in value.jobs) is expected
+    assert f"VONTOBEL_MAPPING:{other.id}" not in value.jobs
+    assert (f"FRANKFURT_MAPPING:{warrant.id}" in value.jobs) is general
+    assert any(key.startswith("EODHD_MAPPING:") for key in value.jobs) is general
+    pending.assert_not_awaited()
+
+
+@pytest.mark.asyncio
 async def test_disabled_gettex_skips_setup_and_preserves_the_request(monkeypatch):
     value = runtime(auto_configure=False, auto_configure_gettex=True)
     assert value.container.gettex is None

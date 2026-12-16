@@ -5,11 +5,11 @@ umask 077
 ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
 TOOL_ROOT="$ROOT"
 MODE="${1:-help}"
-GETTEX_OPTIONS=()
+PROVIDER_OPTIONS=()
 shift || true
 fail() { echo "$*" >&2; exit 2; }
 if [[ "$MODE" == help || "$MODE" == --help ]]; then
-  echo 'Usage: migrate-legacy-issuer.sh prepare LEGACY_CHECKOUT PRIVATE_STATE_DIR [--enable-gettex]'
+  echo 'Usage: migrate-legacy-issuer.sh prepare LEGACY_CHECKOUT PRIVATE_STATE_DIR [--enable-gettex|--enable-vontobel]'
   echo '       migrate-legacy-issuer.sh apply PRIVATE_STATE_DIR'
   echo '       migrate-legacy-issuer.sh compose PRIVATE_STATE_DIR ps|logs|exec ...'
   echo 'Run from a separate, clean, pinned release checkout. prepare builds only; apply stops services.'
@@ -19,8 +19,8 @@ fi
 [[ "$MODE" == prepare || "$MODE" == apply || "$MODE" == compose ]] || fail 'Unknown mode'
 [[ $# -ge 1 ]] || fail 'Missing arguments'
 if [[ "$MODE" == prepare ]]; then
-  [[ $# == 2 || ( $# == 3 && "$3" == --enable-gettex ) ]] || fail 'prepare requires legacy checkout and new private directory, optionally --enable-gettex'
-  if [[ $# == 3 ]]; then GETTEX_OPTIONS=(--enable-gettex); fi
+  [[ $# == 2 || ( $# == 3 && ( "$3" == --enable-gettex || "$3" == --enable-vontobel ) ) ]] || fail 'prepare requires legacy checkout and new private directory, optionally one provider opt-in'
+  if [[ $# == 3 ]]; then PROVIDER_OPTIONS=("$3"); fi
   LEGACY="$(realpath -- "$1")"
   STATE="$(realpath -m -- "$2")"
   [[ "$LEGACY" != "$ROOT" && -f "$LEGACY/docker/.env" ]] || fail 'Use a separate release checkout and existing configuration'
@@ -32,11 +32,13 @@ if [[ "$MODE" == prepare ]]; then
   mkdir -m 700 -- "$STATE"
   # Record intent before any preparation gate can fail. The bounded recovery
   # helper must never retry an opt-in as an ordinary update without this choice.
-  if (( ${#GETTEX_OPTIONS[@]} )); then
-    printf 'true\n' > "$STATE/gettex-opt-in"
-  else
-    printf 'false\n' > "$STATE/gettex-opt-in"
-  fi
+  for provider in gettex vontobel; do
+    if [[ "${PROVIDER_OPTIONS[0]:-}" == "--enable-$provider" ]]; then
+      printf 'true\n' > "$STATE/$provider-opt-in"
+    else
+      printf 'false\n' > "$STATE/$provider-opt-in"
+    fi
+  done
 else
   STATE="$(realpath -- "$1")"
   shift
@@ -73,7 +75,7 @@ helper() {
 }
 pair() { printf '['; cat "$1"; printf ','; cat "$2"; printf ']'; }
 seal() {
-  (cd "$STATE" && sha256sum environment.env preserve.json baseline.json helper-image revision release-root candidate.json gettex-opt-in)
+  (cd "$STATE" && sha256sum environment.env preserve.json baseline.json helper-image revision release-root candidate.json gettex-opt-in vontobel-opt-in)
 }
 if [[ "$MODE" == prepare ]]; then
   printf '%s\n' "$REVISION" > "$STATE/revision"
@@ -85,12 +87,12 @@ if [[ "$MODE" == prepare ]]; then
   # Base remains an independently rendered reference; no legacy package is executed.
   docker compose --project-name trading-workspace --env-file "$STATE/environment.env" \
     -f "$LEGACY/docker/compose.yml" config --format json > "$STATE/base.json" 2>> "$LOG"
-  pair "$STATE/baseline.json" "$STATE/base.json" | helper overlay "$REVISION" "${GETTEX_OPTIONS[@]}" > "$STATE/preserve.json" 2>> "$LOG"
+  pair "$STATE/baseline.json" "$STATE/base.json" | helper overlay "$REVISION" "${PROVIDER_OPTIONS[@]}" > "$STATE/preserve.json" 2>> "$LOG"
   compose config --format json > "$STATE/candidate.json" 2>> "$LOG"
-  pair "$STATE/baseline.json" "$STATE/candidate.json" | helper validate "${GETTEX_OPTIONS[@]}" >> "$LOG" 2>&1
+  pair "$STATE/baseline.json" "$STATE/candidate.json" | helper validate "${PROVIDER_OPTIONS[@]}" >> "$LOG" 2>&1
   docker volume inspect trading-workspace_postgres-data trading-workspace_issuer-consent-state > "$STATE/volumes.json" 2>> "$LOG"
   PHASE=build
-  if (( ${#GETTEX_OPTIONS[@]} )) && [[ "$(docker inspect --format '{{ index .Config.Labels "org.opencontainers.image.revision" }}' trading-workspace-backend-1)" == "$REVISION" ]]; then
+  if (( ${#PROVIDER_OPTIONS[@]} )) && [[ "$(docker inspect --format '{{ index .Config.Labels "org.opencontainers.image.revision" }}' trading-workspace-backend-1)" == "$REVISION" ]]; then
     # Rebuilding an installed tag can replace its manifest-list ID (provenance
     # alone can change it) and invalidate the pinned helper while it is in use.
     # A same-release opt-in uses only the exact existing, revision-bound images.
@@ -98,7 +100,7 @@ if [[ "$MODE" == prepare ]]; then
       image="trading-workspace-$service:migration-$REVISION"
       [[ "$(docker image inspect --format '{{.Id}}' "$image")" == "$(docker inspect --format '{{.Image}}' "trading-workspace-$service-1")" ]] || fail 'Existing release image differs from running service; refusing reuse or rebuild'
     done
-    echo 'Configuration and data bindings verified. Reusing the exact installed release images for gettex opt-in.' | tee -a "$LOG"
+    echo 'Configuration and data bindings verified. Reusing the exact installed release images for the provider opt-in.' | tee -a "$LOG"
   else
     echo 'Configuration and data bindings verified. Building isolated release image tags; services stay running.'
     compose build backend frontend issuer-renderer >> "$LOG" 2>&1
@@ -120,15 +122,19 @@ fi
 (cd "$STATE" && sha256sum --check --status inputs.sha256) || fail 'Prepared inputs changed; prepare again in a new directory'
 # Old states have no opt-in. An added, unsealed file must never authorize a
 # transition; apply accepts only the choice sealed by prepare, never an argument.
-if [[ -e "$STATE/gettex-opt-in" || -L "$STATE/gettex-opt-in" ]]; then
-  [[ -f "$STATE/gettex-opt-in" && ! -L "$STATE/gettex-opt-in" ]] || fail 'Invalid gettex opt-in record'
-  grep -Eq '^[0-9a-f]{64}  gettex-opt-in$' "$STATE/inputs.sha256" || fail 'Unsealed gettex opt-in record'
-  case "$(cat "$STATE/gettex-opt-in")" in
-    true) GETTEX_OPTIONS=(--enable-gettex) ;;
-    false) ;;
-    *) fail 'Invalid gettex opt-in record' ;;
-  esac
-fi
+for provider in gettex vontobel; do
+  record="$provider-opt-in"
+  if [[ -e "$STATE/$record" || -L "$STATE/$record" ]]; then
+    [[ -f "$STATE/$record" && ! -L "$STATE/$record" ]] || fail "Invalid $provider opt-in record"
+    grep -Eq "^[0-9a-f]{64}  $record$" "$STATE/inputs.sha256" || fail "Unsealed $provider opt-in record"
+    case "$(cat "$STATE/$record")" in
+      true) PROVIDER_OPTIONS+=("--enable-$provider") ;;
+      false) ;;
+      *) fail "Invalid $provider opt-in record" ;;
+    esac
+  fi
+done
+(( ${#PROVIDER_OPTIONS[@]} <= 1 )) || fail 'Multiple provider opt-ins are not supported'
 compose config --format json > "$STATE/current-config.json" 2>> "$LOG"
 # Ambient interpolation must not change values, types or ordered arrays. Object
 # key order and whitespace from Compose serialization are not configuration drift.
@@ -141,7 +147,7 @@ fi
 [[ ! -e "$STATE/apply-started" ]] || fail 'An apply was already started; inspect state and recover deliberately'
 inspect > "$STATE/current.json" 2>> "$LOG"
 pair "$STATE/baseline.json" "$STATE/current.json" | helper identity >> "$LOG" 2>&1
-pair "$STATE/current.json" "$STATE/current-config.json" | helper validate "${GETTEX_OPTIONS[@]}" >> "$LOG" 2>&1
+pair "$STATE/current.json" "$STATE/current-config.json" | helper validate "${PROVIDER_OPTIONS[@]}" >> "$LOG" 2>&1
 for service in backend frontend issuer-renderer; do
   image="trading-workspace-$service:migration-$REVISION"
   [[ "$(docker image inspect --format '{{.Id}}' "$image")" == "$(cat "$STATE/$service.image")" ]] || fail 'Prepared image changed'
