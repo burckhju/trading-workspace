@@ -72,7 +72,9 @@ def qualified_payload(**kwargs):
 
 
 def acquisition_payload(value, *, purpose=QuotePurpose.ORIGINAL_BID, **kwargs):
-    original = purpose not in {QuotePurpose.INDICATIVE_DISPLAY, QuotePurpose.INDICATIVE_RULE}
+    original = purpose not in {QuotePurpose.INDICATIVE_DISPLAY, QuotePurpose.INDICATIVE_RULE} or (
+        purpose is QuotePurpose.INDICATIVE_RULE and value["quote_original_bid_at"] is not None
+    )
     result = {
         "purpose": purpose.value,
         "status": "USABLE",
@@ -153,7 +155,13 @@ async def test_rule_uses_acquired_bid_but_not_acquired_reference_prices(kind):
         bid=Decimal("0.24") if kind == "BID" else None,
         reference_price_type=kind,
     )
-    acquired = acquisition_payload(data, purpose=QuotePurpose.INDICATIVE_RULE)
+    acquired = acquisition_payload(
+        data,
+        purpose=QuotePurpose.INDICATIVE_RULE,
+        **(
+            {"status": "UNSUITABLE", "reason": "WARRANT_RULE_BID_REQUIRED"} if kind != "BID" else {}
+        ),
+    )
     calls = []
     async with command_client(acquired, data, calls) as client:
         observed = await rule_price(

@@ -146,7 +146,7 @@ def matches_acquired_quote(
             observed_at is None
             and (
                 outcome.time_basis == "ORIGINAL_BID_TIME"
-                or outcome.purpose in {"ORIGINAL_BID", "INDICATIVE_DISPLAY"}
+                or outcome.purpose in {"ORIGINAL_BID", "INDICATIVE_DISPLAY", "INDICATIVE_RULE"}
             )
         )
         or (
@@ -156,15 +156,16 @@ def matches_acquired_quote(
     ):
         return False
     price_matches = (
-        outcome.reference_price is not None
-        and outcome.reference_price == value.reference_price
-        and outcome.reference_price_type == value.reference_price_type
-        and outcome.bid == value.bid
-        if outcome.purpose == "INDICATIVE_RULE"
-        else (
-            outcome.bid is not None
-            and outcome.bid == value.bid == value.reference_price
-            and value.reference_price_type == "BID"
+        outcome.bid is not None
+        and outcome.bid == value.bid == value.reference_price
+        and value.reference_price_type == "BID"
+        and (
+            outcome.purpose != "INDICATIVE_RULE"
+            or (
+                outcome.reference_price_type == "BID"
+                and outcome.reference_price == outcome.bid
+                and observed_at == (value.quote_original_bid_at or value.quote_observed_at)
+            )
         )
     )
     return (
