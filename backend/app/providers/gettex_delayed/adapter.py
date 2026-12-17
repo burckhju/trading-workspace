@@ -122,13 +122,15 @@ class GettexDelayedWarrantQuoteAdapter:
             request.as_of,
         )
         batch = cached.batch
-        if error := batch.errors.get(identity.isin):
-            raise MarketDataInvalidResponseError(
-                error,
-                provider=MarketDataProvider.GETTEX_DELAYED,
-                capability=MarketDataCapability.WARRANT_LISTING_QUOTE,
-            )
         row = batch.quotes.get(identity.isin)
+        if error := batch.errors.get(identity.isin):
+            row = batch.mapped_recoveries.get(identity.isin)
+            if row is None:
+                raise MarketDataInvalidResponseError(
+                    error,
+                    provider=MarketDataProvider.GETTEX_DELAYED,
+                    capability=MarketDataCapability.WARRANT_LISTING_QUOTE,
+                )
         quote = None
         if row is not None:
             if row.currency != identity.currency:
@@ -166,6 +168,11 @@ class GettexDelayedWarrantQuoteAdapter:
             warnings=(
                 "Official gettex delayed pre-trade data; not a real-time executable quote",
                 f"mic={identity.exchange}",
+                *(
+                    ("Recovered from a newer valid two-sided mapped observation",)
+                    if identity.isin in batch.mapped_recoveries
+                    else ()
+                ),
             ),
             retry_count=0,
             provider_call_cost=0,

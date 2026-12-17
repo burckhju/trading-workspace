@@ -263,3 +263,60 @@ def test_candidate_counts_preserve_existing_prefix_recognition_and_scan_scope() 
     # Zero is deliberately only no matching prefix, not universal ISIN absence.
     with pytest.raises(TypeError):
         batch.matching_candidate_rows["DE000AB00001"] = 1  # type: ignore[index]
+
+
+def _scan_mapped_recovery(*rows: str, truncated: bool = False):
+    payload = gzip.compress("\n".join(f"DE000AB00001,{row}" for row in rows).encode())
+    return scan_gzip_quote_batch(
+        BytesIO(payload[:-8] if truncated else payload),
+        file_name="pretrade.20260916.21.00.mund.csv.gz",
+        tracked_isins={"DE000AB00001"},
+    )
+
+
+_ZERO_ASK = "20:50:00.000001,EUR,1.20,100,0,0"
+_TWO_SIDED = "20:51:00.000001,EUR,1.21,100,1.23,100"
+
+
+@pytest.mark.parametrize("reverse", [False, True])
+def test_mapped_recovery_uses_source_order_without_changing_strict_discovery(reverse: bool):
+    rows = (_TWO_SIDED, _ZERO_ASK) if reverse else (_ZERO_ASK, _TWO_SIDED)
+    batch = _scan_mapped_recovery(*rows)
+
+    assert batch.errors == {"DE000AB00001": "GETTEX_ROW_ASK_NOT_POSITIVE"}
+    assert batch.quotes == {}
+    assert batch.publication_format_verified is reverse
+    recovered = batch.mapped_recoveries["DE000AB00001"]
+    assert recovered.observed_at == datetime(2026, 9, 16, 20, 51, 0, 1, tzinfo=UTC)
+    assert recovered.bid == Decimal("1.21")
+    assert recovered.ask == Decimal("1.23")
+
+
+@pytest.mark.parametrize(
+    "extra",
+    [
+        "20:49:00.000001,EUR,1.20,100,-1,0",
+        "20:49:00.000001,EUR,1.20,-1,0,0",
+        "20:49:00.000001,EUR,1.20,,0,0",
+        "20:49:00.000001,EUR,1.20,100,0,1",
+        "20:49:00.000001,EUR,1.20,100,0,malformed",
+        "20:49:00.000001,USD,1.20,100,0,0",
+        "20:49:00.000001,EUR,1.20,100,0,NaN",
+        "20:51:00.000001,EUR,1.20,100,0,0",
+        "20:52:00.000001,EUR,1.20,100,0,0",
+        "20:52:00.000001,EUR,1.20,100,,0",
+        "unknown,EUR,1.20,100,0,0",
+    ],
+)
+@pytest.mark.parametrize("before", [False, True])
+def test_mapped_recovery_does_not_clear_other_defects_or_tied_or_later_zero(extra, before):
+    rows = (extra, _ZERO_ASK, _TWO_SIDED) if before else (_ZERO_ASK, _TWO_SIDED, extra)
+    batch = _scan_mapped_recovery(*rows)
+    assert batch.errors
+    assert not batch.mapped_recoveries
+
+
+def test_mapped_recovery_does_not_accept_zero_row_or_a_broken_gzip():
+    assert not _scan_mapped_recovery(_ZERO_ASK).mapped_recoveries
+    with pytest.raises(GettexPayloadError, match="GETTEX_GZIP_INVALID"):
+        _scan_mapped_recovery(_ZERO_ASK, _TWO_SIDED, truncated=True)
