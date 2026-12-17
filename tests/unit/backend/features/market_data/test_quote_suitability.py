@@ -23,6 +23,7 @@ from app.features.market_data.domain.enums import (
     MarketDataProvider,
     QualityStatus,
 )
+from app.features.market_data.domain.issuer_indications import ISSUER_INDICATIONS
 from app.features.market_data.persistence.quote_identity import QuoteIdentity
 from app.features.market_data.service.quote_suitability import (
     QuotePurpose,
