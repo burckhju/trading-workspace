@@ -66,6 +66,8 @@ export interface OperationalPosition {
   analysis_warning?: string | null;
   quote_source?: string | null;
   quote_observed_at?: string | null;
+  quote_age_seconds?: number | null;
+  quote_delay_seconds?: number | null;
   product_symbol: string | null;
   valuation_currency: string | null;
   market_value: string | null;

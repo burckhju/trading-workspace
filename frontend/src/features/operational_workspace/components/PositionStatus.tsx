@@ -1,6 +1,6 @@
 import type { OperationalPosition } from '../types';
 import { statusLabel } from '../services/statusLabels';
-import { positionTone } from '../services/positionsView';
+import { positionTone, timeLabel } from '../services/positionsView';
 
 const tones = {
   critical: 'border-rose-700 bg-rose-950/50 text-rose-200',
@@ -37,14 +37,55 @@ export function PositionStatus({ position: p }: { position: OperationalPosition 
           : '✓ Unauffällig';
   return <StatusBadge tone={tone}>{label}</StatusBadge>;
 }
+function originalQuoteTime(time: OperationalPosition['quote_observed_at']): string {
+  return time && /(?:Z|[+-]\d{2}:\d{2})$/i.test(time) ? timeLabel(time) : 'Unbekannt';
+}
+
 export function QuoteStatus({ position: p }: { position: OperationalPosition }) {
+  const qualifiedAge =
+    originalQuoteTime(p.quote_observed_at) !== 'Unbekannt' &&
+    p.quote_age_seconds != null &&
+    Number.isFinite(p.quote_age_seconds) &&
+    p.quote_age_seconds >= 0;
+  const delayed = (p.quote_delay_seconds ?? 0) > 0;
+  let label = statusLabel(p.valuation_status);
+  if (p.valuation_status === 'AVAILABLE') {
+    label = !qualifiedAge
+      ? 'Alter nicht belegt'
+      : delayed
+        ? 'Verzögert, im Alterslimit'
+        : 'Aktuell';
+  } else if (
+    p.valuation_status === 'INDICATIVE' &&
+    p.analysis_warning !== 'REFERENCE_PRICE_INDICATIVE_ANALYSIS_ONLY'
+  ) {
+    label = 'Indikativer Kurs';
+  }
   const tone =
-    p.valuation_status === 'AVAILABLE' && !p.analysis_warning
-      ? 'ok'
-      : p.valuation_status === 'INDICATIVE'
-        ? 'indicative'
-        : ['STALE', 'LAST_AVAILABLE'].includes(p.valuation_status) || p.analysis_warning
-          ? 'data'
+    p.valuation_status === 'STALE' || p.valuation_status === 'LAST_AVAILABLE'
+      ? 'data'
+      : p.valuation_status === 'AVAILABLE' && qualifiedAge && !p.analysis_warning && !delayed
+        ? 'ok'
+        : p.valuation_status === 'INDICATIVE' || p.valuation_status === 'AVAILABLE'
+          ? 'indicative'
           : 'missing';
-  return <StatusBadge tone={tone}>Produktkurs: {statusLabel(p.valuation_status)}</StatusBadge>;
+  return <StatusBadge tone={tone}>Produktkurs: {label}</StatusBadge>;
+}
+
+export function PositionQuoteBasis({ position: p }: { position: OperationalPosition }) {
+  const sourceTime = originalQuoteTime(p.quote_observed_at);
+  const age =
+    sourceTime !== 'Unbekannt' &&
+    p.quote_age_seconds != null &&
+    Number.isFinite(p.quote_age_seconds) &&
+    p.quote_age_seconds >= 0
+      ? `${p.quote_age_seconds.toLocaleString('de-DE')} Sek.`
+      : 'unbekannt';
+  return (
+    <span>
+      Quelle: {p.quote_source ?? 'Unbekannt'} · Kurszeitpunkt: {sourceTime} · Kursalter bei der
+      Bewertung: {age}
+      {(p.quote_delay_seconds ?? 0) > 0 && ` · verzögert (${p.quote_delay_seconds} Sek.)`}
+    </span>
+  );
 }

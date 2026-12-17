@@ -38,6 +38,38 @@ describe('MonitoringRuntimePanel', () => {
     vi.useRealTimers();
   });
 
+  it('distinguishes an unevaluated rule from a checked price', async () => {
+    vi.mocked(alertApiClient.monitoringRuntime).mockResolvedValue({
+      ...value,
+      last_rule_checks: [
+        {
+          trade_id: 'target-trade',
+          rule_key: 'CURRENT_STOP',
+          basis: 'WARRANT',
+          threshold: '1',
+          currency: 'EUR',
+          status: 'STALE',
+          reason: 'WARRANT_QUOTE_STALE',
+          observed_value: '0.5',
+        },
+        {
+          trade_id: 'target-trade',
+          rule_key: 'CURRENT_TARGET',
+          basis: 'WARRANT',
+          threshold: '3',
+          currency: 'EUR',
+          status: 'AVAILABLE',
+          reason: 'WARRANT_BID_CHECKED',
+          observed_value: '2',
+        },
+      ],
+    });
+    render(<MonitoringRuntimePanel tradeId="target-trade" />);
+    expect(await screen.findByText(/Schwelle: 1 EUR · Nicht geprüft/)).toBeVisible();
+    expect(screen.getByText(/Schwelle: 3 EUR · Geprüft · Beobachtet: 2/)).toBeVisible();
+    expect(screen.queryByText(/Beobachtet: 0.5/)).not.toBeInTheDocument();
+  });
+
   it('updates the saved monitoring result without a click or an activation command', async () => {
     vi.useFakeTimers();
     vi.mocked(alertApiClient.monitoringRuntime)

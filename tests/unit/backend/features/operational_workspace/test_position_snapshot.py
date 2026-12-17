@@ -66,7 +66,10 @@ async def test_composes_alert_first_snapshot_with_plan_rules_and_current_valuati
     )
     trade = SimpleNamespace(id=trade_id, trade_plan_version_id=plan_version_id)
     warrant = SimpleNamespace(
-        underlying_id=uuid4(), display_name="Test Warrant", isin="DE000TEST1234", wkn="TEST12"
+        underlying_id=uuid4(),
+        display_name="Test Warrant",
+        isin="DE000TEST1234",
+        wkn="TEST12",
     )
     alert = SimpleNamespace(alert_type="STOP_REACHED")
     plan_version = SimpleNamespace(id=plan_version_id, stop_price=Decimal("19000"))
@@ -94,6 +97,10 @@ async def test_composes_alert_first_snapshot_with_plan_rules_and_current_valuati
             status=ProductValuationStatus.AVAILABLE,
             reason="WARRANT_QUOTE_AVAILABLE",
             symbol="TEST12.STU",
+            selected_source="GETTEX_DELAYED",
+            quote_observed_at=opened_at,
+            quote_age_seconds=1200,
+            quote_delay_seconds=900,
             currency="EUR",
             market_value=Decimal("25.00"),
             unrealized_gross_pnl=Decimal("5.00"),
@@ -121,6 +128,11 @@ async def test_composes_alert_first_snapshot_with_plan_rules_and_current_valuati
     assert item.stop_price == Decimal("19000")
     assert item.target_price == Decimal("20500")
     assert item.market_value == Decimal("25.00")
+    response = OperationalPositionResponse(**asdict(item))
+    assert response.quote_source == "GETTEX_DELAYED"
+    assert response.quote_observed_at == opened_at
+    assert response.quote_age_seconds == 1200
+    assert response.quote_delay_seconds == 900
     assert item.unrealized_gross_pnl == Decimal("5.00")
     assert item.monitoring_status == "OK"
     assert item.valuation_status == "AVAILABLE"
@@ -130,7 +142,9 @@ async def test_composes_alert_first_snapshot_with_plan_rules_and_current_valuati
 
 
 @pytest.mark.asyncio
-async def test_fails_closed_for_unhealthy_or_missing_snapshot_reads(monkeypatch) -> None:
+async def test_fails_closed_for_unhealthy_or_missing_snapshot_reads(
+    monkeypatch,
+) -> None:
     monkeypatch.setattr(
         snapshot_module,
         "SqlAlchemyTradeManagementEventRepository",
@@ -220,7 +234,9 @@ def test_attention_state_is_ok_only_without_alerts_and_with_healthy_data() -> No
 
 
 @pytest.mark.asyncio
-async def test_workspace_shows_frankfurt_analysis_values_with_warning_and_provenance(monkeypatch):
+async def test_workspace_shows_frankfurt_analysis_values_with_warning_and_provenance(
+    monkeypatch,
+):
     monkeypatch.setattr(
         snapshot_module, "SqlAlchemyTradeManagementEventRepository", _ManagementEvents
     )

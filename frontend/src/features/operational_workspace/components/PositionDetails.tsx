@@ -1,8 +1,9 @@
+import { PositionQuoteBasis, QuoteStatus } from './PositionStatus';
 import { PositionRiskPanel } from '../../alert/components/PositionRiskPanel';
 import { alertTypeLabel } from '../../alert/services/alertLabels';
 import { Link } from 'react-router-dom';
 import type { OperationalPosition } from '../types';
-import { dateLabel, money, numberLabel, purchaseDate, timeLabel } from '../services/positionsView';
+import { dateLabel, money, numberLabel, purchaseDate } from '../services/positionsView';
 import { signalLabel, statusLabel } from '../services/statusLabels';
 import { positionPnl } from '../services/positionsView';
 import { unrealizedPnlReason } from '../../trade/services/valuationQualification';
@@ -178,6 +179,9 @@ export function PositionDetails({
         <div>
           <dt className="text-slate-400">Marktwert</dt>
           <dd>{money(p.market_value, p.valuation_currency)}</dd>
+          <dd className="mt-1 text-xs text-slate-400">
+            <QuoteStatus position={p} /> <PositionQuoteBasis position={p} />
+          </dd>
         </div>
         <div>
           <dt className="text-slate-400">Nicht realisierter Brutto-G/V</dt>
@@ -194,9 +198,6 @@ export function PositionDetails({
         {p.open_alert_types.length > 0
           ? ` · ${p.open_alert_types.map(alertTypeLabel).join(', ')}`
           : ''}
-      </p>
-      <p>
-        Quelle: {p.quote_source ?? 'Unbekannt'} · Kurszeitpunkt: {timeLabel(p.quote_observed_at)}
       </p>
       {notice && <p className="text-amber-200">{notice} Keine Orderfreigabe.</p>}
       <p className="text-xs text-slate-400">

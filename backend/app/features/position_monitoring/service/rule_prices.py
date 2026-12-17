@@ -7,10 +7,6 @@ from typing import Protocol
 from uuid import UUID, uuid4
 
 from app.features.market_data.domain.enums import QualityStatus
-from app.features.market_data.domain.issuer_indications import (
-    ISSUER_INDICATIONS,
-    issuer_indication_error,
-)
 from app.features.market_data.service.contracts import LatestCompletedDailyPriceProvider
 from app.features.market_data.service.types import LatestDailyPriceRequest
 from app.features.position_monitoring.domain.models import (
@@ -18,7 +14,10 @@ from app.features.position_monitoring.domain.models import (
     MonitoringRuleType,
     PriceObservation,
 )
-from app.features.position_monitoring.service.product_valuation import ProductPositionValuation
+from app.features.position_monitoring.service.product_valuation import (
+    ProductPositionValuation,
+    ProductValuationStatus,
+)
 from app.features.position_monitoring.service.subjects import MonitoringSubject
 from app.features.trade_position.domain.price_binding import PriceBasis, PriceBinding
 
@@ -32,28 +31,6 @@ class RulePriceResult:
     status: str
     reason: str
     observation: PriceObservation | None = None
-
-
-def _issuer_indication_error(value: ProductPositionValuation, now: datetime) -> str | None:
-    return issuer_indication_error(
-        provider=value.selected_source,
-        quote_provider=value.quote_provider,
-        source_mode=value.source_mode,
-        time_basis=value.quote_time_basis,
-        selection_status=value.source_selection_status,
-        selection_policy=value.source_selection_policy_version,
-        exchange=value.provider_exchange_code,
-        provider_identity=value.provider_identity,
-        isin=value.isin,
-        time_text=value.quote_time_text,
-        bid=value.bid,
-        reference_price=value.reference_price,
-        reference_price_type=value.reference_price_type,
-        retained=value.quote_retained,
-        refresh_error=value.quote_refresh_error,
-        received_at=value.quote_retrieved_at,
-        now=now,
-    )
 
 
 async def rule_price(
@@ -90,25 +67,39 @@ async def rule_price(
             return RulePriceResult("BLOCKED", "WARRANT_QUOTE_IDENTITY_OR_CURRENCY_MISMATCH")
         # A network fetch may finish after cycle start. Validate against the clock after it.
         assessment_at = checked_at() if checked_at else now
-        observed_at = value.quote_observed_at
-        indication = observed_at is None
+        observed_at = value.quote_original_bid_at or value.quote_observed_at
+        # Valuation may show stale, retained or indicative values. None of those
+        # can become a stop/target observation merely because it was fetched recently.
+        if value.quote_retained or value.quote_refresh_error:
+            return RulePriceResult("MISSING", "WARRANT_RULE_QUOTE_NOT_REFRESHED")
+        if value.reference_price_type != "BID" or value.bid != value.reference_price:
+            return RulePriceResult("MISSING", "WARRANT_RULE_BID_REQUIRED")
         if observed_at is None:
-            error = _issuer_indication_error(value, assessment_at)
-            if error:
-                status = (
-                    "MISSING"
-                    if "REFRESH_FAILED" in error
-                    else "STALE" if error == "ISSUER_INDICATION_RECEIPT_TOO_OLD" else "ERROR"
+            return RulePriceResult("MISSING", "WARRANT_RULE_SOURCE_TIME_REQUIRED")
+        retrieved_at = value.quote_retrieved_at
+        if (
+            observed_at.utcoffset() is None
+            or observed_at > assessment_at
+            or (
+                retrieved_at is not None
+                and (
+                    retrieved_at.utcoffset() is None
+                    or retrieved_at > assessment_at
+                    or observed_at > retrieved_at
                 )
-                return RulePriceResult(status, error)
-        elif observed_at.utcoffset() is None or observed_at > assessment_at:
+            )
+        ):
             return RulePriceResult("ERROR", "INVALID_QUOTE_TIMESTAMP")
-        # Never promote Last/Close to Bid, nor indicative monitoring to execution permission.
-        warning = value.analysis_warning or (
-            "INDICATIVE_REFERENCE_PRICE" if value.reference_price_type != "BID" else None
-        )
-        if indication:
-            warning = ISSUER_INDICATIONS[value.selected_source][3]
+        if value.max_quote_age_seconds is None or value.max_quote_age_seconds < 0:
+            return RulePriceResult("BLOCKED", "WARRANT_RULE_AGE_LIMIT_REQUIRED")
+        if (
+            value.status in {ProductValuationStatus.STALE, ProductValuationStatus.LAST_AVAILABLE}
+            or (assessment_at - observed_at).total_seconds() > value.max_quote_age_seconds
+        ):
+            return RulePriceResult("STALE", "WARRANT_QUOTE_STALE")
+        if value.status is not ProductValuationStatus.AVAILABLE:
+            return RulePriceResult("MISSING", "WARRANT_RULE_QUOTE_NOT_QUALIFIED")
+        warning = value.analysis_warning
         context = {
             "price_type": value.reference_price_type,
             "provider": value.selected_source,
@@ -122,7 +113,7 @@ async def rule_price(
             "delay_seconds": (
                 str(value.quote_delay_seconds) if value.quote_delay_seconds is not None else None
             ),
-            "observed_at": value.quote_observed_at.isoformat() if value.quote_observed_at else None,
+            "observed_at": observed_at.isoformat(),
             "retrieved_at": (
                 value.quote_retrieved_at.isoformat() if value.quote_retrieved_at else None
             ),
@@ -131,16 +122,15 @@ async def rule_price(
             "execution_usable": "false",
             "quote_time_text": value.quote_time_text,
             "quote_time_basis": value.quote_time_basis,
-            "evaluation_mode": "INDICATIVE_ISSUER" if indication else "SOURCE_TIMESTAMP",
-            "ordering_time_basis": "RECEIPT_TIMESTAMP" if indication else "SOURCE_TIMESTAMP",
-            "source_freshness": "UNKNOWN" if indication else None,
+            "evaluation_mode": "SOURCE_TIMESTAMP",
+            "ordering_time_basis": "SOURCE_TIMESTAMP",
         }
         return RulePriceResult(
             "INDICATIVE" if warning else "AVAILABLE",
-            "ISSUER_INDICATION_CHECKED" if indication else "WARRANT_REFERENCE_PRICE_CHECKED",
+            "WARRANT_BID_CHECKED",
             PriceObservation(
                 value.reference_price,
-                value.quote_observed_at,
+                observed_at,
                 binding,
                 context,
                 received_at=value.quote_retrieved_at,
