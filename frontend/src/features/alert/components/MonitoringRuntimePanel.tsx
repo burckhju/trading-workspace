@@ -308,16 +308,19 @@ export function MonitoringRuntimePanel({ tradeId }: { tradeId?: string }) {
                         : 'Kursbezug ungeklärt'}
                   </p>
                   <p>
-                    Schwelle: {check.threshold} {check.currency} · Beobachtet:{' '}
-                    {check.observed_value ?? '—'} · {check.status}
+                    Schwelle: {check.threshold} {check.currency} ·{' '}
+                    {check.status === 'AVAILABLE' || check.status === 'INDICATIVE'
+                      ? `Geprüft · Beobachtet: ${check.observed_value ?? '—'}`
+                      : 'Nicht geprüft'}
                   </p>
                   <p className="text-xs text-slate-400">
                     {check.reason} · {check.provider ?? 'Quelle nicht verfügbar'} ·{' '}
                     {check.price_type ?? '—'}
                   </p>
-                  {check.warning && (
-                    <p className="text-xs text-amber-300">Indikative Prüfung: {check.warning}</p>
-                  )}
+                  {(check.status === 'AVAILABLE' || check.status === 'INDICATIVE') &&
+                    check.warning && (
+                      <p className="text-xs text-amber-300">Indikative Prüfung: {check.warning}</p>
+                    )}
                 </div>
               ))}
           {value.last_result && (

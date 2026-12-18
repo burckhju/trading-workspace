@@ -1,7 +1,7 @@
 import { useEffect, useMemo, useRef, useState } from 'react';
 import { Link } from 'react-router-dom';
 import type { OperationalPosition } from '../types';
-import { PositionStatus, QuoteStatus } from '../components/PositionStatus';
+import { PositionQuoteBasis, PositionStatus, QuoteStatus } from '../components/PositionStatus';
 import { unrealizedPnlReason } from '../../trade/services/valuationQualification';
 import {
   dateLabel,
@@ -253,8 +253,8 @@ export function OpenPositionsPanel({
       </p>
       {positions.some((p) => p.valuation_status !== 'AVAILABLE' || p.analysis_warning) && (
         <p className="rounded-lg border border-amber-900 bg-amber-950/20 p-3 text-sm text-amber-200">
-          Indikative, veraltete oder fehlende Kurse sind je Zeile gekennzeichnet. Quelle und
-          Kurszeitpunkt unter „Überwachung“. Keine Orderfreigabe.
+          Indikative, veraltete oder fehlende Kurse sind je Zeile gekennzeichnet. Bewertungskurse
+          sind keine Warnsignale und keine Orderfreigabe.
         </p>
       )}
       {filtered.length === 0 ? (
@@ -354,7 +354,7 @@ export function OpenPositionsPanel({
                   <td className="min-w-40 border-b border-slate-800 p-3">
                     <QuoteStatus position={p} />
                     <span className="mt-1 block text-xs text-slate-400">
-                      {timeLabel(p.quote_observed_at)}
+                      <PositionQuoteBasis position={p} />
                     </span>
                   </td>
                   <td className="min-w-40 border-b border-slate-800 p-3">

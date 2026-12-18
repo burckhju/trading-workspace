@@ -18,6 +18,7 @@ from app.features.notification.service.formatter import format_position_alert
 from app.features.position_monitoring.domain.models import (
     MonitoringRule,
     MonitoringRuleType,
+    PriceObservation,
 )
 from app.features.position_monitoring.domain.transitions import TriggerTransition
 from app.features.position_monitoring.service.application import (
@@ -131,49 +132,55 @@ class Alerts:
         self.resolved.append(alert_id)
 
 
+def historical_observation(value=None):
+    """Existing historical receipt-clock records remain readable after the policy change."""
+    value = value or valuation()
+    return PriceObservation(
+        value.bid,
+        None,
+        BINDING,
+        {
+            "provider": value.selected_source,
+            "evaluation_mode": "INDICATIVE_ISSUER",
+            "source_freshness": "UNKNOWN",
+            "quote_time_text": value.quote_time_text,
+            "warning": "INDICATIVE_ISSUER_QUOTE",
+            "retrieved_at": NOW.isoformat(),
+            "observed_at": None,
+        },
+        received_at=NOW,
+    )
+
+
 @pytest.mark.parametrize("provider", ["JPMORGAN", "MORGAN_STANLEY"])
 @pytest.mark.asyncio
-async def test_real_adapter_indication_reaches_alert_dedup_resolution_and_api(provider):
+async def test_real_adapter_indication_without_source_time_cannot_trigger(provider):
     value = valuation(provider)
+    assert value.bid is not None and value.quote_time_text is not None
     result = await check(value)
-    assert result.status == "INDICATIVE"
-    observation = result.observation
-    assert observation.observed_at is None
-    assert observation.ordering_at == NOW
-    assert observation.context["source_freshness"] == "UNKNOWN"
-    assert observation.context["quote_time_text"] == value.quote_time_text
+    assert result.status == "MISSING"
+    assert result.reason == "WARRANT_RULE_SOURCE_TIME_REQUIRED"
+    assert result.observation is None
+
+
+@pytest.mark.parametrize("provider", ["JPMORGAN", "MORGAN_STANLEY"])
+@pytest.mark.asyncio
+async def test_historical_receipt_clock_alert_keeps_provenance(provider):
+    value = valuation(provider)
+    observation = historical_observation(value)
     states, alerts = States(), Alerts()
     app = PositionMonitoringService(states=states, alerts=alerts, new_id=uuid4, now=lambda: NOW)
-
-    async def evaluate(obs):
-        return await app.evaluate(
-            position_id=SUBJECT.position_id,
-            trade_id=SUBJECT.trade_id,
-            rule=RULE,
-            observation=obs,
-        )
-
-    first = await evaluate(observation)
-    repeat = await evaluate(observation)
-    assert first.alert.market_data_observed_at is None
-    assert repeat.transition is TriggerTransition.STAYED_TRIGGERED
-    assert len(alerts.items) == 1
-    assert states.value.time_basis == "RECEIPT_TIMESTAMP"
-    assert states.value.last_seen_at == NOW
-    payload = AlertResponse.model_validate(asdict(first.alert) | {"notifications": []})
-    assert payload.model_dump(mode="json")["market_data_observed_at"] is None
-    formatted = format_position_alert(first.alert, symbol=SUBJECT.warrant_isin)
-    assert "indikative Prüfung" in formatted and value.quote_time_text in formatted
-    assert "Kurszeitpunkt: —" in formatted and "Keine Orderfreigabe" in formatted
-    with pytest.raises(ValueError, match="OUT_OF_ORDER"):
-        await evaluate(replace(observation, received_at=NOW - timedelta(seconds=1)))
-    reset = await evaluate(
-        replace(observation, value=Decimal("1.2"), received_at=NOW + timedelta(seconds=1))
+    result = await app.evaluate(
+        position_id=SUBJECT.position_id,
+        trade_id=SUBJECT.trade_id,
+        rule=RULE,
+        observation=observation,
     )
-    assert reset.transition is TriggerTransition.EXITED
-    assert alerts.resolved == [first.alert.id]
-    retrigger = await evaluate(replace(observation, received_at=NOW + timedelta(seconds=2)))
-    assert retrigger.alert is not None and len(alerts.items) == 2
+    payload = AlertResponse.model_validate(asdict(result.alert) | {"notifications": []})
+    assert payload.model_dump(mode="json")["market_data_observed_at"] is None
+    formatted = format_position_alert(result.alert, symbol=SUBJECT.warrant_isin)
+    assert value.quote_time_text in formatted
+    assert "Kurszeitpunkt: —" in formatted and "Keine Orderfreigabe" in formatted
 
 
 @pytest.mark.parametrize(
@@ -208,14 +215,11 @@ async def test_unverified_failed_or_old_indications_cannot_change_rule_state(cha
 
 
 @pytest.mark.asyncio
-async def test_receipt_after_cycle_start_is_accepted_but_not_future_receipt():
+async def test_recent_receipt_is_not_a_substitute_for_source_time():
     fetched = NOW + timedelta(seconds=40)
     result = await check(valuation(quote_retrieved_at=fetched), checked_at=lambda: fetched)
-    assert result.observation.observed_at is None
-    assert result.observation.received_at == fetched
-    assert (
-        await check(valuation(quote_retrieved_at=fetched), checked_at=lambda: NOW)
-    ).observation is None
+    assert result.reason == "WARRANT_RULE_SOURCE_TIME_REQUIRED"
+    assert result.observation is None
 
 
 @pytest.mark.asyncio
@@ -246,9 +250,10 @@ async def test_cycle_caches_one_price_for_stop_and_target_and_unbound_rules_stay
         now=lambda: NOW,
         new_id=uuid4,
     ).run()
-    assert result.rules_evaluated == 2 and result.blocked_rules == 1
+    assert result.rules_evaluated == 0 and result.blocked_rules == 1
     assert result.position_errors == result.market_data_errors == 0
-    assert all(c["observed_at"] is None for c in result.rule_checks[:2])
+    assert all(c["status"] == "MISSING" for c in result.rule_checks[:2])
+    processor.process.assert_not_awaited()
     products.for_trade.assert_awaited_once()
 
 
@@ -291,7 +296,7 @@ def test_migration_preserves_old_clocks_and_accepts_unknown_alert_times(monkeypa
 
 @pytest.mark.asyncio
 async def test_clock_basis_changes_keep_alert_dedup_but_do_not_compare_different_clocks():
-    observation = (await check()).observation
+    observation = historical_observation()
     states, alerts = States(), Alerts()
     app = PositionMonitoringService(states=states, alerts=alerts, new_id=uuid4, now=lambda: NOW)
 
@@ -391,7 +396,7 @@ async def test_real_repositories_persist_null_source_time_and_receipt_clock():
                 position_id=SUBJECT.position_id,
                 trade_id=SUBJECT.trade_id,
                 rule=RULE,
-                observation=(await check()).observation,
+                observation=historical_observation(),
             )
             session.commit()
             session.expunge_all()

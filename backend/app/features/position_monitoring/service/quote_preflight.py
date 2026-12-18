@@ -61,6 +61,9 @@ from app.features.position_monitoring.service.indicative_entry_inputs import (
     _sessions,
     read_indicative_inputs,
 )
+from app.features.position_monitoring.service.product_valuation import (
+    DEFAULT_MAX_PRODUCT_QUOTE_AGE_SECONDS,
+)
 from app.features.position_monitoring.service.subjects import SqlAlchemyMonitoringSubjectReader
 from app.features.product.domain.listing_unit_evidence import ListingUnitRoute
 from app.features.product.persistence.deadline_choice import (
@@ -587,8 +590,7 @@ class PositionQuotePreflightReader:
                     identity=identity,
                     provider=route.provider,
                     now=now,
-                    selection_status=current.selection_status,
-                    selection_policy=current.selection_policy,
+                    max_age_seconds=DEFAULT_MAX_PRODUCT_QUOTE_AGE_SECONDS,
                 )
             saved = await RiskMarketDataReader(session).saved_quote(
                 workspace_id=preflight.workspace_id,

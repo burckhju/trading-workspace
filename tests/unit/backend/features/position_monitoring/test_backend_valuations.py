@@ -72,7 +72,9 @@ def qualified_payload(**kwargs):
 
 
 def acquisition_payload(value, *, purpose=QuotePurpose.ORIGINAL_BID, **kwargs):
-    original = purpose not in {QuotePurpose.INDICATIVE_DISPLAY, QuotePurpose.INDICATIVE_RULE}
+    original = purpose not in {QuotePurpose.INDICATIVE_DISPLAY, QuotePurpose.INDICATIVE_RULE} or (
+        purpose is QuotePurpose.INDICATIVE_RULE and value["quote_original_bid_at"] is not None
+    )
     result = {
         "purpose": purpose.value,
         "status": "USABLE",
@@ -148,12 +150,18 @@ async def test_purpose_command_consumes_only_the_same_qualified_observation(purp
 
 
 @pytest.mark.parametrize("kind", ["BID", "LAST_TRADE", "PREVIOUS_CLOSE"])
-async def test_existing_indicative_rule_keeps_exact_reference_value_and_type(kind):
+async def test_rule_uses_acquired_bid_but_not_acquired_reference_prices(kind):
     data = qualified_payload(
         bid=Decimal("0.24") if kind == "BID" else None,
         reference_price_type=kind,
     )
-    acquired = acquisition_payload(data, purpose=QuotePurpose.INDICATIVE_RULE)
+    acquired = acquisition_payload(
+        data,
+        purpose=QuotePurpose.INDICATIVE_RULE,
+        **(
+            {"status": "UNSUITABLE", "reason": "WARRANT_RULE_BID_REQUIRED"} if kind != "BID" else {}
+        ),
+    )
     calls = []
     async with command_client(acquired, data, calls) as client:
         observed = await rule_price(
@@ -165,10 +173,15 @@ async def test_existing_indicative_rule_keeps_exact_reference_value_and_type(kin
             max_age_days=4,
         )
     assert [request.method for request in calls] == ["POST", "GET"]
-    assert observed.observation is not None
-    assert observed.observation.value == Decimal("0.24")
-    assert observed.observation.context["price_type"] == kind
-    assert observed.observation.context["execution_usable"] == "false"
+    if kind == "BID":
+        assert observed.observation is not None
+        assert observed.observation.value == Decimal("0.24")
+        assert observed.observation.context["price_type"] == "BID"
+        assert observed.observation.context["execution_usable"] == "false"
+        assert observed.observation.observed_at == NOW - timedelta(seconds=20)
+    else:
+        assert observed.reason == "WARRANT_RULE_BID_REQUIRED"
+        assert observed.observation is None
 
 
 @pytest.mark.parametrize(
@@ -498,16 +511,18 @@ async def test_backend_payload_keeps_provenance_and_is_shared_by_both_rules(kind
                 now=NOW,
                 max_age_days=4,
             )
-            assert checked.observation.value == valuation().reference_price
-            assert checked.observation.context["price_type"] == kind
-            assert (
-                checked.observation.context["observed_at"]
-                == valuation().quote_observed_at.isoformat()
-            )
-            assert checked.observation.context["execution_usable"] == "false"
-            assert (
-                checked.observation.context["warning"] == "OUTDATED_QUOTE_INDICATIVE_ANALYSIS_ONLY"
-            )
+            if kind == "BID":
+                assert checked.observation.value == valuation().reference_price
+                assert checked.observation.context["price_type"] == "BID"
+                assert (
+                    checked.observation.context["observed_at"]
+                    == valuation().quote_observed_at.isoformat()
+                )
+                assert checked.observation.context["execution_usable"] == "false"
+                assert checked.observation.context["warning"] is None
+            else:
+                assert checked.reason == "WARRANT_RULE_BID_REQUIRED"
+                assert checked.observation is None
     assert len(calls) == len(diagnostics) == 1
     assert diagnostics[0]["trade_id"] == str(SUBJECT.trade_id)
 

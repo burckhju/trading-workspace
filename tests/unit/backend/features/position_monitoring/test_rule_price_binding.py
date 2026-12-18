@@ -23,8 +23,12 @@ from app.features.position_monitoring.domain.models import (
     MonitoringRuleType,
     PriceObservation,
 )
-from app.features.position_monitoring.service.application import PositionMonitoringService
-from app.features.position_monitoring.service.cycle import PositionMonitoringCycleService
+from app.features.position_monitoring.service.application import (
+    PositionMonitoringService,
+)
+from app.features.position_monitoring.service.cycle import (
+    PositionMonitoringCycleService,
+)
 from app.features.position_monitoring.service.product_valuation import (
     ProductPositionValuation,
     ProductValuationStatus,
@@ -58,19 +62,21 @@ def valuation(**kwargs):
     value = ProductPositionValuation(
         SUBJECT.trade_id,
         SUBJECT.position_id,
-        ProductValuationStatus.LAST_AVAILABLE,
-        "MARKET_CLOSED_LAST_AVAILABLE_QUOTE",
+        ProductValuationStatus.AVAILABLE,
+        "WARRANT_BID_AVAILABLE",
         quote_listing_id=uuid4(),
         isin=SUBJECT.warrant_isin,
         currency="EUR",
         monitoring_usable=True,
+        bid=Decimal("0.24"),
         reference_price=Decimal("0.24"),
         reference_price_type="BID",
-        quote_observed_at=NOW - timedelta(days=1),
+        quote_observed_at=NOW - timedelta(minutes=20),
+        quote_delay_seconds=900,
+        max_quote_age_seconds=1200,
         quote_retrieved_at=NOW,
         selected_source="VONTOBEL_MARKETS",
         provider_identity=SUBJECT.warrant_isin,
-        analysis_warning="OUTDATED_QUOTE_INDICATIVE_ANALYSIS_ONLY",
     )
     return replace(value, **kwargs)
 
@@ -129,7 +135,8 @@ async def test_unh_target_compares_product_bid_and_never_underlying_337():
     assert result.positions_checked == 1 and result.rules_evaluated == 2
     assert result.alerts_created == 0
     assert result.rule_checks[0]["observed_value"] == "0.24"
-    assert result.rule_checks[0]["warning"] == "OUTDATED_QUOTE_INDICATIVE_ANALYSIS_ONLY"
+    assert result.rule_checks[0]["delay_seconds"] == "900"
+    assert result.rule_checks[0]["execution_usable"] == "false"
     products.for_trade.assert_awaited_once_with(SUBJECT.trade_id)
     market.get_latest_completed_daily_price.assert_not_awaited()
 
@@ -193,7 +200,7 @@ async def test_invalid_or_missing_warrant_quote_is_rejected(field, value):
 
 
 @pytest.mark.asyncio
-async def test_frankfurt_last_trade_retains_reference_semantics():
+async def test_frankfurt_last_trade_does_not_evaluate_stop_or_target():
     result = await check(
         value=valuation(
             selected_source="FRANKFURT_QUOTES",
@@ -202,9 +209,59 @@ async def test_frankfurt_last_trade_retains_reference_semantics():
             analysis_warning=None,
         )
     )
-    assert result.status == "INDICATIVE"
-    assert result.observation.context["price_type"] == "LAST_TRADE"
-    assert result.observation.context["execution_usable"] == "false"
+    assert result.status == "MISSING" and result.observation is None
+    assert result.reason == "WARRANT_RULE_BID_REQUIRED"
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize(
+    "change,status,reason",
+    [
+        ({"quote_retained": True}, "MISSING", "WARRANT_RULE_QUOTE_NOT_REFRESHED"),
+        (
+            {"quote_refresh_error": "TIMEOUT"},
+            "MISSING",
+            "WARRANT_RULE_QUOTE_NOT_REFRESHED",
+        ),
+        ({"quote_observed_at": None}, "MISSING", "WARRANT_RULE_SOURCE_TIME_REQUIRED"),
+        (
+            {"quote_observed_at": NOW.replace(tzinfo=None)},
+            "ERROR",
+            "INVALID_QUOTE_TIMESTAMP",
+        ),
+        ({"max_quote_age_seconds": None}, "BLOCKED", "WARRANT_RULE_AGE_LIMIT_REQUIRED"),
+        ({"max_quote_age_seconds": 1199}, "STALE", "WARRANT_QUOTE_STALE"),
+        (
+            {"quote_original_bid_at": NOW - timedelta(minutes=21)},
+            "STALE",
+            "WARRANT_QUOTE_STALE",
+        ),
+        (
+            {"quote_retrieved_at": NOW + timedelta(seconds=1)},
+            "ERROR",
+            "INVALID_QUOTE_TIMESTAMP",
+        ),
+        (
+            {"status": ProductValuationStatus.LAST_AVAILABLE},
+            "STALE",
+            "WARRANT_QUOTE_STALE",
+        ),
+        (
+            {"status": ProductValuationStatus.INDICATIVE},
+            "MISSING",
+            "WARRANT_RULE_QUOTE_NOT_QUALIFIED",
+        ),
+    ],
+)
+async def test_valuation_only_quote_does_not_trigger_rule(change, status, reason):
+    result = await check(value=valuation(**change))
+    assert result.status == status and result.reason == reason and result.observation is None
+
+
+@pytest.mark.asyncio
+async def test_quote_age_is_checked_after_the_cycle_fetch():
+    result = await check(checked_at=lambda: NOW + timedelta(seconds=1))
+    assert result.status == "STALE" and result.observation is None
 
 
 @pytest.mark.asyncio
@@ -236,7 +293,10 @@ async def test_confirmed_underlying_rules_use_matching_daily_low_or_high(kind, e
         ({"listing_id": uuid4()}, "UNDERLYING_PRICE_IDENTITY_OR_CURRENCY_MISMATCH"),
         ({"currency": "USD"}, "UNDERLYING_PRICE_IDENTITY_OR_CURRENCY_MISMATCH"),
         ({"trading_date": NOW.date()}, "DAILY_SESSION_NOT_COMPLETED"),
-        ({"trading_date": NOW.date() - timedelta(days=5)}, "COMPLETED_DAILY_PRICE_STALE"),
+        (
+            {"trading_date": NOW.date() - timedelta(days=5)},
+            "COMPLETED_DAILY_PRICE_STALE",
+        ),
         ({"retrieved_at": NOW + timedelta(minutes=1)}, "INVALID_QUOTE_TIMESTAMP"),
     ],
 )
@@ -252,7 +312,9 @@ async def test_underlying_identity_currency_and_completed_session_guards(change,
     [
         PriceObservation(Decimal("337"), NOW),
         PriceObservation(
-            Decimal("337"), NOW, PriceBinding(PriceBasis.UNDERLYING, UNDERLYING_ID, "EUR")
+            Decimal("337"),
+            NOW,
+            PriceBinding(PriceBasis.UNDERLYING, UNDERLYING_ID, "EUR"),
         ),
         PriceObservation(Decimal("3"), NOW, replace(BINDING, currency="USD")),
         PriceObservation(Decimal("3"), NOW, replace(BINDING, instrument_id=uuid4())),
@@ -318,7 +380,12 @@ async def test_completed_daily_request_excludes_the_current_session():
     )
     rule = replace(RULE, price_binding=PriceBinding(PriceBasis.UNDERLYING, UNDERLYING_ID, "EUR"))
     result = await rule_price(
-        subject=SUBJECT, rule=rule, market_data=market, products=None, now=NOW, max_age_days=4
+        subject=SUBJECT,
+        rule=rule,
+        market_data=market,
+        products=None,
+        now=NOW,
+        max_age_days=4,
     )
     assert result.observation is not None
     assert market.get_latest_completed_daily_price.call_args.args[

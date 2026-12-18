@@ -47,12 +47,43 @@ it('keeps stale price and missing P/L distinct from zero and permits explicit ca
     </MemoryRouter>,
   );
   expect(screen.getByText(/Kursdaten veraltet:/)).toHaveTextContent('Keine Orderfreigabe');
-  expect(screen.getByText(/Quelle: TEST_PROVIDER/)).toBeInTheDocument();
+  expect(screen.getAllByText(/Quelle: TEST_PROVIDER/)).toHaveLength(2);
   expect(screen.getByText('Monitoring: Aktuell')).toBeInTheDocument();
   expect(
     screen.getByText('Positionssignal: keine besondere Aufmerksamkeit nötig'),
   ).toBeInTheDocument();
 });
+it('keeps an older delayed valuation and discloses its source clock next to it', () => {
+  show([
+    position({
+      valuation_status: 'STALE',
+      quote_source: 'GETTEX_DELAYED',
+      quote_observed_at: '2026-09-08T08:00:00Z',
+      quote_age_seconds: 5100,
+      quote_delay_seconds: 900,
+    }),
+  ]);
+  const row = within(screen.getByText('Test Warrant').closest('tr')!);
+  expect(row.getByText('25,00 EUR')).toBeInTheDocument();
+  expect(row.getByText('Produktkurs: Veraltet')).toBeInTheDocument();
+  expect(row.getByText(/Quelle: GETTEX_DELAYED/)).toHaveTextContent(
+    /Kurszeitpunkt: .*Kursalter bei der Bewertung: 5.100 Sek. · verzögert/,
+  );
+});
+
+it('does not present a missing or unqualified source clock as fresh', () => {
+  show([
+    position({
+      quote_observed_at: '2026-09-08T08:00:00',
+      quote_age_seconds: 60,
+    }),
+  ]);
+  expect(screen.getByText('Produktkurs: Alter nicht belegt')).toBeInTheDocument();
+  expect(screen.getByText(/Quelle: TEST_PROVIDER/)).toHaveTextContent(
+    'Kurszeitpunkt: Unbekannt · Kursalter bei der Bewertung: unbekannt',
+  );
+});
+
 it('marks confirmed stop alerts in red even with missing signals and data problems', async () => {
   show([
     position({
@@ -79,7 +110,7 @@ it('warns in blue for indicative quotes and retains negative P/L separately', ()
       analysis_warning: 'INDICATIVE',
     }),
   ]);
-  expect(screen.getByText('Produktkurs: Indikativer Referenzkurs')).toHaveClass('text-sky-200');
+  expect(screen.getByText('Produktkurs: Indikativer Kurs')).toHaveClass('text-sky-200');
   expect(screen.getByText('−558,00 EUR')).toHaveClass('text-rose-300');
   render(
     <MemoryRouter>
@@ -96,7 +127,7 @@ it('warns in blue for indicative quotes and retains negative P/L separately', ()
   expect(
     screen.getByText(/Bewertungshinweis: Die gemeldete Ursache ist nicht bekannt/),
   ).toHaveTextContent('Keine Orderfreigabe');
-  expect(screen.getByText(/Quelle: FRANKFURT_QUOTES/)).toBeInTheDocument();
+  expect(screen.getAllByText(/Quelle: FRANKFURT_QUOTES/)).toHaveLength(2);
 });
 it('searches all 100 positions before pagination and keeps the same underlying products distinct', async () => {
   const user = userEvent.setup();

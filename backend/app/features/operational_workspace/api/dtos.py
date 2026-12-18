@@ -68,6 +68,8 @@ class OperationalPositionResponse(BaseModel):
     analysis_warning: str | None = None
     quote_source: str | None = None
     quote_observed_at: datetime | None = None
+    quote_age_seconds: int | None = None
+    quote_delay_seconds: int | None = None
 
 
 class OperationalPositionsResponse(BaseModel):

@@ -76,7 +76,9 @@
         "opened_on": "2026-08-05",
         "analysis_warning": null,
         "quote_source": "EODHD",
-        "quote_observed_at": "2026-10-28T12:00:00Z"
+        "quote_observed_at": "2026-10-28T12:00:00Z",
+        "quote_age_seconds": 0,
+        "quote_delay_seconds": null
       },
       {
         "trade_id": "00000000-0000-0000-0000-0000000003ee",
@@ -152,7 +154,9 @@
         "opened_on": "2026-08-05",
         "analysis_warning": null,
         "quote_source": "EODHD",
-        "quote_observed_at": "2026-10-28T12:00:00Z"
+        "quote_observed_at": "2026-10-28T12:00:00Z",
+        "quote_age_seconds": 0,
+        "quote_delay_seconds": null
       },
       {
         "trade_id": "00000000-0000-0000-0000-0000000003f3",
@@ -228,7 +232,9 @@
         "opened_on": "2026-08-05",
         "analysis_warning": null,
         "quote_source": "EODHD",
-        "quote_observed_at": "2026-10-28T12:00:00Z"
+        "quote_observed_at": "2026-10-28T12:00:00Z",
+        "quote_age_seconds": 0,
+        "quote_delay_seconds": null
       },
       {
         "trade_id": "00000000-0000-0000-0000-0000000003f8",
@@ -320,7 +326,9 @@
         "opened_on": "2026-08-05",
         "analysis_warning": null,
         "quote_source": "EODHD",
-        "quote_observed_at": "2026-10-28T12:00:00Z"
+        "quote_observed_at": "2026-10-28T12:00:00Z",
+        "quote_age_seconds": 0,
+        "quote_delay_seconds": null
       },
       {
         "trade_id": "00000000-0000-0000-0000-0000000003ff",
@@ -396,7 +404,9 @@
         "opened_on": "2026-08-05",
         "analysis_warning": null,
         "quote_source": "EODHD",
-        "quote_observed_at": "2026-10-28T12:00:00Z"
+        "quote_observed_at": "2026-10-28T12:00:00Z",
+        "quote_age_seconds": 0,
+        "quote_delay_seconds": null
       },
       {
         "trade_id": "00000000-0000-0000-0000-000000000404",
@@ -468,7 +478,9 @@
         "opened_on": "2026-08-05",
         "analysis_warning": null,
         "quote_source": "EODHD",
-        "quote_observed_at": "2026-10-28T12:00:00Z"
+        "quote_observed_at": "2026-10-28T12:00:00Z",
+        "quote_age_seconds": 0,
+        "quote_delay_seconds": null
       }
     ]
   },

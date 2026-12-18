@@ -11,7 +11,6 @@ from decimal import Decimal
 from enum import StrEnum
 
 from app.features.market_data.domain.enums import MarketDataCapability, QualityStatus
-from app.features.market_data.domain.issuer_indications import issuer_indication_error
 from app.features.market_data.domain.models import WarrantQuoteSnapshot
 from app.features.market_data.domain.risk_evidence import SavedQuoteEvidence
 from app.features.market_data.persistence.quote_identity import QuoteIdentity
@@ -157,53 +156,48 @@ def assess_indicative_rule_quote(
     identity: QuoteIdentity,
     provider: str,
     now: datetime,
-    selection_status: str | None,
-    selection_policy: str | None,
+    max_age_seconds: int,
 ) -> QuoteSuitability:
-    """Preserve the existing indicative rule input contract.
-
-    The rule owner checks its confirmed instrument/currency before acquisition.
-    Its reference-price and age semantics remain unchanged; the stricter display
-    BID/review/original-BID purposes do not inherit this permission. An issuer
-    indication without original UTC time still needs the exact confirmed contract
-    and its existing 300-second receipt limit.
-    """
+    """Choose a recent verified bid before the final rule checks its binding and clock."""
+    if max_age_seconds < 0:
+        raise ValueError("QUOTE_SUITABILITY_CLOCK_OR_AGE_INVALID")
     problem = _transport_problem(result, identity=identity, provider=provider, now=now)
     quote = result.data
-    reference = (quote.bid if quote.bid is not None else quote.reference_price) if quote else None
-    price_type = ("BID" if quote.bid is not None else quote.reference_price_type) if quote else None
-    if not problem and (reference is None or not reference.is_finite() or reference <= 0):
-        problem = "WARRANT_REFERENCE_PRICE_MISSING_OR_INVALID"
-    if not problem and quote is not None and quote.observed_at is None:
-        problem = issuer_indication_error(
-            provider=provider,
-            quote_provider=result.provider.value,
-            source_mode=quote.source_mode,
-            time_basis=quote.quote_time_basis,
-            selection_status=selection_status,
-            selection_policy=selection_policy,
-            exchange=quote.provider_exchange_code,
-            provider_identity=quote.provider_symbol,
-            isin=quote.isin,
-            time_text=quote.quote_time_text,
-            bid=quote.bid,
-            reference_price=reference,
-            reference_price_type=price_type,
-            retained=quote.retained,
-            refresh_error=quote.refresh_error,
-            received_at=result.retrieved_at,
-            now=now,
-        )
+    original_bid = quote.original_evidence.bid if quote and quote.original_evidence else None
+    observed_at = original_bid.observed_at if original_bid else quote.observed_at if quote else None
+    bid = quote.bid if quote else None
+    if not problem:
+        if bid is None or not bid.is_finite() or bid <= 0:
+            problem = "WARRANT_RULE_BID_REQUIRED"
+        elif quote is None or quote.observed_at is None or observed_at is None:
+            problem = "WARRANT_RULE_SOURCE_TIME_REQUIRED"
+        elif observed_at.utcoffset() is None or observed_at > result.retrieved_at:
+            problem = "WARRANT_QUOTE_TIME_INCONSISTENT"
+        else:
+            maximum_age = min(
+                max_age_seconds,
+                (
+                    quote.max_quote_age_seconds
+                    if quote is not None and quote.max_quote_age_seconds is not None
+                    else max_age_seconds
+                ),
+            )
+            if (now - observed_at).total_seconds() > maximum_age:
+                problem = "WARRANT_QUOTE_STALE"
     return QuoteSuitability(
         not problem,
         (problem,) if problem else (),
-        quote.observed_at if quote else None,
+        observed_at,
         result.retrieved_at,
-        "SOURCE_QUOTE_TIME" if quote and quote.observed_at else "ORIGINAL_TIME_UNKNOWN",
-        quote.bid if quote else None,
+        (
+            "ORIGINAL_BID_TIME"
+            if original_bid
+            else "SOURCE_QUOTE_TIME" if observed_at else "ORIGINAL_TIME_UNKNOWN"
+        ),
+        bid,
         quote.currency if quote else None,
-        reference,
-        price_type,
+        bid,
+        "BID" if bid is not None else None,
     )
 
 

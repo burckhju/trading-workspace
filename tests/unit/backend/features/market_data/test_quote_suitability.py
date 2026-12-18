@@ -65,7 +65,7 @@ def display(saved, **kwargs):
     )
 
 
-def indicative_rule(saved, *, selection_policy=None, selection_status="SELECTED"):
+def indicative_rule(saved, *, max_age_seconds=3600):
     identity = QuoteIdentity(
         saved.identity_key,
         saved.quote.provider_symbol,
@@ -81,13 +81,12 @@ def indicative_rule(saved, *, selection_policy=None, selection_status="SELECTED"
         identity=identity,
         provider=saved.provider,
         now=NOW,
-        selection_status=selection_status,
-        selection_policy=selection_policy,
+        max_age_seconds=max_age_seconds,
     )
 
 
 @pytest.mark.parametrize("reference_type", ["LAST_TRADE", "PREVIOUS_CLOSE"])
-def test_existing_indicative_rule_reference_does_not_qualify_as_display_or_strict_bid(
+def test_reference_is_valuation_only_and_not_a_qualified_bid(
     reference_type,
 ):
     saved = delayed_saved(age=60)
@@ -103,9 +102,8 @@ def test_existing_indicative_rule_reference_does_not_qualify_as_display_or_stric
         ),
     )
     rule = indicative_rule(saved)
-    assert rule.eligible and rule.bid is None
-    assert rule.reference_price == Decimal("2.20")
-    assert rule.reference_price_type == reference_type
+    assert not rule.eligible and rule.bid is None
+    assert rule.reasons == ("WARRANT_RULE_BID_REQUIRED",)
     assert display(saved).reasons == ("WARRANT_BID_MISSING",)
     for purpose in (QuotePurpose.INDICATIVE_ENTRY_V2, QuotePurpose.ORIGINAL_BID):
         assert not assess_quote_suitability(saved, purpose=purpose, now=NOW).eligible
@@ -113,23 +111,19 @@ def test_existing_indicative_rule_reference_does_not_qualify_as_display_or_stric
 
 @pytest.mark.parametrize("provider", ["JPMORGAN", "MORGAN_STANLEY"])
 @pytest.mark.parametrize("age", [120, 300, 301])
-def test_indicative_rule_preserves_confirmed_issuer_receipt_limit(provider, age):
+def test_indicative_rule_requires_source_clock_even_with_a_recent_receipt(provider, age):
     saved = issuer_saved(provider=provider, age=age)
-    result = indicative_rule(saved, selection_policy=ISSUER_INDICATIONS[provider][2])
-    assert result.eligible is (age <= 300)
+    result = indicative_rule(saved)
+    assert not result.eligible
+    assert result.reasons == ("WARRANT_RULE_SOURCE_TIME_REQUIRED",)
     assert result.observed_at is None
     assert result.retrieved_at == saved.retrieved_at
     assert result.time_basis == "ORIGINAL_TIME_UNKNOWN"
-    assert result.reference_price == saved.quote.bid
     assert not display(saved).eligible
-    assert not indicative_rule(saved, selection_policy="UNCONFIRMED").eligible
-    assert not indicative_rule(
-        saved, selection_policy=ISSUER_INDICATIONS[provider][2], selection_status=None
-    ).eligible
 
 
 @pytest.mark.asyncio
-async def test_stored_indicative_reference_requires_no_network_for_its_existing_rule_purpose():
+async def test_acquisition_passes_over_a_stored_reference_for_a_recent_bid():
     from tests.unit.backend.features.market_data.test_targeted_quote_acquisition import Resolver
 
     from app.features.market_data.service.quote_acquisition import (
@@ -137,11 +131,11 @@ async def test_stored_indicative_reference_requires_no_network_for_its_existing_
         TargetedQuoteAcquisition,
     )
 
-    saved = delayed_saved(age=60)
+    newer = delayed_saved(age=60)
     saved = replace(
-        saved,
+        newer,
         quote=replace(
-            saved.quote,
+            newer.quote,
             bid=None,
             ask=None,
             reference_price=Decimal("2.20"),
@@ -150,10 +144,10 @@ async def test_stored_indicative_reference_requires_no_network_for_its_existing_
         ),
     )
     stored = Resolver({saved.provider: result_for(saved)})
-    active = Resolver()
+    active = Resolver({newer.provider: result_for(newer)})
 
-    async def qualify(_route, _result, _now):
-        return indicative_rule(saved)
+    async def qualify(_route, result, _now):
+        return indicative_rule(replace(saved, quote=result.data))
 
     result = await TargetedQuoteAcquisition(
         stored=stored, active=active, clock=lambda: NOW
@@ -170,11 +164,17 @@ async def test_stored_indicative_reference_requires_no_network_for_its_existing_
         ),
         qualify=qualify,
     )
-    assert result.status == "USABLE" and result.from_store
-    assert result.bid is None and result.stored_bid_suitable is False
-    assert result.reference_price == Decimal("2.20")
-    assert result.reference_price_type == "LAST_TRADE"
-    assert not active.calls
+    assert result.status == "USABLE" and not result.from_store
+    assert result.bid == newer.quote.bid and result.reference_price_type == "BID"
+    assert len(active.calls) == 1
+
+
+@pytest.mark.parametrize("age", [1200, 1201])
+def test_confirmed_delayed_bid_must_be_inside_rule_age_budget(age):
+    saved = delayed_saved(age=age)
+    result = indicative_rule(saved, max_age_seconds=1200)
+    assert result.eligible is (age <= 1200)
+    assert result.observed_at == saved.quote.observed_at
 
 
 @pytest.mark.parametrize("age", [900, 1800, 1801, 3600, 3601])

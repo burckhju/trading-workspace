@@ -71,6 +71,8 @@ class PositionOperationalSnapshot:
     analysis_warning: str | None = None
     quote_source: str | None = None
     quote_observed_at: datetime | None = None
+    quote_age_seconds: int | None = None
+    quote_delay_seconds: int | None = None
     unrealized_pnl_usable: bool = False
     unrealized_pnl_reason: str = "VALUATION_UNAVAILABLE"
     position_basis: PositionValuationBasis | None = None
@@ -216,6 +218,12 @@ class OperationalPositionSnapshotService:
                     quote_source=valuation.selected_source if valuation is not None else None,
                     quote_observed_at=(
                         valuation.quote_observed_at if valuation is not None else None
+                    ),
+                    quote_age_seconds=(
+                        valuation.quote_age_seconds if valuation is not None else None
+                    ),
+                    quote_delay_seconds=(
+                        valuation.quote_delay_seconds if valuation is not None else None
                     ),
                     open_alert_count=len(alert_types),
                     open_alert_types=alert_types,

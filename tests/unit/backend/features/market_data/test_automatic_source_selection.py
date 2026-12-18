@@ -203,7 +203,9 @@ async def test_missing_route_becomes_selected_once_after_verification(selection_
 
 @pytest.mark.asyncio
 @pytest.mark.parametrize("provider", [P.JPMORGAN, P.MORGAN_STANLEY])
-async def test_purchase_selection_passes_real_issuer_rule_validation(selection_context, provider):
+async def test_purchase_selection_does_not_qualify_issuer_without_source_time(
+    selection_context, provider
+):
     from tests.unit.backend.features.position_monitoring.test_issuer_indicative_rules import (
         check,
         valuation,
@@ -214,10 +216,13 @@ async def test_purchase_selection_passes_real_issuer_rule_validation(selection_c
     row = await decide(c, allowed=(provider,))
     value = valuation(provider.value, source_selection_policy_version=row.policy_version)
     result = await check(value)
-    assert result.status == "INDICATIVE"
-    assert result.observation is not None
-    assert value.quote_observed_at is None and value.execution_usable is False
+    assert row.selection_status == "SELECTED"
     assert row.selection_reason == f"VERIFIED_{provider.value}_ISSUER_INDICATION"
+    assert value.bid is not None and value.quote_observed_at is None
+    assert value.execution_usable is False
+    assert result.status == "MISSING"
+    assert result.reason == "WARRANT_RULE_SOURCE_TIME_REQUIRED"
+    assert result.observation is None
 
 
 @pytest.mark.asyncio
