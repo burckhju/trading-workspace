@@ -138,6 +138,64 @@ def test_unlabelled_comparison_isin_cannot_become_the_underlying_identity():
     assert "PRODUCT_DOCUMENT_UNDERLYING_AMBIGUOUS" in result.issues
 
 
+@pytest.mark.parametrize("separator", ["                      ", "\n"], ids=["table", "plain"])
+def test_bnp_pdf_reads_name_isin_and_website_only_in_the_underlying_row(separator):
+    original = synthetic_kid_pdf(
+        f"Basisinformationsblatt Optionsschein; ISIN: {ISIN}\n"
+        f"Basiswert{separator}Synthetic Company Corp ({UNDERLYING}, www.example.invalid)\n"
+        f"Währung des Basiswerts USD\nVergleich {SECOND_UNDERLYING}"
+    )
+    result = documents.extract_kid(original, isin=ISIN, source_url=BNP_URL)
+    assert result.underlying_isin == UNDERLYING
+    assert "PRODUCT_DOCUMENT_UNDERLYING_AMBIGUOUS" not in result.issues
+
+
+@pytest.mark.parametrize(
+    ("field", "issuer"),
+    [
+        ("Vergleichswert Synthetic Corp ({value}, www.example.invalid)", "BNP Paribas"),
+        ("Basiswert\nVergleich: Synthetic Corp ({value}, www.example.invalid)", "BNP Paribas"),
+        ("Basiswert Synthetic Corp ({value}, www.example.invalid)\nReferenzstelle", "BNP Paribas"),
+        ("Basiswert Synthetic Corp (US00SYNTH012, www.example.invalid)", "BNP Paribas"),
+        (f"Basiswert Synthetic Corp ({ISIN}, www.example.invalid)", "BNP Paribas"),
+        ("Basiswert Synthetic Corp ({value}, www.example.invalid)", "Société Générale"),
+    ],
+)
+def test_parenthetical_identifier_needs_the_exact_bnp_row_and_other_canonical_isin(field, issuer):
+    result = documents.extract_kid_text(
+        f"Basisinformationsblatt Optionsschein; ISIN: {ISIN}\n"
+        + field.format(value=UNDERLYING)
+        + "\nWährung des Basiswerts USD",
+        isin=ISIN,
+        source_url=documents.kid_url(issuer, ISIN),
+    )
+    assert result.underlying_isin is None
+    assert "PRODUCT_DOCUMENT_UNDERLYING_AMBIGUOUS" in result.issues
+
+
+@pytest.mark.parametrize("second_is_bnp_row", [False, True])
+def test_bnp_parenthetical_row_never_overrides_another_underlying(second_is_bnp_row):
+    other = (
+        f"Basiswert Another Company ({SECOND_UNDERLYING}, www.other.invalid)\n"
+        "Währung des Basiswerts: USD"
+        if second_is_bnp_row
+        else f"Basiswert-ISIN: {SECOND_UNDERLYING}"
+    )
+    result = documents.extract_kid_text(
+        f"Basisinformationsblatt Optionsschein; ISIN: {ISIN}\n"
+        f"Basiswert Synthetic Company Corp ({UNDERLYING}, www.example.invalid)\n"
+        f"Währung des Basiswerts: USD\n{other}",
+        isin=ISIN,
+        source_url=BNP_URL,
+    )
+    assert result.underlying_isin is None
+    assert "PRODUCT_DOCUMENT_UNDERLYING_AMBIGUOUS" in result.issues
+    assert "PRODUCT_DOCUMENT_UNDERLYING_CONFLICT" in result.issues
+    assert dict(result.field_conflicts)["underlying_isin"] == tuple(
+        sorted((UNDERLYING, SECOND_UNDERLYING))
+    )
+
+
 @pytest.mark.parametrize("label", ["Produkt-ISIN", "ISIN des Produkts", "ISIN"])
 def test_expected_isin_in_a_comparison_does_not_override_explicit_other_product_identity(label):
     with pytest.raises(ValueError, match="IDENTITY_UNVERIFIED"):
