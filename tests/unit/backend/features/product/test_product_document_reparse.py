@@ -356,6 +356,52 @@ async def test_active_readiness_upgrades_before_network_backoff_without_changing
 
 
 @pytest.mark.asyncio
+async def test_readiness_reparses_v3_bnp_original_before_the_network_budget_opens(
+    context, monkeypatch
+):
+    old = legacy(context)
+    old.parser_version = "current-product-document-v3"
+    old.document = synthetic_kid_pdf(
+        f"Basisinformationsblatt Optionsschein; ISIN: {ISIN}\n"
+        f"Basiswert\nSynthetic Company Corp ({UNDERLYING_ISIN}, www.example.invalid)\n"
+        "Währung des Basiswerts USD\n"
+        "Währung des Produkts: EUR Kursnotierung: Stücknotiz "
+        "Referenzstelle: New York Stock Exchange "
+        f"Bewertungstag Der Ausübungstag bzw. der {END:%d.%m.%Y} "
+        f"Fälligkeitstag {PAYMENT:%d.%m.%Y}"
+    )
+    old.document_sha256 = hashlib.sha256(old.document).hexdigest()
+    old.facts = {
+        **old.facts,
+        "underlying_isin": None,
+        "current_terms_date_role": "PAYMENT",
+        "issues": ["PRODUCT_DOCUMENT_UNDERLYING_AMBIGUOUS"],
+    }
+    context.sql.commit()
+    budget = attempt(context)
+    fetch = AsyncMock(side_effect=AssertionError("Backoff prohibits network work"))
+    monkeypatch.setattr(acquisition, "fetch_original", fetch)
+    await context.readiness.prepare_for_review(
+        workspace_id=WORKSPACE, trade_id=TRADE, position_id=POSITION
+    )
+    fetch.assert_not_awaited()
+    report = await read(context)
+    assert report.status == "AVAILABLE" and report.revision_id != old.id
+    row = context.sql.get(ProductReviewDocumentModel, report.revision_id)
+    assert row.parser_version == PARSER_VERSION == "current-product-document-v4"
+    assert row.facts["underlying_isin"] == UNDERLYING_ISIN
+    assert (row.document, row.document_sha256, row.retrieved_at, row.binding) == (
+        old.document,
+        old.document_sha256,
+        old.retrieved_at,
+        old.binding,
+    )
+    assert old.facts["underlying_isin"] is None
+    assert budget.next_attempt_at == NOW + timedelta(hours=24)
+    assert context.terms.maturity_date == PAYMENT and context.terms.version_no == 1
+
+
+@pytest.mark.asyncio
 async def test_network_failure_cannot_undo_the_already_committed_local_upgrade(
     context, monkeypatch
 ):

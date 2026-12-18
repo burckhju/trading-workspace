@@ -18,9 +18,9 @@ from app.features.product.domain.review_evidence import (
     ProductPaymentQualifier,
 )
 
-PARSER_VERSION = "current-product-document-v3"
+PARSER_VERSION = "current-product-document-v4"
 REPARSEABLE_PARSER_VERSIONS = frozenset(
-    {"current-product-document-v1", "current-product-document-v2"}
+    {"current-product-document-v1", "current-product-document-v2", "current-product-document-v3"}
 )
 MAX_BYTES = 2_000_000
 
@@ -304,6 +304,7 @@ def _payment_date(
 def extract_kid_text(text: str, *, isin: str, source_url: str) -> ExtractedProductFacts:
     """Recognize only observed labeled fields, never investment/ratio example amounts."""
     master = _master_data(text)
+    rows = text
     text = " ".join(text.split())
     if (
         not is_canonical_isin(isin)
@@ -348,6 +349,20 @@ def extract_kid_text(text: str, *, isin: str, source_url: str) -> ExtractedProdu
         )
         if value != isin and is_canonical_isin(value)
     }
+    if host == "kid.bnpparibas.com":
+        # The BNP table puts "name (ISIN, website)" in the Basiswert row.
+        # Keep the original line breaks: the match cannot cross another field
+        # and must be followed by the table's underlying-currency label.
+        bnp_rows = re.findall(
+            r"(?m)^[ \t]*Basiswert[ \t]*:?(?:[ \t]+|[ \t]*(?:\r?\n[ \t]*){1,2})"
+            r"[\w][\w .,&'\u2019+/\-]{0,159}?[ \t]+"
+            r"\(([A-Z]{2}[A-Z0-9]{9}[0-9]),[ \t]*www\.[A-Za-z0-9.-]+\)[ \t]*"
+            r"(?=(?:\r?\n[ \t]*){1,2}Währung des Basiswerts[ \t]*:?[ \t]*(?:[A-Z]{3})?[ \t]*\r?$)",
+            rows,
+        )
+        underlyings.update(
+            value for value in bnp_rows if value != isin and is_canonical_isin(value)
+        )
     currency_matches = set(
         re.findall(
             r"(?:Währung des Produkts|Festgelegte Währung)\s*:?\s*(?:Euro\s*\()?([A-Z]{3})",
