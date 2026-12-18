@@ -7,7 +7,7 @@ import gzip
 import re
 import zlib
 from collections.abc import Mapping
-from dataclasses import dataclass
+from dataclasses import dataclass, field
 from datetime import UTC, datetime, timedelta
 from decimal import Decimal, InvalidOperation
 from io import TextIOWrapper
@@ -63,6 +63,46 @@ class GettexQuoteBatch:
     matching_candidate_rows: Mapping[str, int]
     unverified_identifiers: frozenset[str] = frozenset()
     publication_format_verified: bool = False
+    # Deliberately separate from strict discovery evidence. The mapped quote
+    # caller must still check the route currency and identity.
+    mapped_recoveries: Mapping[str, GettexQuoteRow] = field(default_factory=dict)
+
+
+@dataclass(slots=True)
+class _MappedRecovery:
+    zero_ask: GettexQuoteRow
+    latest_valid: GettexQuoteRow | None
+
+    def add(self, row: GettexQuoteRow, *, zero_ask: bool) -> bool:
+        if row.currency != self.zero_ask.currency:
+            return False
+        previous = self.zero_ask if zero_ask else self.latest_valid
+        other = self.latest_valid if zero_ask else self.zero_ask
+        if other is not None and row.observed_at == other.observed_at:
+            return False
+        if previous is not None and row.observed_at == previous.observed_at and row != previous:
+            return False
+        if previous is None or row.observed_at > previous.observed_at:
+            if zero_ask:
+                self.zero_ask = row
+            else:
+                self.latest_valid = row
+        return True
+
+    def recovered(self) -> GettexQuoteRow | None:
+        row = self.latest_valid
+        if (
+            row is not None
+            and row.observed_at > self.zero_ask.observed_at
+            and row.bid is not None
+            and row.ask is not None
+            and row.bid_volume is not None
+            and row.bid_volume > 0
+            and row.ask_volume is not None
+            and row.ask_volume > 0
+        ):
+            return row
+        return None
 
 
 def parse_file_window(file_name: str) -> GettexFileWindow:
@@ -89,9 +129,15 @@ def parse_file_window(file_name: str) -> GettexFileWindow:
 
 def parse_quote_row(line: str, *, window: GettexFileWindow) -> GettexQuoteRow:
     """Parse one headerless seven-field quote row against its exact file window."""
+    return _parse_quote_row(line, window=window)
+
+
+def _parse_quote_row(
+    line: str, *, window: GettexFileWindow, zero_ask_candidate: bool = False
+) -> GettexQuoteRow:
 
     try:
-        fields = next(csv.reader([line]))
+        fields = next(csv.reader([line], strict=zero_ask_candidate))
     except (csv.Error, StopIteration) as exc:
         raise GettexPayloadError("GETTEX_ROW_CSV_INVALID") from exc
     if len(fields) != 7:
@@ -107,9 +153,18 @@ def parse_quote_row(line: str, *, window: GettexFileWindow) -> GettexQuoteRow:
 
     observed_at = _observed_at(clock, window)
     parsed_bid = _positive_decimal(bid, "BID")
-    parsed_ask = _positive_decimal(ask, "ASK")
+    parsed_ask = None if zero_ask_candidate else _positive_decimal(ask, "ASK")
     parsed_bid_volume = _non_negative_decimal(bid_volume, "BID_VOLUME")
     parsed_ask_volume = _non_negative_decimal(ask_volume, "ASK_VOLUME")
+    if zero_ask_candidate and (
+        parsed_bid is None
+        or parsed_bid_volume is None
+        or parsed_bid_volume <= 0
+        or not ask
+        or _decimal(ask, "ASK") != 0
+        or parsed_ask_volume != 0
+    ):
+        raise GettexPayloadError("GETTEX_ROW_ASK_NOT_POSITIVE")
     if parsed_bid is None and parsed_ask is None:
         raise GettexPayloadError("GETTEX_ROW_NO_QUOTE_SIDE")
     if parsed_bid is not None and parsed_ask is not None and parsed_ask < parsed_bid:
@@ -149,9 +204,10 @@ def scan_gzip_quote_batch(
 ) -> GettexQuoteBatch:
     """Isolate row failures by ISIN; file integrity errors still reject every product.
 
-    Any invalid tracked row excludes that ISIN for the entire file, even if an
-    earlier or later row is valid. Never silently substitute an older row from
-    the same file or treat an invalid quote as a new successful observation.
+    Keep strict quotes/errors unchanged for discovery. Separately, an already
+    mapped quote may recover after the narrowly validated zero-ask shape, but
+    only with a strictly newer, fully valid two-sided row. The zero row itself
+    never qualifies as a quotation or as discovery evidence.
     """
 
     window = parse_file_window(file_name)
@@ -163,6 +219,7 @@ def scan_gzip_quote_batch(
 
     latest: dict[str, GettexQuoteRow] = {}
     errors: dict[str, str] = {}
+    recoveries: dict[str, _MappedRecovery] = {}
     candidate_rows = dict.fromkeys(tracked, 0)
     unverified_identifiers: set[str] = set()
     accepted_row_seen = False
@@ -204,10 +261,21 @@ def scan_gzip_quote_batch(
                 # Count the existing text-prefix recognition, even after this
                 # instrument was rejected. Do not expand row acceptance.
                 candidate_rows[candidate] += 1
+                line = raw_line.rstrip("\r\n")
                 if candidate in errors:
+                    if recovery := recoveries.get(candidate):
+                        try:
+                            row = parse_quote_row(line, window=window)
+                        except GettexPayloadError as exc:
+                            zero = _zero_ask_candidate(line, window, exc)
+                            if zero is None or not recovery.add(zero, zero_ask=True):
+                                recoveries.pop(candidate)
+                        else:
+                            if not recovery.add(row, zero_ask=False):
+                                recoveries.pop(candidate)
                     continue
                 try:
-                    row = parse_quote_row(raw_line.rstrip("\r\n"), window=window)
+                    row = parse_quote_row(line, window=window)
                     accepted_row_seen = True
                     previous = latest.get(row.isin)
                     if previous is not None and row.currency != previous.currency:
@@ -218,7 +286,13 @@ def scan_gzip_quote_batch(
                         raise GettexPayloadError("GETTEX_DUPLICATE_TIMESTAMP_CONFLICT")
                 except GettexPayloadError as exc:
                     errors[candidate] = str(exc)
-                    latest.pop(candidate, None)
+                    old = latest.pop(candidate, None)
+                    zero = _zero_ask_candidate(line, window, exc)
+                    if zero is not None and (
+                        old is None
+                        or (old.currency == zero.currency and old.observed_at != zero.observed_at)
+                    ):
+                        recoveries[candidate] = _MappedRecovery(zero, old)
     except (EOFError, OSError, UnicodeDecodeError, zlib.error) as exc:
         raise GettexPayloadError("GETTEX_GZIP_INVALID") from exc
     return GettexQuoteBatch(
@@ -227,7 +301,27 @@ def scan_gzip_quote_batch(
         MappingProxyType(candidate_rows),
         frozenset(unverified_identifiers),
         accepted_row_seen and not unidentifiable_record_seen,
+        MappingProxyType(
+            {
+                isin: recovered_row
+                for isin, recovery in recoveries.items()
+                if not unidentifiable_record_seen
+                and isin not in unverified_identifiers
+                and (recovered_row := recovery.recovered()) is not None
+            }
+        ),
     )
+
+
+def _zero_ask_candidate(
+    line: str, window: GettexFileWindow, error: GettexPayloadError
+) -> GettexQuoteRow | None:
+    if str(error) == "GETTEX_ROW_ASK_NOT_POSITIVE":
+        try:
+            return _parse_quote_row(line, window=window, zero_ask_candidate=True)
+        except GettexPayloadError:
+            pass
+    return None
 
 
 def _observed_at(clock: str, window: GettexFileWindow) -> datetime:

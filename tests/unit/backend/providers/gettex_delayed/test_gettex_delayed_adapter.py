@@ -1065,3 +1065,55 @@ async def test_discovery_rejects_gzip_without_verified_countervenue_publication(
             WarrantQuoteRequest(workspace, uuid4(), uuid4(), _AS_OF)
         )
         assert quote.data is None and quote.cache_status == CacheStatus.HIT
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize("discover_first", [False, True])
+async def test_mapped_recovery_does_not_expand_discovery_on_shared_file_cache(
+    monkeypatch, discover_first
+):
+    calls = []
+
+    def handler(request):
+        calls.append(request.url.path)
+        rows = (
+            f"{_ADDED_ISIN},20:49:00.000001,EUR,1.20,100,0,0\n"
+            f"{_ADDED_ISIN},20:51:00.000001,EUR,1.21,100,1.23,100\n"
+            if ".mund." in request.url.path
+            else f"{_ISIN},20:55:00.000001,EUR,1.20,10,1.22,10\n"
+        )
+        return httpx.Response(200, content=gzip.compress(rows.encode()))
+
+    workspace = uuid4()
+    async with httpx.AsyncClient(transport=httpx.MockTransport(handler)) as client:
+        adapter = _adapter(client=client)
+        identity = QuoteIdentity("mapped", _ADDED_ISIN, None, "EUR", "MUND", "MUND")
+        monkeypatch.setattr(adapter, "_resolve_identity", AsyncMock(return_value=identity))
+        monkeypatch.setattr(adapter, "_tracked_isins", AsyncMock(return_value={_ADDED_ISIN}))
+
+        async def quote():
+            observed = await adapter.get_warrant_listing_quote(
+                WarrantQuoteRequest(workspace, uuid4(), uuid4(), _AS_OF)
+            )
+            assert observed.data is not None
+            assert observed.data.bid == Decimal("1.21")
+            assert observed.data.ask == Decimal("1.23")
+            assert observed.data.observed_at == datetime(2026, 9, 16, 20, 51, 0, 1, tzinfo=UTC)
+            assert observed.source_file_evidence.gzip_integrity_verified
+            assert observed.source_file_evidence.matching_candidate_rows == 2
+
+        async def discover():
+            assert (
+                await adapter.discover_route(
+                    workspace, _ADDED_ISIN, as_of=_AS_OF, discovery_isins=frozenset({_ADDED_ISIN})
+                )
+                == "GETTEX_ROW_ASK_NOT_POSITIVE"
+            )
+
+        if discover_first:
+            await discover()
+            await quote()
+        else:
+            await quote()
+            await discover()
+        assert len(calls) == 1
