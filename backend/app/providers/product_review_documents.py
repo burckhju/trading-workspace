@@ -18,9 +18,14 @@ from app.features.product.domain.review_evidence import (
     ProductPaymentQualifier,
 )
 
-PARSER_VERSION = "current-product-document-v4"
+PARSER_VERSION = "current-product-document-v5"
 REPARSEABLE_PARSER_VERSIONS = frozenset(
-    {"current-product-document-v1", "current-product-document-v2", "current-product-document-v3"}
+    {
+        "current-product-document-v1",
+        "current-product-document-v2",
+        "current-product-document-v3",
+        "current-product-document-v4",
+    }
 )
 MAX_BYTES = 2_000_000
 
@@ -353,10 +358,14 @@ def extract_kid_text(text: str, *, isin: str, source_url: str) -> ExtractedProdu
         # The BNP table puts "name (ISIN, website)" in the Basiswert row.
         # Keep the original line breaks: the match cannot cross another field
         # and must be followed by the table's underlying-currency label.
+        # The printed hostname is a syntax boundary, never a document URL.
         bnp_rows = re.findall(
             r"(?m)^[ \t]*Basiswert[ \t]*:?(?:[ \t]+|[ \t]*(?:\r?\n[ \t]*){1,2})"
             r"[\w][\w .,&'\u2019+/\-]{0,159}?[ \t]+"
-            r"\(([A-Z]{2}[A-Z0-9]{9}[0-9]),[ \t]*www\.[A-Za-z0-9.-]+\)[ \t]*"
+            r"\(([A-Z]{2}[A-Z0-9]{9}[0-9]),[ \t]*"
+            r"(?=[A-Za-z0-9.-]{1,253}\))"
+            r"(?:[A-Za-z0-9](?:[A-Za-z0-9-]{0,61}[A-Za-z0-9])?\.)+"
+            r"[A-Za-z]{2,63}\)[ \t]*"
             r"(?=(?:\r?\n[ \t]*){1,2}Währung des Basiswerts[ \t]*:?[ \t]*(?:[A-Z]{3})?[ \t]*\r?$)",
             rows,
         )

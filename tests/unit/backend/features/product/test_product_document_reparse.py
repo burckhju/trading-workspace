@@ -356,14 +356,23 @@ async def test_active_readiness_upgrades_before_network_backoff_without_changing
 
 
 @pytest.mark.asyncio
-async def test_readiness_reparses_v3_bnp_original_before_the_network_budget_opens(
-    context, monkeypatch
+@pytest.mark.parametrize(
+    ("previous_parser", "hostname", "previous_underlying"),
+    [
+        ("v3", "www.example.invalid", None),
+        ("v4", "investor-relations.example.invalid", None),
+        ("v4", "www.example.invalid", UNDERLYING_ISIN),
+    ],
+    ids=["v3-was-ambiguous", "v4-no-www-was-ambiguous", "v4-www-remains-correct"],
+)
+async def test_readiness_reparses_bnp_original_before_the_network_budget_opens(
+    context, monkeypatch, previous_parser, hostname, previous_underlying
 ):
     old = legacy(context)
-    old.parser_version = "current-product-document-v3"
+    old.parser_version = f"current-product-document-{previous_parser}"
     old.document = synthetic_kid_pdf(
         f"Basisinformationsblatt Optionsschein; ISIN: {ISIN}\n"
-        f"Basiswert\nSynthetic Company Corp ({UNDERLYING_ISIN}, www.example.invalid)\n"
+        f"Basiswert\nSynthetic Company Corp ({UNDERLYING_ISIN}, {hostname})\n"
         "Währung des Basiswerts USD\n"
         "Währung des Produkts: EUR Kursnotierung: Stücknotiz "
         "Referenzstelle: New York Stock Exchange "
@@ -373,9 +382,9 @@ async def test_readiness_reparses_v3_bnp_original_before_the_network_budget_open
     old.document_sha256 = hashlib.sha256(old.document).hexdigest()
     old.facts = {
         **old.facts,
-        "underlying_isin": None,
+        "underlying_isin": previous_underlying,
         "current_terms_date_role": "PAYMENT",
-        "issues": ["PRODUCT_DOCUMENT_UNDERLYING_AMBIGUOUS"],
+        "issues": ["PRODUCT_DOCUMENT_UNDERLYING_AMBIGUOUS"] if previous_underlying is None else [],
     }
     context.sql.commit()
     budget = attempt(context)
@@ -388,7 +397,7 @@ async def test_readiness_reparses_v3_bnp_original_before_the_network_budget_open
     report = await read(context)
     assert report.status == "AVAILABLE" and report.revision_id != old.id
     row = context.sql.get(ProductReviewDocumentModel, report.revision_id)
-    assert row.parser_version == PARSER_VERSION == "current-product-document-v4"
+    assert row.parser_version == PARSER_VERSION == "current-product-document-v5"
     assert row.facts["underlying_isin"] == UNDERLYING_ISIN
     assert (row.document, row.document_sha256, row.retrieved_at, row.binding) == (
         old.document,
@@ -396,7 +405,11 @@ async def test_readiness_reparses_v3_bnp_original_before_the_network_budget_open
         old.retrieved_at,
         old.binding,
     )
-    assert old.facts["underlying_isin"] is None
+    assert old.facts["underlying_isin"] == previous_underlying
+    await context.readiness.prepare_for_review(
+        workspace_id=WORKSPACE, trade_id=TRADE, position_id=POSITION
+    )
+    assert context.sql.scalar(select(func.count()).select_from(ProductReviewDocumentModel)) == 2
     assert budget.next_attempt_at == NOW + timedelta(hours=24)
     assert context.terms.maturity_date == PAYMENT and context.terms.version_no == 1
 
