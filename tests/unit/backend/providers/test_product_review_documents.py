@@ -139,10 +139,11 @@ def test_unlabelled_comparison_isin_cannot_become_the_underlying_identity():
 
 
 @pytest.mark.parametrize("separator", ["                      ", "\n"], ids=["table", "plain"])
-def test_bnp_pdf_reads_name_isin_and_website_only_in_the_underlying_row(separator):
+@pytest.mark.parametrize("hostname", ["www.example.invalid", "investor-relations.example.invalid"])
+def test_bnp_pdf_reads_name_isin_and_website_only_in_the_underlying_row(separator, hostname):
     original = synthetic_kid_pdf(
         f"Basisinformationsblatt Optionsschein; ISIN: {ISIN}\n"
-        f"Basiswert{separator}Synthetic Company Corp ({UNDERLYING}, www.example.invalid)\n"
+        f"Basiswert{separator}Synthetic Company Corp ({UNDERLYING}, {hostname})\n"
         f"Währung des Basiswerts USD\nVergleich {SECOND_UNDERLYING}"
     )
     result = documents.extract_kid(original, isin=ISIN, source_url=BNP_URL)
@@ -173,10 +174,45 @@ def test_parenthetical_identifier_needs_the_exact_bnp_row_and_other_canonical_is
     assert "PRODUCT_DOCUMENT_UNDERLYING_AMBIGUOUS" in result.issues
 
 
+@pytest.mark.parametrize(
+    "hostname",
+    [
+        "localhost",
+        "192.0.2.1",
+        ".example.invalid",
+        "www..example.invalid",
+        "example.invalid.",
+        "-investors.example.invalid",
+        "investors-.example.invalid",
+        "investor_relations.example.invalid",
+        f"{'x' * 64}.example.invalid",
+        f"{('x' * 63 + '.') * 4}invalid",
+        "https://example.invalid",
+        "example.invalid:443",
+        "example.invalid/path",
+        "example.invalid?ref=id",
+        "example.invalid#ref",
+        "example.invalid@other.invalid",
+        "issuer.invalid, other.invalid",
+        f"issuer.invalid, {SECOND_UNDERLYING}",
+    ],
+)
+def test_malformed_bnp_hostname_cannot_authorize_the_parenthetical_identifier(hostname):
+    result = documents.extract_kid_text(
+        f"Basisinformationsblatt Optionsschein; ISIN: {ISIN}\n"
+        f"Basiswert Synthetic Company Corp ({UNDERLYING}, {hostname})\n"
+        "Währung des Basiswerts USD",
+        isin=ISIN,
+        source_url=BNP_URL,
+    )
+    assert result.underlying_isin is None
+    assert "PRODUCT_DOCUMENT_UNDERLYING_AMBIGUOUS" in result.issues
+
+
 @pytest.mark.parametrize("second_is_bnp_row", [False, True])
 def test_bnp_parenthetical_row_never_overrides_another_underlying(second_is_bnp_row):
     other = (
-        f"Basiswert Another Company ({SECOND_UNDERLYING}, www.other.invalid)\n"
+        f"Basiswert Another Company ({SECOND_UNDERLYING}, investors.other.invalid)\n"
         "Währung des Basiswerts: USD"
         if second_is_bnp_row
         else f"Basiswert-ISIN: {SECOND_UNDERLYING}"
