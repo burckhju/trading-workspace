@@ -156,8 +156,18 @@ class SqlAlchemyHistoricalPlanningContextReader:
         return PlanningContext(
             trade_plan_id=trade.trade_plan_id,
             trade_plan_version_id=version.id,
-            original_stop=version.invalidation.stop_price,
-            original_targets=tuple(target.price for target in version.targets),
+            # This legacy aggregate receives stock OHLC without instrument and
+            # currency provenance in its plan-threshold payload. Never feed an
+            # explicitly bound price into that untyped comparison. The detailed
+            # review/chart renders these exact price axes independently.
+            original_stop=(
+                version.invalidation.stop_price
+                if version.invalidation.price_binding is None
+                else None
+            ),
+            original_targets=tuple(
+                target.price for target in version.targets if target.price_binding is None
+            ),
         )
 
 

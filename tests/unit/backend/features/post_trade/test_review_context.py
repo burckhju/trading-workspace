@@ -259,3 +259,33 @@ async def test_native_currency_selection_reuses_exact_snapshot_without_conversio
     assert native.currency.code == "USD"
     assert qualified.items[0].group == "QUALIFIED"
     assert Decimal(qualified.items[0].realized_gross_pnl) == 50
+
+
+@pytest.mark.parametrize("warrant_currency", ["CHF", "EUR"])
+def test_explicit_mixed_plan_axes_preserve_warrant_currency_and_reject_wrong_product(
+    warrant_currency,
+):
+    underlying, product = uuid4(), uuid4()
+    v = version(uuid4(), uuid4())
+    bound = replace(
+        v,
+        invalidation=replace(
+            v.invalidation,
+            stop_price=Decimal("1.5"),
+            price_binding=PriceBinding(PriceBasis.WARRANT, product, warrant_currency),
+        ),
+        targets=(
+            replace(
+                v.targets[0],
+                price_binding=PriceBinding(PriceBasis.UNDERLYING, underlying, "EUR"),
+            ),
+        ),
+    )
+    plan = ReviewPlanContext("AVAILABLE", bound.trade_plan_id, bound.id, bound, (), underlying)
+    levels = price_levels(plan, (), product_id=product, underlying_id=underlying)
+    assert [(level.price_basis, level.currency) for level in levels] == [
+        ("UNDERLYING", "EUR"),
+        ("WARRANT", warrant_currency),
+        ("UNDERLYING", "EUR"),
+    ]
+    assert len(price_levels(plan, (), product_id=uuid4(), underlying_id=underlying)) == 2

@@ -21,12 +21,13 @@ def database():
     yield from base_database.__wrapped__()
 
 
-def content(thesis, entry_price):
+def content(thesis, entry_price, underlying_id):
+    binding = {"basis": "UNDERLYING", "instrument_id": underlying_id, "currency": "EUR"}
     return {
         "thesis": thesis,
         "entry": {"type": "PRICE", "currency": "EUR", "price": str(entry_price)},
-        "invalidation": {"stop_price": str(entry_price - 1)},
-        "targets": [{"sequence": 1, "price": str(entry_price + 1)}],
+        "invalidation": {"stop_price": str(entry_price - 1), "price_binding": binding},
+        "targets": [{"sequence": 1, "price": str(entry_price + 1), "price_binding": binding}],
         "risk_assumptions": {"thesis_risk": "Synthetic test risk"},
     }
 
@@ -50,7 +51,7 @@ def test_same_underlying_plans_keep_independent_warrant_ids_and_histories(databa
                         "origin_type": "MANUAL",
                         "underlying_id": underlying_id,
                         "warrant_id": warrant.json()["id"],
-                        **content(name, entry),
+                        **content(name, entry, underlying_id),
                     },
                 )
                 assert created.status_code == 201, created.text
@@ -68,7 +69,7 @@ def test_same_underlying_plans_keep_independent_warrant_ids_and_histories(databa
             for action in ("submit-review", "approve"):
                 result = await client.post(f"{path}/{action}")
                 assert result.status_code == 200, result.text
-            amendment = {**content("Revised A", 11), "change_reason": "Adjust entry"}
+            amendment = {**content("Revised A", 11, underlying_id), "change_reason": "Adjust entry"}
             mismatch = await client.post(
                 f"{path}/amendments", json={**amendment, "warrant_id": b["plan"]["warrant_id"]}
             )
@@ -102,7 +103,7 @@ def test_same_underlying_plans_keep_independent_warrant_ids_and_histories(databa
                     "origin_type": "MANUAL",
                     "underlying_id": other.json()["id"],
                     "warrant_id": a["plan"]["warrant_id"],
-                    **content("Invalid", 7),
+                    **content("Invalid", 7, underlying_id),
                 },
             )
             assert conflicting.status_code == 422, conflicting.text

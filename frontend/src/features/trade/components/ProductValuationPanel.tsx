@@ -1,7 +1,8 @@
-import { useEffect, useRef, useState } from 'react';
-
-import { tradeManagementApiClient } from '../services/client';
-import type { PositionResponse, ProductPositionValuationResponse } from '../types/api';
+import type { ProductPositionValuationResponse } from '../types/api';
+import {
+  useProductValuationRead,
+  type ProductValuationReadProps,
+} from '../services/productValuationRead';
 import { qualifiedUnrealizedPnl, unrealizedPnlReason } from '../services/valuationQualification';
 import { PositionValuationBasisDetails } from './PositionValuationBasisDetails';
 
@@ -122,104 +123,21 @@ function warningText(value: ProductPositionValuationResponse): string {
   return 'Hinweis zur Kursbasis – Ursache nicht näher erläutert';
 }
 
-/** Technical readiness of the host's independently validated position read. */
-export interface PositionReadState {
-  status: 'loading' | 'ready' | 'invalidated' | 'error';
-  revision: number;
-}
+type Props = ProductValuationReadProps & {
+  read?: ReturnType<typeof useProductValuationRead>;
+  mode?: 'valuation' | 'quote-health';
+};
 
-interface Props {
-  tradeId: string;
-  productId: string;
-  position: PositionResponse;
-  cancelled: boolean;
-  positionRead: PositionReadState;
-}
-
-type ReadResult = { key: string } & (
-  | { value: ProductPositionValuationResponse; error?: never }
-  | { value?: never; error: string }
-);
-
-export function ProductValuationPanel({
-  tradeId,
-  productId,
-  position,
-  cancelled,
-  positionRead,
-}: Props) {
-  const [result, setResult] = useState<ReadResult | null>(null);
-  const generation = useRef(0);
-  const positionId = position.id;
-  const matchingPosition = position.trade_id === tradeId && position.product_id === productId;
-  const inactive = cancelled || position.is_cancelled || position.is_closed;
-  const readable = positionRead.status === 'ready' && matchingPosition && !inactive;
-  const key = JSON.stringify([
-    tradeId,
-    productId,
-    positionId,
-    matchingPosition,
-    inactive,
-    positionRead.status,
-    positionRead.revision,
-  ]);
-  // Invalidate completed results during render as well: returning to A after B
-  // must not revive A's former success/error before the new effect has run.
-  if (result && result.key !== key) setResult(null);
-  const current = result?.key === key ? result : null;
-
-  useEffect(() => {
-    const requestGeneration = ++generation.current;
-    if (!readable) return undefined;
-    const controller = new AbortController();
-    const isCurrent = () => !controller.signal.aborted && generation.current === requestGeneration;
-    async function load() {
-      try {
-        const next = await tradeManagementApiClient.productValuation(tradeId, controller.signal);
-        if (!isCurrent()) return;
-        const basis = next?.position_basis?.position;
-        if (
-          !next ||
-          !Array.isArray(next.source_attempts) ||
-          (next.position_basis != null && !basis)
-        )
-          throw new Error(
-            'Die Produktbewertung konnte nicht vollständig gelesen werden. Bitte erneut laden.',
-          );
-        if (
-          next.trade_id !== tradeId ||
-          next.position_id !== positionId ||
-          (basis &&
-            (basis.id !== positionId ||
-              basis.trade_id !== tradeId ||
-              basis.product_id !== productId))
-        )
-          throw new Error(
-            'Die gelesene Produktbewertung gehört nicht zu diesem Trade und seiner Position.',
-          );
-        setResult({ key, value: next });
-      } catch (caught) {
-        if (isCurrent())
-          setResult({
-            key,
-            error:
-              caught instanceof Error
-                ? caught.message
-                : 'Produktbewertung konnte nicht geladen werden.',
-          });
-      }
-    }
-    void load();
-    return () => {
-      controller.abort();
-      generation.current += 1;
-    };
-  }, [key, readable, tradeId, productId, positionId]);
+export function ProductValuationPanel({ read, mode = 'valuation', ...props }: Props) {
+  const localRead = useProductValuationRead(props, read !== undefined);
+  const { matchingPosition, inactive, current } = read ?? localRead;
+  const { cancelled, position, positionRead } = props;
+  const title = mode === 'quote-health' ? 'Optionsschein · Bewertungskurs' : 'Produktbewertung';
 
   if (positionRead.status !== 'ready' || !matchingPosition || inactive) {
     return (
-      <section aria-label="Produktbewertung" className="rounded-xl border border-slate-800 p-4">
-        <h2 className="text-lg font-semibold">Produktbewertung</h2>
+      <section aria-label={title} className="rounded-xl border border-slate-800 p-4">
+        <h2 className="text-lg font-semibold">{title}</h2>
         <p className="mt-2 text-sm text-slate-400">
           {positionRead.status === 'error'
             ? 'Produktbewertung derzeit nicht verfügbar. Bitte den Positionsstand über „Laden“ erneut prüfen.'
@@ -227,7 +145,7 @@ export function ProductValuationPanel({
               ? 'Produktbewertung wartet auf den erfolgreich geprüften Positionsstand.'
               : !matchingPosition
                 ? 'Die Position gehört nicht zu diesem Trade und Produkt. Bitte erneut laden.'
-                : cancelled || position.is_cancelled
+                : cancelled || position?.is_cancelled
                   ? 'Für einen stornierten Trade wird keine aktuelle Produktbewertung geladen.'
                   : 'Für eine geschlossene Position wird keine aktuelle Produktbewertung geladen.'}
         </p>
@@ -240,11 +158,8 @@ export function ProductValuationPanel({
 
   if (error) {
     return (
-      <section
-        aria-label="Produktbewertung"
-        className="rounded-xl border border-rose-900 bg-rose-950/20 p-4"
-      >
-        <h2 className="text-lg font-semibold">Produktbewertung</h2>
+      <section aria-label={title} className="rounded-xl border border-rose-900 bg-rose-950/20 p-4">
+        <h2 className="text-lg font-semibold">{title}</h2>
         <p className="mt-2 text-sm text-rose-200">{error}</p>
       </section>
     );
@@ -252,9 +167,58 @@ export function ProductValuationPanel({
 
   if (!value) {
     return (
-      <section aria-label="Produktbewertung" className="rounded-xl border border-slate-800 p-4">
-        <h2 className="text-lg font-semibold">Produktbewertung</h2>
+      <section aria-label={title} className="rounded-xl border border-slate-800 p-4">
+        <h2 className="text-lg font-semibold">{title}</h2>
         <p className="mt-2 text-sm text-slate-400">Produktkurs wird geprüft …</p>
+      </section>
+    );
+  }
+
+  if (mode === 'quote-health') {
+    return (
+      <section aria-label={title} className="rounded-lg border border-slate-800 p-4">
+        <h3 className="font-semibold">{title}</h3>
+        <p className="mt-1 text-sm">{statusText(value)}</p>
+        <dl className="mt-3 space-y-2 text-sm text-slate-400">
+          <div>
+            <dt>Geldkurs</dt>
+            <dd>
+              {value.bid == null ? '—' : `${formatDecimal(value.bid)} ${value.currency ?? ''}`}
+            </dd>
+          </div>
+          {value.bid == null &&
+            value.reference_price != null &&
+            value.reference_price_type != null &&
+            value.reference_price_type !== 'BID' && (
+              <div>
+                <dt>Referenzkurs · {priceTypeText(value.reference_price_type)}</dt>
+                <dd>
+                  {formatDecimal(value.reference_price)} {value.currency}
+                </dd>
+              </div>
+            )}
+          <div>
+            <dt>Quelle · Kurszeitpunkt · Alter</dt>
+            <dd>
+              {value.quote_provider ?? value.selected_source ?? 'unbekannt'} ·{' '}
+              {formatQuoteTimestamp(value)} · {formatQuoteAge(value)}
+            </dd>
+          </div>
+          <div>
+            <dt>Verzögerung laut Quelle</dt>
+            <dd>
+              {value.quote_delay_seconds == null
+                ? 'unbekannt'
+                : `${value.quote_delay_seconds} Sek.`}
+            </dd>
+          </div>
+        </dl>
+        {(value.analysis_warning || !value.valuation_usable) && (
+          <p className="mt-2 text-xs text-amber-300">{reasonText(value.reason)}</p>
+        )}
+        <p className="mt-2 text-xs text-slate-400">
+          Bewertungsdaten sind kein Nachweis einer Stop-/Zielprüfung.
+        </p>
       </section>
     );
   }
@@ -269,11 +233,11 @@ export function ProductValuationPanel({
     : value.unrealized_pnl_reason;
 
   return (
-    <section aria-label="Produktbewertung" className="rounded-xl border border-slate-800 p-4">
+    <section aria-label={title} className="rounded-xl border border-slate-800 p-4">
       <div className="flex flex-wrap items-start justify-between gap-3">
         <div>
           <p className="text-xs uppercase tracking-wide text-slate-500">Gehaltenes Produkt</p>
-          <h2 className="mt-1 text-lg font-semibold">Produktbewertung</h2>
+          <h2 className="mt-1 text-lg font-semibold">{title}</h2>
         </div>
         <span className="rounded-full border border-slate-700 px-3 py-1 text-xs">
           {statusText(value)}

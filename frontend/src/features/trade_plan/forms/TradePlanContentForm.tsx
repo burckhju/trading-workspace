@@ -1,4 +1,6 @@
 import { useId } from 'react';
+import { PriceBindingInput } from '../../trade/components/PriceBindingInput';
+import type { PriceBinding } from '../../trade/types/api';
 
 import type { EntryType, TradePlanContentRequest } from '../types/api';
 
@@ -55,11 +57,18 @@ export function TradePlanContentForm({
   onChange,
   disabled = false,
   currencyHint,
+  priceAxes,
 }: {
   value: TradePlanContentRequest;
   onChange: (value: TradePlanContentRequest) => void;
   disabled?: boolean;
   currencyHint?: string;
+  priceAxes?: {
+    warrantId: string;
+    underlyingId: string;
+    suggestedCurrencies: Partial<Record<PriceBinding['basis'], string>>;
+    requestWarrantCurrency?: () => void;
+  };
 }) {
   const currencyHintId = useId();
   const entry = value.entry;
@@ -185,7 +194,11 @@ export function TradePlanContentForm({
         <ContentField
           label="Technischer Stop"
           value={value.invalidation.stop_price}
-          onChange={(stop_price) => updateInvalidation({ stop_price: stop_price || null })}
+          onChange={(stop_price) =>
+            updateInvalidation(
+              stop_price ? { stop_price } : { stop_price: null, price_binding: null },
+            )
+          }
           decimal
         />
         <ContentField
@@ -196,6 +209,15 @@ export function TradePlanContentForm({
           }
         />
       </div>
+      {priceAxes && value.invalidation.stop_price && (
+        <PriceBindingInput
+          label="Stop"
+          value={value.invalidation.price_binding ?? null}
+          onChange={(price_binding) => updateInvalidation({ price_binding })}
+          required={false}
+          {...priceAxes}
+        />
+      )}
       <ContentField
         label="Invalidierungsbegründung"
         value={value.invalidation.rationale}
@@ -234,6 +256,22 @@ export function TradePlanContentForm({
                 }
               />
             </div>
+            {priceAxes && (
+              <PriceBindingInput
+                label={`Kursziel ${target.sequence}`}
+                value={target.price_binding ?? null}
+                onChange={(price_binding) =>
+                  onChange({
+                    ...value,
+                    targets: value.targets.map((item, position) =>
+                      position === index ? { ...item, price_binding } : item,
+                    ),
+                  })
+                }
+                required={false}
+                {...priceAxes}
+              />
+            )}
             {value.targets.length > 1 && (
               <button
                 type="button"

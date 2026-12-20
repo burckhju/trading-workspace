@@ -91,8 +91,8 @@ test("real PostgreSQL: bound plans keep their warrant, adopt a reviewed currency
       warrant_id: warrant.id,
       thesis: `Synthetic plan for ${warrant.display_name}`,
       entry: { type: "PRICE", currency: "USD", price: "100.11" },
-      invalidation: { stop_price: "90" },
-      targets: [{ sequence: 1, price: "120" }],
+      invalidation: { stop_price: "90", price_binding: { basis: "UNDERLYING", instrument_id: underlying.id, currency: "EUR" } },
+      targets: [{ sequence: 1, price: "120", price_binding: { basis: "UNDERLYING", instrument_id: underlying.id, currency: "EUR" } }],
       risk_assumptions: { thesis_risk: "Synthetic acceptance fixture only" },
     });
     const versionPath = `/trade-plans/${plan.plan.id}/versions/${plan.latest_version.id}`;

@@ -34,6 +34,23 @@ def journal_database():
     yield from base_database.__wrapped__()
 
 
+async def remove_synthetic_plan_price_bindings(url, *version_ids):
+    # Only use after checking the new downgrade guard on an isolated test database.
+    # Clearing just the new fields lets the same synthetic evidence exercise older guards.
+    assert make_url(url).database.startswith("tw_currency_ref_test_")
+    for version_id in version_ids:
+        await sql(
+            url,
+            "UPDATE trade_plan_versions SET stop_price_binding=NULL WHERE id=:id",
+            {"id": version_id},
+        )
+        await sql(
+            url,
+            "UPDATE trade_plan_targets SET price_binding=NULL WHERE trade_plan_version_id=:id",
+            {"id": version_id},
+        )
+
+
 async def seed_prices(url, listing_id, *, start=0, stop=20):
     assert make_url(url).database.startswith(("tw_currency_ref_test_", "trading_workspace_test"))
     day = date(2026, 8, 19)
@@ -106,6 +123,7 @@ async def planned_purchase(client, pid):
         json={"trading_venue_id": venue["id"], "quotation_currency_code": "EUR"},
     )
     assert response.status_code == 201, response.text
+    binding = {"basis": "UNDERLYING", "instrument_id": underlying_id, "currency": "EUR"}
     response = await client.post(
         "/api/v1/trade-plans",
         json={
@@ -114,8 +132,8 @@ async def planned_purchase(client, pid):
             "underlying_id": underlying_id,
             "thesis": "Synthetic planned journal and retention qualification",
             "entry": {"type": "PRICE", "currency": "EUR", "price": "100"},
-            "invalidation": {"stop_price": "95"},
-            "targets": [{"sequence": 1, "price": "110"}],
+            "invalidation": {"stop_price": "95", "price_binding": binding},
+            "targets": [{"sequence": 1, "price": "110", "price_binding": binding}],
             "risk_assumptions": {"thesis_risk": "Synthetic risk, not a trading recommendation"},
         },
     )
@@ -411,6 +429,9 @@ def test_actual_exit_to_journal_evidence_lesson_and_execution_correction(journal
             assert (await command(client, cancelled, first(rid), status=404))[
                 "code"
             ] == "JOURNAL_NOT_FOUND"
+        with pytest.raises(AssertionError, match="recorded TradePlan price bindings exist"):
+            await asyncio.to_thread(_migrate, url, "20261012_0045", action="downgrade")
+        await remove_synthetic_plan_price_bindings(url, original_trade["trade_plan_version_id"])
         with pytest.raises(AssertionError, match="Stored TradePlan warrant bindings exist"):
             await asyncio.to_thread(_migrate, url, "20261012_0045", action="downgrade")
 

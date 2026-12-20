@@ -10,6 +10,11 @@ function renderContent(
   initial = createEmptyTradePlanContent(),
   disabled = false,
   currencyHint?: string,
+  priceAxes?: {
+    warrantId: string;
+    underlyingId: string;
+    suggestedCurrencies: { WARRANT?: string; UNDERLYING?: string };
+  },
 ) {
   const change = vi.fn<(content: TradePlanContentRequest) => void>();
   function Editor() {
@@ -19,6 +24,7 @@ function renderContent(
         value={value}
         disabled={disabled}
         currencyHint={currencyHint}
+        priceAxes={priceAxes}
         onChange={(next) => {
           change(next);
           setValue(next);
@@ -31,6 +37,48 @@ function renderContent(
 }
 
 describe('TradePlanContentForm', () => {
+  it('stores independently confirmed instrument references without re-entering known currencies', () => {
+    const change = renderContent(createEmptyTradePlanContent(), false, undefined, {
+      warrantId: 'warrant-1',
+      underlyingId: 'stock-1',
+      suggestedCurrencies: { WARRANT: 'EUR', UNDERLYING: 'USD' },
+    });
+    fireEvent.change(screen.getByLabelText('Technischer Stop'), { target: { value: '1.25' } });
+    fireEvent.change(screen.getByLabelText('Kursziel 1'), { target: { value: '110' } });
+    expect(screen.getByLabelText('Instrument für Stop')).toHaveValue('');
+    fireEvent.change(screen.getByLabelText('Instrument für Stop'), {
+      target: { value: 'WARRANT' },
+    });
+    fireEvent.change(screen.getByLabelText('Instrument für Kursziel 1'), {
+      target: { value: 'UNDERLYING' },
+    });
+    expect(change.mock.lastCall?.[0]).toMatchObject({
+      invalidation: {
+        stop_price: '1.25',
+        price_binding: {
+          basis: 'WARRANT',
+          instrument_id: 'warrant-1',
+          currency: 'EUR',
+        },
+      },
+      targets: [
+        {
+          price: '110',
+          price_binding: {
+            basis: 'UNDERLYING',
+            instrument_id: 'stock-1',
+            currency: 'USD',
+          },
+        },
+      ],
+    });
+    fireEvent.change(screen.getByLabelText('Instrument für Stop'), {
+      target: { value: 'UNDERLYING' },
+    });
+    expect(screen.getByLabelText('Währung für Stop')).toHaveValue('USD');
+    expect(screen.getByLabelText('Technischer Stop')).toHaveValue('1.25');
+  });
+
   it('associates an optional source hint with the editable currency without initializing content', () => {
     const hint = 'Initialvorschlag aus Analyse analysis-1, Version 3.';
     const change = renderContent(createEmptyTradePlanContent(), false, hint);

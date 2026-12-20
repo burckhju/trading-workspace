@@ -12,10 +12,24 @@ from pydantic import TypeAdapter
 from tests.integration.backend.learning.test_journal_write_postgres import (
     journal_database as guarded_database,
 )
-from tests.integration.backend.test_realized_gross_report_postgres import _client, _state
-from tests.integration.backend.test_trade_capture_safety import BASE, WORKSPACE, purchase, sql
+from tests.integration.backend.learning.test_journal_write_postgres import (
+    remove_synthetic_plan_price_bindings,
+)
+from tests.integration.backend.test_realized_gross_report_postgres import (
+    _client,
+    _state,
+)
+from tests.integration.backend.test_trade_capture_safety import (
+    BASE,
+    WORKSPACE,
+    purchase,
+    sql,
+)
 from tests.integration.backend.test_trade_plan_warrant_binding import content
-from tests.integration.backend.test_usd_chf_currency_references import _migrate, _product_payload
+from tests.integration.backend.test_usd_chf_currency_references import (
+    _migrate,
+    _product_payload,
+)
 from tests.integration.backend.test_warrant_onboarding_workflow import (
     ISIN as ONBOARDING_ISIN,
 )
@@ -75,7 +89,7 @@ async def make_plan(client, product, *, approved=True):
             "origin_type": "MANUAL",
             "underlying_id": product["underlying_id"],
             "warrant_id": product["id"],
-            **content("Synthetic bound purchase", Decimal("100.11")),
+            **content("Synthetic bound purchase", Decimal("100.11"), product["underlying_id"]),
         },
     )
     if approved:
@@ -286,7 +300,12 @@ def test_two_bound_warrants_capture_actual_price_currency_provenance_and_replay(
             )
             assert first["price_per_unit"] == Decimal("2.35")
 
-    asyncio.run(exercise())
+            return tuple(plan["latest_version"]["id"] for plan in plans)
+
+    versions = asyncio.run(exercise())
+    with pytest.raises(AssertionError, match="recorded TradePlan price bindings exist"):
+        _migrate(database, PUBLISHED_REVISION, action="downgrade")
+    asyncio.run(remove_synthetic_plan_price_bindings(database, *versions))
     with pytest.raises(AssertionError, match="bound-plan purchase provenance exists"):
         _migrate(database, PUBLISHED_REVISION, action="downgrade")
 
@@ -316,12 +335,58 @@ def test_published_onboarding_upgrade_preserves_drafts_receipts_bookings_and_leg
             legacy_product = await post(client, "/api/v1/warrants", await _product_payload(client))
             old = await post(client, BASE + "/purchases/external", purchase(legacy_product["id"]))
             assert old["trade"]["product_id"] == legacy_product["id"] != product["id"]
-            plan = await make_plan(client, legacy_product)
+            plan_id, version_id = uuid4(), uuid4()
+            params = {
+                "plan": plan_id,
+                "version": version_id,
+                "workspace": WORKSPACE,
+                "underlying": legacy_product["underlying_id"],
+                "now": datetime.now(UTC),
+                "actor": str(uuid4()),
+            }
+            # At the published revision, neither price-axis column exists yet.
+            # Seed the old, approved unbound plan as it was actually stored.
             await sql(
                 database,
-                "UPDATE trade_plans SET warrant_id=NULL WHERE id=:id",
-                {"id": plan["plan"]["id"]},
+                """
+                INSERT INTO trade_plans (id, workspace_id, underlying_id, origin_type,
+                                         created_at, created_by)
+                VALUES (:plan, :workspace, :underlying, 'MANUAL', :now, :actor)
+                """,
+                params,
             )
+            await sql(
+                database,
+                """
+                INSERT INTO trade_plan_versions
+                    (id, trade_plan_id, version, direction, thesis, entry_type, entry_currency,
+                     entry_price, stop_price, risk_thesis, status, created_at, created_by)
+                VALUES (:version, :plan, 1, 'LONG', 'Synthetic legacy plan', 'PRICE',
+                        'EUR', 100.11, 99.11, 'Synthetic risk', 'APPROVED', :now, :actor)
+                """,
+                params,
+            )
+            await sql(
+                database,
+                """
+                INSERT INTO trade_plan_targets (id, trade_plan_version_id, sequence, price)
+                VALUES (:id, :version, 1, 101.11)
+                """,
+                {**params, "id": uuid4()},
+            )
+            await sql(
+                database,
+                """
+                INSERT INTO trade_plan_approvals
+                    (id, trade_plan_id, trade_plan_version_id, version, actor, approved_at)
+                VALUES (:id, :plan, :version, 1, :actor, :now)
+                """,
+                {**params, "id": uuid4()},
+            )
+            plan = {
+                "plan": {"id": str(plan_id)},
+                "latest_version": {"id": str(version_id)},
+            }
             return (
                 await _state(manager.engine),
                 plan,
@@ -338,6 +403,12 @@ def test_published_onboarding_upgrade_preserves_drafts_receipts_bookings_and_leg
     assert sum(row["confirmed_at"] is not None for row in rows) == 1
     assert {row["product_id"] for row in rows} == {None, UUID(product["id"])}
     expected_state = {key: value for key, value in before.items() if key != "alembic_version"}
+    expected_state["trade_plan_versions"] = [
+        dict(row, stop_price_binding=None) for row in before["trade_plan_versions"]
+    ]
+    expected_state["trade_plan_targets"] = [
+        dict(row, price_binding=None) for row in before["trade_plan_targets"]
+    ]
     _migrate(database, "head")
 
     async def verify():

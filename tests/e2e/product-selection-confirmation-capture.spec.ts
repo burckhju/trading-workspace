@@ -84,8 +84,8 @@ test("existing incomplete-evaluation confirmation leads to one persisted BUY wit
         thesis:
           "Synthetic confirmation workflow, not an investment recommendation",
         entry: { type: "PRICE", currency: "EUR", price: "100" },
-        invalidation: { stop_price: "95" },
-        targets: [{ sequence: 1, price: "110" }],
+        invalidation: { stop_price: "95", price_binding: { basis: "UNDERLYING", instrument_id: underlying.id, currency: "EUR" } },
+        targets: [{ sequence: 1, price: "110", price_binding: { basis: "UNDERLYING", instrument_id: underlying.id, currency: "EUR" } }],
         risk_assumptions: { thesis_risk: "Synthetic test risk" },
       },
     }),

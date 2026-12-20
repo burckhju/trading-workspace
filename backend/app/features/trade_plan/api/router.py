@@ -19,10 +19,12 @@ from app.features.trade_plan.api.dtos import (
     CandidateEvaluationSourceResponse,
     CreateTradePlanRequest,
     EntryPlanResponse,
+    InvalidationPlanRequest,
     InvalidationPlanResponse,
     LifecycleEventResponse,
     LifecycleReasonRequest,
     RiskAssumptionsResponse,
+    TargetRequest,
     TargetResponse,
     TradePlanDetailResponse,
     TradePlanSummaryResponse,
@@ -59,10 +61,15 @@ def _content(
     return (
         request.thesis,
         EntryPlan(**request.entry.model_dump()),
-        InvalidationPlan(**request.invalidation.model_dump()),
-        tuple(Target(**item.model_dump()) for item in request.targets),
+        InvalidationPlan(**vars_from_fields(request.invalidation)),
+        tuple(Target(**vars_from_fields(item)) for item in request.targets),
         RiskAssumptions(**request.risk_assumptions.model_dump()),
     )
+
+
+def vars_from_fields(value: InvalidationPlanRequest | TargetRequest) -> dict[str, Any]:
+    # Preserve the typed (nested) PriceBinding rather than dumping to dictionaries.
+    return {name: getattr(value, name) for name in type(value).model_fields}
 
 
 def _plan(plan: TradePlan) -> TradePlanSummaryResponse:

@@ -22,6 +22,7 @@ from app.features.trade_plan.persistence.mapping import (
     trade_plan_version_from_models,
     trade_plan_version_to_models,
 )
+from app.features.trade_position.domain.price_binding import PriceBasis, PriceBinding
 
 
 def test_trade_plan_mapping_round_trip_preserves_candidate_provenance() -> None:
@@ -40,6 +41,8 @@ def test_trade_plan_mapping_round_trip_preserves_candidate_provenance() -> None:
 
 
 def test_trade_plan_version_mapping_round_trip_preserves_snapshot() -> None:
+    stock = PriceBinding(PriceBasis.UNDERLYING, uuid4(), "EUR")
+    warrant = PriceBinding(PriceBasis.WARRANT, uuid4(), "CHF")
     version = TradePlanVersion(
         id=uuid4(),
         trade_plan_id=uuid4(),
@@ -55,11 +58,13 @@ def test_trade_plan_version_mapping_round_trip_preserves_snapshot() -> None:
             rationale="Retest zone",
         ),
         invalidation=InvalidationPlan(
-            stop_price=Decimal("95"), invalidation_rule="Close below support"
+            stop_price=Decimal("95"), invalidation_rule="Close below support", price_binding=stock
         ),
         targets=(
-            Target(sequence=1, price=Decimal("110"), rationale="First objective"),
-            Target(sequence=2, price=Decimal("120")),
+            Target(
+                sequence=1, price=Decimal("110"), rationale="First objective", price_binding=stock
+            ),
+            Target(sequence=2, price=Decimal("1.2"), price_binding=warrant),
         ),
         risk_assumptions=RiskAssumptions(
             thesis_risk="Breakout fails", max_loss_assumption="Stop defines plan risk"

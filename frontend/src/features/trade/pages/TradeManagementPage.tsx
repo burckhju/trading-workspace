@@ -22,7 +22,8 @@ import { postTradeErrorMessage } from '../../post_trade/services/errors';
 import { warrantApiClient } from '../../product/services/client';
 import type { WarrantResponse } from '../../product/types/api';
 import { tradeManagementApiClient, tradeTimelineChangedEvent } from '../services/client';
-import { ProductValuationPanel, type PositionReadState } from '../components/ProductValuationPanel';
+import { ProductValuationPanel } from '../components/ProductValuationPanel';
+import { useProductValuationRead, type PositionReadState } from '../services/productValuationRead';
 import { PriceBindingInput } from '../components/PriceBindingInput';
 import type { PriceBinding } from '../types/api';
 import { ExecutionDatesPanel } from '../components/ExecutionDatesPanel';
@@ -118,6 +119,14 @@ function TradeManagementContext({ tradeId }: { tradeId: string }) {
     status: 'loading',
     revision: 0,
   });
+  const productValuation = {
+    tradeId: trade?.id ?? tradeId,
+    productId: trade?.product_id ?? '',
+    position,
+    cancelled: Boolean(trade?.cancelled_at),
+    positionRead,
+  };
+  const valuationRead = useProductValuationRead(productValuation);
   const [reloadToken, setReloadToken] = useState(0);
   const [historyReloadToken, setHistoryReloadToken] = useState(0);
   const [stopPrice, setStopPrice, stopPriceRef] = useDraft('');
@@ -720,13 +729,7 @@ function TradeManagementContext({ tradeId }: { tradeId: string }) {
               können Sie in den Quellen prüfen.
             </p>
             <div className="-mx-4 mt-5 min-w-0">
-              <ProductValuationPanel
-                tradeId={trade.id}
-                productId={trade.product_id}
-                position={position}
-                cancelled={Boolean(trade.cancelled_at)}
-                positionRead={positionRead}
-              />
+              <ProductValuationPanel {...productValuation} read={valuationRead} />
             </div>
           </div>
           <details className="mt-4 text-xs text-slate-500">
@@ -797,7 +800,18 @@ function TradeManagementContext({ tradeId }: { tradeId: string }) {
             className="space-y-6"
           >
             <h2 className="text-xl font-semibold">Überwachung und Datenlage</h2>
-            <TradeAlertsPanel tradeId={tradeId} />
+            <TradeAlertsPanel
+              tradeId={tradeId}
+              warrantQuote={
+                area === 'monitoring' && (
+                  <ProductValuationPanel
+                    {...productValuation}
+                    read={valuationRead}
+                    mode="quote-health"
+                  />
+                )
+              }
+            />
             <PositionMonitoring
               tradeId={trade.id}
               positionId={position.id}

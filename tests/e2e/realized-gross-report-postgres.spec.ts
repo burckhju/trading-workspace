@@ -30,7 +30,7 @@ test("real PostgreSQL: purchase currency once, inherited sales, sources and corr
       ),
     );
   const initial = databaseState();
-  expect(initial.schema_revision).toBe("20261213_0066");
+  expect(initial.schema_revision).toBe("20261220_0067");
   expect(initial.postgresql).toMatch(/^PostgreSQL 17\./);
   expect(initial.tables.execution_records.count).toBe(0);
   const api = `${baseURL}/api/api/v1`;
@@ -119,8 +119,8 @@ test("real PostgreSQL: purchase currency once, inherited sales, sources and corr
     warrant_id: product.id,
     thesis: "Synthetic currency reuse qualification",
     entry: { type: "PRICE", currency: "EUR", price: "100" },
-    invalidation: { stop_price: "95" },
-    targets: [{ sequence: 1, price: "110" }],
+    invalidation: { stop_price: "95", price_binding: { basis: "UNDERLYING", instrument_id: underlying.id, currency: "EUR" } },
+    targets: [{ sequence: 1, price: "110", price_binding: { basis: "UNDERLYING", instrument_id: underlying.id, currency: "EUR" } }],
     risk_assumptions: {
       thesis_risk: "Synthetic test, not a trading recommendation",
     },

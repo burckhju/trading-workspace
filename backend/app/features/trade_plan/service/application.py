@@ -39,6 +39,7 @@ from app.features.trade_plan.service.unit_of_work import (
     SqlAlchemyTradePlanUnitOfWork,
     TradePlanUnitOfWork,
 )
+from app.features.trade_position.domain.price_binding import PriceBasis, PriceBinding
 
 
 class TradePlanOriginGateway(Protocol):
@@ -241,6 +242,7 @@ class TradePlanService:
         )
         async with self._uow as uow:
             await uow.plans.add(plan)
+            _validate_rule_bindings(plan, version, required=False)
             await uow.versions.add(version)
             await self._add_event(
                 uow,
@@ -312,6 +314,7 @@ class TradePlanService:
                 previous_version_id=base.id,
                 change_reason=change_reason,
             )
+            _validate_rule_bindings(plan, version, required=False)
             await uow.versions.add(version)
             await self._add_event(
                 uow,
@@ -411,6 +414,7 @@ class TradePlanService:
             if version.version != latest_number:
                 raise ValueError("only the latest trade plan version can be approved")
             previous_approved = self._single_previous_approved(versions, exclude=version.id)
+            _validate_rule_bindings(plan, version, required=True)
             now = datetime.now(UTC)
             await uow.versions.set_status(trade_plan_id, version.id, TradePlanStatus.APPROVED.value)
             approved = replace(version, status=TradePlanStatus.APPROVED)
@@ -548,3 +552,19 @@ class TradePlanService:
                 occurred_at=occurred_at or datetime.now(UTC),
             )
         )
+
+
+def _validate_rule_bindings(plan: TradePlan, version: TradePlanVersion, *, required: bool) -> None:
+    def validate(label: str, binding: PriceBinding | None) -> None:
+        if binding is None:
+            if required:
+                raise ValueError(f"{label}: Kursbezug für die Freigabe bestätigen")
+            return
+        expected = plan.warrant_id if binding.basis is PriceBasis.WARRANT else plan.underlying_id
+        if binding.instrument_id != expected:
+            raise ValueError(f"{label}: Kursbezug passt nicht zum Instrument des Plans")
+
+    if version.invalidation.stop_price is not None:
+        validate("Stop", version.invalidation.price_binding)
+    for target in version.targets:
+        validate(f"Ziel {target.sequence}", target.price_binding)

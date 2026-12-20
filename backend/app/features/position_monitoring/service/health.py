@@ -9,12 +9,18 @@ from uuid import UUID, uuid4
 from sqlalchemy import exists, select
 
 from app.database import DatabaseManager
-from app.features.market.persistence.models import ListingModel, TradingVenueModel, UnderlyingModel
+from app.features.market.persistence.models import (
+    ListingModel,
+    TradingVenueModel,
+    UnderlyingModel,
+)
 from app.features.market_data.domain.enums import QualityStatus
 from app.features.market_data.domain.models import DailyPrice
 from app.features.market_data.service.contracts import LatestCompletedDailyPriceProvider
 from app.features.market_data.service.types import LatestDailyPriceRequest
-from app.features.position_monitoring.service.subjects import SqlAlchemyMonitoringSubjectReader
+from app.features.position_monitoring.service.subjects import (
+    SqlAlchemyMonitoringSubjectReader,
+)
 from app.features.trade_position.persistence.models import PositionModel, TradeModel
 
 
@@ -86,7 +92,7 @@ class PositionMonitoringHealthService:
                 return None
 
             reader = SqlAlchemyMonitoringSubjectReader(session)
-            resolutions = await reader.list_resolutions()
+            resolutions = await reader.list_resolutions(data_health_trade_id=trade_id)
             resolution = next(
                 (item for item in resolutions if item.position_id == position.id),
                 None,
@@ -115,8 +121,14 @@ class PositionMonitoringHealthService:
             basis_row = (
                 await session.execute(
                     select(ListingModel, UnderlyingModel, TradingVenueModel)
-                    .join(UnderlyingModel, UnderlyingModel.id == ListingModel.underlying_id)
-                    .join(TradingVenueModel, TradingVenueModel.id == ListingModel.trading_venue_id)
+                    .join(
+                        UnderlyingModel,
+                        UnderlyingModel.id == ListingModel.underlying_id,
+                    )
+                    .join(
+                        TradingVenueModel,
+                        TradingVenueModel.id == ListingModel.trading_venue_id,
+                    )
                     .where(
                         ListingModel.id == subject.listing_id,
                         ListingModel.workspace_id == subject.workspace_id,

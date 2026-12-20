@@ -23,6 +23,7 @@ from app.features.trade_plan.persistence.models import (
     TradePlanTargetModel,
     TradePlanVersionModel,
 )
+from app.features.trade_position.domain.price_binding import PriceBinding
 
 
 def trade_plan_to_model(plan: TradePlan) -> TradePlanModel:
@@ -75,6 +76,9 @@ def trade_plan_version_to_models(
         entry_valid_until=entry.valid_until,
         entry_rationale=entry.rationale,
         stop_price=invalidation.stop_price,
+        stop_price_binding=(
+            invalidation.price_binding.as_dict() if invalidation.price_binding else None
+        ),
         invalidation_rule=invalidation.invalidation_rule,
         invalidation_rationale=invalidation.rationale,
         risk_thesis=risk.thesis_risk,
@@ -93,6 +97,7 @@ def trade_plan_version_to_models(
             sequence=target.sequence,
             price=target.price,
             rationale=target.rationale,
+            price_binding=target.price_binding.as_dict() if target.price_binding else None,
         )
         for target in version.targets
     )
@@ -104,7 +109,12 @@ def trade_plan_version_from_models(
     target_models: tuple[TradePlanTargetModel, ...],
 ) -> TradePlanVersion:
     targets = tuple(
-        Target(sequence=target.sequence, price=target.price, rationale=target.rationale)
+        Target(
+            sequence=target.sequence,
+            price=target.price,
+            rationale=target.rationale,
+            price_binding=PriceBinding.from_dict(target.price_binding),
+        )
         for target in sorted(target_models, key=lambda item: item.sequence)
     )
     return TradePlanVersion(
@@ -126,6 +136,7 @@ def trade_plan_version_from_models(
         ),
         invalidation=InvalidationPlan(
             stop_price=model.stop_price,
+            price_binding=PriceBinding.from_dict(model.stop_price_binding),
             invalidation_rule=model.invalidation_rule,
             rationale=model.invalidation_rationale,
         ),

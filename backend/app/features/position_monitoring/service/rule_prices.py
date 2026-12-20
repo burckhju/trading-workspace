@@ -43,6 +43,8 @@ async def rule_price(
     max_age_days: int,
     checked_at: Callable[[], datetime] | None = None,
 ) -> RulePriceResult:
+    if rule.binding_issue is not None:
+        return RulePriceResult("BLOCKED", rule.binding_issue)
     binding = rule.price_binding
     if binding is None:
         return RulePriceResult("BLOCKED", "RULE_PRICE_BASIS_UNCONFIRMED")

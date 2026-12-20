@@ -44,7 +44,7 @@ function PlanContent({ plan }: { plan: TradePlanSnapshot }) {
           <dt className="font-semibold text-slate-200">Stop und Ungültigkeit</dt>
           <dd className="text-slate-300">
             {plan.invalidation.stop_price !== null
-              ? `${reviewDecimal(plan.invalidation.stop_price)} ${currency}`
+              ? `${reviewDecimal(plan.invalidation.stop_price)} ${plan.invalidation.price_binding?.currency ?? currency}`
               : 'Kein numerischer Stop dokumentiert'}
             {plan.invalidation.invalidation_rule && (
               <p className="whitespace-pre-wrap">{plan.invalidation.invalidation_rule}</p>
@@ -61,7 +61,8 @@ function PlanContent({ plan }: { plan: TradePlanSnapshot }) {
           {plan.targets.map((target) => (
             <li key={target.sequence}>
               <p>
-                Ziel {target.sequence}: {reviewDecimal(target.price)} {currency}
+                Ziel {target.sequence}: {reviewDecimal(target.price)}{' '}
+                {target.price_binding?.currency ?? currency}
               </p>
               <p className="whitespace-pre-wrap text-slate-300">
                 {target.rationale ?? 'Keine Zielbegründung dokumentiert.'}

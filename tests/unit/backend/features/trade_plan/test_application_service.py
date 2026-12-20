@@ -1,3 +1,4 @@
+from dataclasses import replace
 from datetime import UTC, datetime
 from decimal import Decimal
 from types import SimpleNamespace
@@ -21,6 +22,7 @@ from app.features.trade_plan.domain.models import (
     TradePlanVersion,
 )
 from app.features.trade_plan.service.application import TradePlanService
+from app.features.trade_position.domain.price_binding import PriceBasis, PriceBinding
 
 
 def payload():
@@ -180,7 +182,17 @@ async def test_approve_records_exact_version_and_supersedes_previous_approval():
     ready = version(plan_id, actor, TradePlanStatus.READY_FOR_REVIEW, number=2, previous=old.id)
     uow.plans.get.return_value = plan
     uow.versions.get.return_value = ready
-    uow.versions.list.return_value = (ready, old)
+    bound = PriceBinding(PriceBasis.UNDERLYING, origins.underlying_id, "EUR")
+    bound_ready = replace(
+        ready,
+        invalidation=replace(ready.invalidation, price_binding=bound),
+        targets=(replace(ready.targets[0], price_binding=bound),),
+    )
+    uow.versions.list.return_value = (bound_ready, old)
+    with pytest.raises(ValueError, match="Kursbezug"):
+        await service.approve(workspace_id, plan_id, ready.id, actor, "corr-1")
+    uow.versions.set_status.assert_not_awaited()
+    uow.versions.get.return_value = bound_ready
 
     approved = await service.approve(workspace_id, plan_id, ready.id, actor, "corr-1")
 

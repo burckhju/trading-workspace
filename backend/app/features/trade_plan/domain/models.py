@@ -13,6 +13,7 @@ from app.features.trade_plan.domain.enums import (
     TradePlanOriginType,
     TradePlanStatus,
 )
+from app.features.trade_position.domain.price_binding import PriceBasis, PriceBinding
 
 
 def _positive(value: Decimal | None, name: str) -> None:
@@ -102,9 +103,12 @@ class InvalidationPlan:
     stop_price: Decimal | None = None
     invalidation_rule: str | None = None
     rationale: str | None = None
+    price_binding: PriceBinding | None = None
 
     def __post_init__(self) -> None:
         _positive(self.stop_price, "stop price")
+        if self.stop_price is None and self.price_binding is not None:
+            raise ValueError("stop price binding requires a numeric stop price")
         rule = bool(self.invalidation_rule and self.invalidation_rule.strip())
         if self.stop_price is None and not rule:
             raise ValueError("stop price or invalidation rule is required")
@@ -117,6 +121,7 @@ class Target:
     sequence: int
     price: Decimal
     rationale: str | None = None
+    price_binding: PriceBinding | None = None
 
     def __post_init__(self) -> None:
         if self.sequence <= 0:
@@ -167,13 +172,37 @@ class TradePlanVersion:
         actual = tuple(t.sequence for t in self.targets)
         if actual != expected:
             raise ValueError("target sequence must start at 1 and contain no gaps")
-        if any(a.price >= b.price for a, b in zip(self.targets, self.targets[1:], strict=False)):
-            raise ValueError("LONG targets must be strictly increasing")
+        # Legacy snapshots preserve their old validation. Explicit axes are
+        # only comparable within the same instrument and currency.
+        bindings = (self.invalidation.price_binding, *(t.price_binding for t in self.targets))
+        legacy = all(binding is None for binding in bindings)
+        prices_by_binding: dict[PriceBinding | None, Decimal] = {}
+        for target in self.targets:
+            binding = target.price_binding
+            if (
+                (legacy or binding is not None)
+                and binding in prices_by_binding
+                and target.price <= prices_by_binding[binding]
+            ):
+                raise ValueError("LONG targets must be strictly increasing")
+            prices_by_binding[binding] = target.price
         anchor = self.entry.validation_price
         if anchor is not None:
-            if self.invalidation.stop_price is not None and self.invalidation.stop_price >= anchor:
+
+            def matches_entry(binding: PriceBinding | None) -> bool:
+                return legacy or (
+                    binding is not None
+                    and binding.basis is PriceBasis.UNDERLYING
+                    and binding.currency == self.entry.currency
+                )
+
+            if (
+                self.invalidation.stop_price is not None
+                and matches_entry(self.invalidation.price_binding)
+                and self.invalidation.stop_price >= anchor
+            ):
                 raise ValueError("LONG stop price must be below entry validation price")
-            if any(t.price <= anchor for t in self.targets):
+            if any(matches_entry(t.price_binding) and t.price <= anchor for t in self.targets):
                 raise ValueError("LONG targets must be above entry validation price")
         if self.version == 1:
             if self.previous_version_id is not None or self.change_reason is not None:

@@ -84,6 +84,16 @@ describe('TradeAlertsPanel', () => {
     });
   });
 
+  it('shows stock and warrant coverage separately without asserting a divergence check', async () => {
+    api.forTrade.mockResolvedValue([]);
+    render(<TradeAlertsPanel tradeId="trade-1" warrantQuote={<div>Produktkurs veraltet</div>} />);
+
+    expect(await screen.findByText('Daten aktuell')).toBeInTheDocument();
+    expect(screen.getByText('Produktkurs veraltet')).toBeInTheDocument();
+    expect(screen.getByText(/Verlaufsabweichung: nicht beurteilbar/)).toBeInTheDocument();
+    expect(api.monitoringHealth).toHaveBeenCalledOnce();
+  });
+
   it('shows persisted alert and delivery state separately', async () => {
     api.forTrade.mockResolvedValue([
       {
