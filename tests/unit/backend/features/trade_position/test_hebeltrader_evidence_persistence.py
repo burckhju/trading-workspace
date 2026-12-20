@@ -14,6 +14,7 @@ from alembic.config import Config
 from alembic.migration import MigrationContext
 from alembic.operations import Operations
 from alembic.script import ScriptDirectory
+
 from app.features.trade_position.domain.hebeltrader_evidence import (
     EntryOrderEvidence,
     HebeltraderEvidenceDeclaration,

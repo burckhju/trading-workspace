@@ -4,11 +4,14 @@ import type { UnderlyingDetailResponse } from '../../market/types/api';
 import { readWarrantListings } from '../../product/public/warrantRead';
 
 export function useRulePriceAxes(warrantId: string, underlying: UnderlyingDetailResponse | null) {
+  const [requestedWarrantId, requestWarrant] = useState('');
   const [suggestion, setSuggestion] = useState<{ warrantId: string; currency: string } | null>(
     null,
   );
+  // A different product must not inherit a prior choice to look up listings.
+  if (requestedWarrantId && requestedWarrantId !== warrantId) requestWarrant('');
   useEffect(() => {
-    if (!warrantId) return;
+    if (!warrantId || requestedWarrantId !== warrantId) return;
     const controller = new AbortController();
     void Promise.resolve()
       .then(() => readWarrantListings(warrantId, controller.signal))
@@ -25,7 +28,7 @@ export function useRulePriceAxes(warrantId: string, underlying: UnderlyingDetail
       })
       .catch(() => undefined);
     return () => controller.abort();
-  }, [warrantId]);
+  }, [requestedWarrantId, warrantId]);
 
   const underlyingListing = underlying?.listings?.find(
     (listing) =>
@@ -36,6 +39,7 @@ export function useRulePriceAxes(warrantId: string, underlying: UnderlyingDetail
   return {
     warrantId,
     underlyingId: underlying?.id ?? '',
+    requestWarrantCurrency: () => requestWarrant(warrantId),
     suggestedCurrencies: {
       UNDERLYING: underlyingListing?.currency_code,
       WARRANT: suggestion?.warrantId === warrantId ? suggestion.currency : undefined,

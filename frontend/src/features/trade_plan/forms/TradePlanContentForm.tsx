@@ -67,6 +67,7 @@ export function TradePlanContentForm({
     warrantId: string;
     underlyingId: string;
     suggestedCurrencies: Partial<Record<PriceBinding['basis'], string>>;
+    requestWarrantCurrency?: () => void;
   };
 }) {
   const currencyHintId = useId();

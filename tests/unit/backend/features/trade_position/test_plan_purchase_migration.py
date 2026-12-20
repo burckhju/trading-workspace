@@ -8,6 +8,7 @@ from pathlib import Path
 from alembic.migration import MigrationContext
 from alembic.operations import Operations
 from alembic.script import ScriptDirectory
+
 from app.database.base import Base
 
 PATH = Path(__file__).parents[5] / "backend/migrations/versions/20261213_0066_plan_purchase.py"

@@ -12,7 +12,6 @@ from uuid import uuid4
 import pytest
 from sqlalchemy.engine import make_url
 from sqlalchemy.exc import IntegrityError
-
 from tests.integration.backend.test_trade_capture_safety import product, purchase, sql
 from tests.integration.backend.test_usd_chf_currency_references import _client, _migrate
 from tests.integration.backend.test_usd_chf_currency_references import (
