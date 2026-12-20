@@ -13,6 +13,7 @@ from app.features.post_trade.application.review_context_models import (
     ReviewPriceLevel,
 )
 from app.features.trade_position.domain.models import TradeManagementEvent
+from app.features.trade_position.domain.price_binding import PriceBinding
 
 CHART_TIMEZONE = "Europe/Berlin"
 
@@ -62,46 +63,77 @@ def price_levels(
 ) -> tuple[ReviewPriceLevel, ...]:
     result: list[ReviewPriceLevel] = []
     plan = planning.original
-    if (
-        planning.status == "AVAILABLE"
-        and plan is not None
-        and planning.instrument_id is not None
-        and known_plan_currency(planning)
-    ):
-        # FT-007 explicitly defines every plan price in underlying/entry currency.
+    if planning.status == "AVAILABLE" and plan is not None:
         day = plan.created_at.astimezone(ZoneInfo(CHART_TIMEZONE)).date()
-        levels: list[tuple[str, str, Literal["ENTRY", "STOP", "TARGET"], Decimal | None]] = [
-            ("entry", "Geplanter Einstieg", "ENTRY", plan.entry.price),
-            ("entry-from", "Geplanter Einstieg von", "ENTRY", plan.entry.price_from),
-            ("entry-to", "Geplanter Einstieg bis", "ENTRY", plan.entry.price_to),
-            ("stop", "Ursprünglicher Stop", "STOP", plan.invalidation.stop_price),
-        ]
-        # Values originate in the typed plan; no range midpoint or target quota.
-        for key, label, kind, value in levels:
-            if value is not None:
-                result.append(
-                    ReviewPriceLevel(
-                        f"{plan.id}:{key}",
-                        label,
-                        kind,
-                        "UNDERLYING",
-                        planning.instrument_id,
-                        plan.entry.currency,
-                        value,
-                        day,
-                        "ORIGINAL_PLAN",
+        if planning.instrument_id is not None and known_plan_currency(planning):
+            for key, label, value in (
+                ("entry", "Geplanter Einstieg", plan.entry.price),
+                ("entry-from", "Geplanter Einstieg von", plan.entry.price_from),
+                ("entry-to", "Geplanter Einstieg bis", plan.entry.price_to),
+            ):
+                if value is not None:
+                    result.append(
+                        ReviewPriceLevel(
+                            f"{plan.id}:{key}",
+                            label,
+                            "ENTRY",
+                            "UNDERLYING",
+                            planning.instrument_id,
+                            plan.entry.currency,
+                            value,
+                            day,
+                            "ORIGINAL_PLAN",
+                        )
                     )
-                )
-        for target in plan.targets:
-            result.append(
-                ReviewPriceLevel(
-                    f"{plan.id}:target:{target.sequence}",
+        # Explicit axes take precedence over the historical legacy projection.
+        planned_levels: tuple[
+            tuple[str, str, Literal["STOP", "TARGET"], Decimal | None, PriceBinding | None], ...
+        ] = (
+            (
+                "stop",
+                "Ursprünglicher Stop",
+                "STOP",
+                plan.invalidation.stop_price,
+                plan.invalidation.price_binding,
+            ),
+            *(
+                (
+                    f"target:{target.sequence}",
                     f"Ursprüngliches Ziel {target.sequence}",
                     "TARGET",
+                    target.price,
+                    target.price_binding,
+                )
+                for target in plan.targets
+            ),
+        )
+        for key, label, kind, value, binding in planned_levels:
+            if value is None:
+                continue
+            basis: Literal["WARRANT", "UNDERLYING"]
+            if binding is not None:
+                basis = "WARRANT" if binding.basis.value == "WARRANT" else "UNDERLYING"
+                expected = product_id if basis == "WARRANT" else underlying_id
+                if binding.instrument_id != expected:
+                    continue
+                instrument_id, currency = binding.instrument_id, binding.currency
+            elif planning.instrument_id is not None and known_plan_currency(planning):
+                basis, instrument_id, currency = (
                     "UNDERLYING",
                     planning.instrument_id,
                     plan.entry.currency,
-                    target.price,
+                )
+            else:
+                continue
+            result.append(
+                ReviewPriceLevel(
+                    f"{plan.id}:{key}",
+                    label,
+                    kind,
+                    basis,
+                    instrument_id,
+                    currency,
+                    value,
                     day,
                     "ORIGINAL_PLAN",
                 )

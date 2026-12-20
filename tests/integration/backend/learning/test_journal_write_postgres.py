@@ -12,6 +12,7 @@ from uuid import uuid4
 import pytest
 from sqlalchemy.engine import make_url
 from sqlalchemy.exc import IntegrityError
+
 from tests.integration.backend.test_trade_capture_safety import product, purchase, sql
 from tests.integration.backend.test_usd_chf_currency_references import _client, _migrate
 from tests.integration.backend.test_usd_chf_currency_references import (
@@ -106,6 +107,7 @@ async def planned_purchase(client, pid):
         json={"trading_venue_id": venue["id"], "quotation_currency_code": "EUR"},
     )
     assert response.status_code == 201, response.text
+    binding = {"basis": "UNDERLYING", "instrument_id": underlying_id, "currency": "EUR"}
     response = await client.post(
         "/api/v1/trade-plans",
         json={
@@ -114,8 +116,8 @@ async def planned_purchase(client, pid):
             "underlying_id": underlying_id,
             "thesis": "Synthetic planned journal and retention qualification",
             "entry": {"type": "PRICE", "currency": "EUR", "price": "100"},
-            "invalidation": {"stop_price": "95"},
-            "targets": [{"sequence": 1, "price": "110"}],
+            "invalidation": {"stop_price": "95", "price_binding": binding},
+            "targets": [{"sequence": 1, "price": "110", "price_binding": binding}],
             "risk_assumptions": {"thesis_risk": "Synthetic risk, not a trading recommendation"},
         },
     )

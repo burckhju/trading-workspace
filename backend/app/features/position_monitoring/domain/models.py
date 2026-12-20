@@ -45,6 +45,7 @@ class MonitoringRule:
     rule_type: MonitoringRuleType
     threshold: Decimal
     price_binding: PriceBinding | None = None
+    binding_issue: str | None = None
 
     def __post_init__(self) -> None:
         if not self.rule_key.strip():

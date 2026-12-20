@@ -67,22 +67,26 @@ export async function qualifyPostTradeReviewContext({
     trading_venue_id: venueId,
     quotation_currency_code: "EUR",
   });
+  const underlyingBinding = { basis: "UNDERLYING", instrument_id: underlyingId, currency: "EUR" };
   const content = {
     thesis: "Ursprüngliche synthetische These: Ausbruch nach Konsolidierung.",
     entry: { type: "PRICE", currency: "EUR", price: "100" },
     invalidation: {
       stop_price: "95",
+      price_binding: underlyingBinding,
       rationale: "Ursprüngliche Invalidierung am Basiswert.",
     },
     targets: [
       {
         sequence: 1,
         price: "110",
+        price_binding: underlyingBinding,
         rationale: "Dokumentierte Regel: am ersten Ziel 50 Stück verkaufen.",
       },
       {
         sequence: 2,
         price: "120",
+        price_binding: underlyingBinding,
         rationale: "Dokumentierte Regel: am zweiten Ziel den Rest prüfen.",
       },
     ],
@@ -149,10 +153,10 @@ export async function qualifyPostTradeReviewContext({
     ...content,
     thesis: "Spätere synthetische Anpassung nach neuer Information.",
     entry: { type: "PRICE", currency: "EUR", price: "104" },
-    invalidation: { stop_price: "98" },
+    invalidation: { stop_price: "98", price_binding: underlyingBinding },
     targets: [
-      { sequence: 1, price: "115" },
-      { sequence: 2, price: "130" },
+      { sequence: 1, price: "115", price_binding: underlyingBinding },
+      { sequence: 2, price: "130", price_binding: underlyingBinding },
     ],
     change_reason:
       "Spätere Änderung separat von der gebundenen Originalversion.",

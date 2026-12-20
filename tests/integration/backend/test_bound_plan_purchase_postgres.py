@@ -8,14 +8,36 @@ from uuid import UUID, uuid4
 
 import httpx
 import pytest
+from app.features.market_data.domain.enums import (
+    CacheStatus,
+    MarketDataCapability,
+    MarketDataProvider,
+    QualityStatus,
+)
+from app.features.market_data.domain.models import WarrantQuoteSnapshot
+from app.features.market_data.persistence.models import WarrantQuoteObservationModel
+from app.features.market_data.service.types import MarketDataResult
+from app.features.product.service.onboarding import WarrantOnboardingService
 from pydantic import TypeAdapter
+
 from tests.integration.backend.learning.test_journal_write_postgres import (
     journal_database as guarded_database,
 )
-from tests.integration.backend.test_realized_gross_report_postgres import _client, _state
-from tests.integration.backend.test_trade_capture_safety import BASE, WORKSPACE, purchase, sql
+from tests.integration.backend.test_realized_gross_report_postgres import (
+    _client,
+    _state,
+)
+from tests.integration.backend.test_trade_capture_safety import (
+    BASE,
+    WORKSPACE,
+    purchase,
+    sql,
+)
 from tests.integration.backend.test_trade_plan_warrant_binding import content
-from tests.integration.backend.test_usd_chf_currency_references import _migrate, _product_payload
+from tests.integration.backend.test_usd_chf_currency_references import (
+    _migrate,
+    _product_payload,
+)
 from tests.integration.backend.test_warrant_onboarding_workflow import (
     ISIN as ONBOARDING_ISIN,
 )
@@ -28,17 +50,6 @@ from tests.integration.backend.test_warrant_onboarding_workflow import (
 from tests.integration.backend.test_warrant_onboarding_workflow import (
     references as onboarding_references,
 )
-
-from app.features.market_data.domain.enums import (
-    CacheStatus,
-    MarketDataCapability,
-    MarketDataProvider,
-    QualityStatus,
-)
-from app.features.market_data.domain.models import WarrantQuoteSnapshot
-from app.features.market_data.persistence.models import WarrantQuoteObservationModel
-from app.features.market_data.service.types import MarketDataResult
-from app.features.product.service.onboarding import WarrantOnboardingService
 
 PLANS = "/api/v1/trade-plans"
 PUBLISHED_REVISION = "20261211_0065"
@@ -75,7 +86,7 @@ async def make_plan(client, product, *, approved=True):
             "origin_type": "MANUAL",
             "underlying_id": product["underlying_id"],
             "warrant_id": product["id"],
-            **content("Synthetic bound purchase", Decimal("100.11")),
+            **content("Synthetic bound purchase", Decimal("100.11"), product["underlying_id"]),
         },
     )
     if approved:

@@ -1,4 +1,4 @@
-import { useEffect, useState } from 'react';
+import { type ReactNode, useEffect, useState } from 'react';
 import {
   IndicativeQualityDetails,
   IndicativeCalendarDetails,
@@ -134,7 +134,13 @@ function invalidationExplanation(reason: string | null | undefined): string {
   return 'Diese Meldung ist ungültig. Ein näherer Invalidierungsgrund ist nicht belegt.';
 }
 
-export function TradeAlertsPanel({ tradeId }: { tradeId: string }) {
+export function TradeAlertsPanel({
+  tradeId,
+  warrantQuote,
+}: {
+  tradeId: string;
+  warrantQuote?: ReactNode;
+}) {
   const [alerts, setAlerts] = useState<AlertResponse[]>([]);
   const [health, setHealth] = useState<PositionMonitoringHealthResponse | null>(null);
   const [loading, setLoading] = useState(true);
@@ -195,86 +201,112 @@ export function TradeAlertsPanel({ tradeId }: { tradeId: string }) {
 
         <MonitoringRuntimePanel key={tradeId} tradeId={tradeId} />
 
-        {health && (
-          <div className="mt-4 rounded-lg border border-slate-800 p-4">
-            <div className="flex flex-wrap items-start justify-between gap-3">
-              <div>
-                <p className="text-xs uppercase tracking-wide text-slate-500">
-                  Basiswert · Tagesdaten
-                </p>
-                <p className="mt-1 font-medium">{healthLabel(health)}</p>
+        <div
+          className="mt-4 grid min-w-0 items-start gap-4 lg:grid-cols-2"
+          aria-label="Kursdaten getrennt prüfen"
+        >
+          {warrantQuote}
+          {health ? (
+            <div className="rounded-lg border border-slate-800 p-4">
+              <div className="flex flex-wrap items-start justify-between gap-3">
+                <div>
+                  <p className="text-xs uppercase tracking-wide text-slate-500">
+                    Basiswert · Tagesdaten
+                  </p>
+                  <p className="mt-1 font-medium">{healthLabel(health)}</p>
+                </div>
+                <span className="rounded-full border border-slate-700 px-2.5 py-1 text-xs">
+                  {health.status}
+                </span>
               </div>
-              <span className="rounded-full border border-slate-700 px-2.5 py-1 text-xs">
-                {health.status}
-              </span>
+              <p className="mt-2 text-sm text-slate-400">{healthExplanation(health)}</p>
+              {health.basis && (
+                <p className="mt-2 text-sm">
+                  {health.basis.name} · {health.basis.isin ?? 'ISIN nicht hinterlegt'} ·{' '}
+                  {health.basis.venue_mic} · {health.basis.currency}
+                </p>
+              )}
+              {health.daily_price && (
+                <>
+                  <dl className="mt-3 grid gap-3 text-sm sm:grid-cols-3">
+                    {(
+                      [
+                        ['Schlusskurs', health.daily_price.close],
+                        ['Tagestief · Stop-Prüfung', health.daily_price.low],
+                        ['Tageshoch · Ziel-Prüfung', health.daily_price.high],
+                      ] as const
+                    ).map(([label, price]) => (
+                      <div key={label}>
+                        <dt className="text-slate-500">{label}</dt>
+                        <dd className="mt-1">
+                          {formatNumber(price)} {health.daily_price?.currency}
+                        </dd>
+                      </div>
+                    ))}
+                  </dl>
+                  <p className="mt-2 text-xs text-slate-400">
+                    Quelle: {health.daily_price.provider} · {health.daily_price.provider_symbol}
+                  </p>
+                  <p className="mt-2 text-xs text-slate-400">
+                    Quellenzeitpunkt: {formatDateTime(health.daily_price.source_updated_at)} ·
+                    Abgerufen: {formatDateTime(health.daily_price.retrieved_at)}
+                  </p>
+                </>
+              )}
+              <dl className="mt-3 grid gap-3 text-sm sm:grid-cols-2 lg:grid-cols-4">
+                <div>
+                  <dt className="text-slate-500">Underlying</dt>
+                  <dd className="mt-1">{health.symbol ?? '—'}</dd>
+                </div>
+                <div>
+                  <dt className="text-slate-500">Handelstag</dt>
+                  <dd className="mt-1">{formatDate(health.trading_date)}</dd>
+                </div>
+                <div>
+                  <dt className="text-slate-500">Datenzeitpunkt</dt>
+                  <dd className="mt-1">{formatDateTime(health.market_data_observed_at)}</dd>
+                </div>
+                <div>
+                  <dt className="text-slate-500">Alter</dt>
+                  <dd className="mt-1">
+                    {health.age_days === null ? '—' : `${health.age_days} Tag(e)`}
+                  </dd>
+                </div>
+              </dl>
+              {health.basis && (
+                <details className="mt-3 text-xs text-slate-500">
+                  <summary className="cursor-pointer">
+                    Verwendetes Basiswert-Listing anzeigen
+                  </summary>
+                  <p className="mt-2 break-all">{health.basis.listing_id}</p>
+                </details>
+              )}
+              {health.status !== 'OK' && (
+                <details className="mt-3 text-xs text-slate-500">
+                  <summary className="cursor-pointer">Technischen Grund anzeigen</summary>
+                  <p className="mt-2 break-all">{health.reason}</p>
+                </details>
+              )}
             </div>
-            <p className="mt-2 text-sm text-slate-400">{healthExplanation(health)}</p>
-            {health.basis && (
-              <p className="mt-2 text-sm">
-                {health.basis.name} · {health.basis.isin ?? 'ISIN nicht hinterlegt'} ·{' '}
-                {health.basis.venue_mic} · {health.basis.currency}
+          ) : warrantQuote ? (
+            <section
+              aria-label="Basiswert · Tagesdaten"
+              className="rounded-lg border border-slate-800 p-4"
+            >
+              <h3 className="font-semibold">Basiswert · Tagesdaten</h3>
+              <p className="mt-1 text-sm text-slate-400">
+                {loading
+                  ? 'Tagesdaten werden gelesen …'
+                  : 'Datenlage konnte nicht abgerufen werden.'}
               </p>
-            )}
-            {health.daily_price && (
-              <>
-                <dl className="mt-3 grid gap-3 text-sm sm:grid-cols-3">
-                  {(
-                    [
-                      ['Schlusskurs', health.daily_price.close],
-                      ['Tagestief · Stop-Prüfung', health.daily_price.low],
-                      ['Tageshoch · Ziel-Prüfung', health.daily_price.high],
-                    ] as const
-                  ).map(([label, price]) => (
-                    <div key={label}>
-                      <dt className="text-slate-500">{label}</dt>
-                      <dd className="mt-1">
-                        {formatNumber(price)} {health.daily_price?.currency}
-                      </dd>
-                    </div>
-                  ))}
-                </dl>
-                <p className="mt-2 text-xs text-slate-400">
-                  Quelle: {health.daily_price.provider} · {health.daily_price.provider_symbol}
-                </p>
-                <p className="mt-2 text-xs text-slate-400">
-                  Quellenzeitpunkt: {formatDateTime(health.daily_price.source_updated_at)} ·
-                  Abgerufen: {formatDateTime(health.daily_price.retrieved_at)}
-                </p>
-              </>
-            )}
-            <dl className="mt-3 grid gap-3 text-sm sm:grid-cols-2 lg:grid-cols-4">
-              <div>
-                <dt className="text-slate-500">Underlying</dt>
-                <dd className="mt-1">{health.symbol ?? '—'}</dd>
-              </div>
-              <div>
-                <dt className="text-slate-500">Handelstag</dt>
-                <dd className="mt-1">{formatDate(health.trading_date)}</dd>
-              </div>
-              <div>
-                <dt className="text-slate-500">Datenzeitpunkt</dt>
-                <dd className="mt-1">{formatDateTime(health.market_data_observed_at)}</dd>
-              </div>
-              <div>
-                <dt className="text-slate-500">Alter</dt>
-                <dd className="mt-1">
-                  {health.age_days === null ? '—' : `${health.age_days} Tag(e)`}
-                </dd>
-              </div>
-            </dl>
-            {health.basis && (
-              <details className="mt-3 text-xs text-slate-500">
-                <summary className="cursor-pointer">Verwendetes Basiswert-Listing anzeigen</summary>
-                <p className="mt-2 break-all">{health.basis.listing_id}</p>
-              </details>
-            )}
-            {health.status !== 'OK' && (
-              <details className="mt-3 text-xs text-slate-500">
-                <summary className="cursor-pointer">Technischen Grund anzeigen</summary>
-                <p className="mt-2 break-all">{health.reason}</p>
-              </details>
-            )}
-          </div>
+            </section>
+          ) : null}
+        </div>
+        {warrantQuote && (
+          <p className="mt-2 text-xs text-slate-400">
+            Verlaufsabweichung: nicht beurteilbar. Diese Ansichten prüfen keine zeitlich
+            vergleichbaren Kurspaare.
+          </p>
         )}
 
         {loading && <p className="mt-4 text-sm text-slate-400">Alerts werden geladen…</p>}

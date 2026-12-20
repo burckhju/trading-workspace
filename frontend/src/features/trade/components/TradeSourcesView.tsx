@@ -394,12 +394,19 @@ function Plan({
         {v.entry.currency}; Auslöser: {v.entry.trigger ?? missing}
       </p>
       <p>
-        Ungültigkeit: {v.invalidation.stop_price ?? missing}; Regel:{' '}
-        {v.invalidation.invalidation_rule ?? missing}
+        Ungültigkeit: {v.invalidation.stop_price ?? missing}
+        {v.invalidation.price_binding
+          ? ` (${v.invalidation.price_binding.basis === 'WARRANT' ? 'Optionsschein' : 'Basiswert'} · ${v.invalidation.price_binding.currency})`
+          : ''}
+        ; Regel: {v.invalidation.invalidation_rule ?? missing}
       </p>
       {v.targets.map((t) => (
         <p key={t.sequence}>
-          Ziel {t.sequence}: {t.price}; {t.rationale ?? missing}
+          Ziel {t.sequence}: {t.price}
+          {t.price_binding
+            ? ` (${t.price_binding.basis === 'WARRANT' ? 'Optionsschein' : 'Basiswert'} · ${t.price_binding.currency})`
+            : ''}
+          ; {t.rationale ?? missing}
         </p>
       ))}
       <p>Risikoannahme: {v.risk_assumptions.thesis_risk}</p>

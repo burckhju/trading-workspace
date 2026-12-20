@@ -13,6 +13,7 @@ from app.features.trade_plan.domain.enums import (
     TradePlanOriginType,
     TradePlanStatus,
 )
+from app.features.trade_position.domain.price_binding import PriceBinding
 
 
 class EntryPlanRequest(BaseModel):
@@ -28,12 +29,14 @@ class EntryPlanRequest(BaseModel):
 
 
 class InvalidationPlanRequest(BaseModel):
+    price_binding: PriceBinding | None = None
     stop_price: Decimal | None = None
     invalidation_rule: str | None = Field(default=None, max_length=4000)
     rationale: str | None = Field(default=None, max_length=4000)
 
 
 class TargetRequest(BaseModel):
+    price_binding: PriceBinding | None = None
     sequence: int = Field(gt=0)
     price: Decimal = Field(gt=0)
     rationale: str | None = Field(default=None, max_length=4000)
@@ -103,12 +106,14 @@ class EntryPlanResponse(BaseModel):
 
 
 class InvalidationPlanResponse(BaseModel):
+    price_binding: PriceBinding | None = None
     stop_price: Decimal | None
     invalidation_rule: str | None
     rationale: str | None
 
 
 class TargetResponse(BaseModel):
+    price_binding: PriceBinding | None = None
     sequence: int
     price: Decimal
     rationale: str | None

@@ -4,6 +4,7 @@ import { Link, UNSAFE_DataRouterContext, useNavigate, useSearchParams } from 're
 import { MarketApiError } from '../../market/services/http';
 import { PendingNavigationGuard } from '../../../components/PendingNavigationGuard';
 import { TradePlanContentForm } from '../forms/TradePlanContentForm';
+import { useRulePriceAxes } from '../forms/useRulePriceAxes';
 import { createEmptyTradePlanContent } from '../forms/content';
 import { tradePlanApiClient } from '../services/client';
 import { loadTradePlanOrigin, type TradePlanCreationContext } from '../services/originContext';
@@ -19,6 +20,7 @@ function CreateTradePlanForm() {
   const contextKey = searchParams.toString();
   const [origin, setOrigin] = useState<TradePlanCreationContext | null>(null);
   const [warrantId, setWarrantId] = useState('');
+  const priceAxes = useRulePriceAxes(warrantId, origin?.underlying ?? null);
   const [content, setContent] = useState<TradePlanContentRequest>(createEmptyTradePlanContent);
   const [loading, setLoading] = useState(true);
   const [contextError, setContextError] = useState<string | null>(null);
@@ -288,6 +290,18 @@ function CreateTradePlanForm() {
                 onChange={(event) => {
                   dirty.current = true;
                   setWarrantId(event.target.value);
+                  setContent((current) => ({
+                    ...current,
+                    invalidation:
+                      current.invalidation.price_binding?.basis === 'WARRANT'
+                        ? { ...current.invalidation, price_binding: null }
+                        : current.invalidation,
+                    targets: current.targets.map((target) =>
+                      target.price_binding?.basis === 'WARRANT'
+                        ? { ...target, price_binding: null }
+                        : target,
+                    ),
+                  }));
                 }}
                 className="w-full rounded-lg border border-slate-700 bg-slate-950 px-3 py-2"
               >
@@ -309,6 +323,7 @@ function CreateTradePlanForm() {
             </label>
             <TradePlanContentForm
               value={content}
+              priceAxes={priceAxes}
               disabled={busy}
               currencyHint={
                 initializedCurrency.current === null ||

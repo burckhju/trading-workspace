@@ -80,6 +80,10 @@ test("two warrants on one underlying retain independent plans through purchase c
     await page.getByLabel("Einstiegspreis").fill(String(4 + index));
     await page.getByLabel("Technischer Stop").fill("3");
     await page.getByLabel("Kursziel 1", { exact: true }).fill("8");
+    await page.getByLabel("Instrument für Stop", { exact: true }).selectOption("WARRANT");
+    await page.getByLabel("Währung für Stop", { exact: true }).fill("EUR");
+    await page.getByLabel("Instrument für Kursziel 1", { exact: true }).selectOption("WARRANT");
+    await page.getByLabel("Währung für Kursziel 1", { exact: true }).fill("EUR");
     await page.getByLabel("Risikoannahme").fill("Synthetic risk");
     const result = page.waitForResponse(
       (r) =>

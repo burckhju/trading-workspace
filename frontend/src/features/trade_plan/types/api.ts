@@ -1,3 +1,5 @@
+import type { PriceBinding } from '../../trade/types/api';
+
 export type Uuid = string;
 export type IsoDateTime = string;
 
@@ -24,12 +26,14 @@ export interface EntryPlanRequest {
 }
 
 export interface InvalidationPlanRequest {
+  price_binding?: PriceBinding | null;
   stop_price?: string | number | null;
   invalidation_rule?: string | null;
   rationale?: string | null;
 }
 
 export interface TargetRequest {
+  price_binding?: PriceBinding | null;
   sequence: number;
   price: string | number;
   rationale?: string | null;
@@ -88,12 +92,14 @@ export interface EntryPlanResponse {
 }
 
 export interface InvalidationPlanResponse {
+  price_binding?: PriceBinding | null;
   stop_price: string | null;
   invalidation_rule: string | null;
   rationale: string | null;
 }
 
 export interface TargetResponse {
+  price_binding?: PriceBinding | null;
   sequence: number;
   price: string;
   rationale: string | null;

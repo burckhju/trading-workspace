@@ -23,6 +23,7 @@ from app.features.position_monitoring.service.health import (
 from app.features.position_monitoring.service.subjects import (
     MonitoringSubject,
     MonitoringSubjectResolution,
+    SqlAlchemyMonitoringSubjectReader,
 )
 
 NOW = datetime(2026, 9, 6, 12, 0, tzinfo=UTC)
@@ -60,7 +61,9 @@ class _Reader:
     def __init__(self, resolution):
         self._resolution = resolution
 
-    async def list_resolutions(self):
+    async def list_resolutions(self, *, data_health_trade_id):
+        assert self._resolution.subject is not None
+        assert data_health_trade_id == self._resolution.subject.trade_id
         return (self._resolution,)
 
 
@@ -175,7 +178,9 @@ async def test_health_reports_current_completed_daily_data(monkeypatch) -> None:
 
 
 @pytest.mark.asyncio
-async def test_health_reports_stale_without_turning_it_into_trading_alert(monkeypatch) -> None:
+async def test_health_reports_stale_without_turning_it_into_trading_alert(
+    monkeypatch,
+) -> None:
     result = await _health(
         monkeypatch,
         _Provider(_daily_result(trading_date=date(2026, 9, 1))),
@@ -225,7 +230,8 @@ async def test_does_not_attach_an_invalid_price_to_the_selected_basis(monkeypatc
         "quality": {"quality_status": QualityStatus.SUSPICIOUS},
     }
     result = await _health(
-        monkeypatch, _Provider(replace(daily, data=replace(daily.data, **changes[problem])))
+        monkeypatch,
+        _Provider(replace(daily, data=replace(daily.data, **changes[problem]))),
     )
     assert result.status is MonitoringHealthStatus.ERROR
     assert result.reason == reason
@@ -239,3 +245,41 @@ async def test_provider_disabled_preserves_selected_basis(monkeypatch):
     assert result.reason == "MARKET_DATA_PROVIDER_UNAVAILABLE"
     assert result.basis.listing_id == LISTING_ID
     assert result.daily_price is None
+
+
+@pytest.mark.asyncio
+async def test_address_resolves_exact_open_trade_without_reading_plan_or_management() -> None:
+    position_id, trade_id, workspace_id, mapping_id = [uuid4() for _ in range(4)]
+    position = SimpleNamespace(id=position_id)
+    trade = SimpleNamespace(id=trade_id, workspace_id=workspace_id, trade_plan_version_id=uuid4())
+    warrant = SimpleNamespace(
+        id=uuid4(),
+        underlying_id=UNDERLYING_ID,
+        isin="DE000TEST1234",
+        wkn="TEST12",
+        display_name="Test-Optionsschein",
+    )
+
+    class Session:
+        async def execute(self, statement):
+            assert trade_id in statement.compile().params.values()
+            return SimpleNamespace(all=lambda: [(position, trade, warrant)])
+
+        async def scalar(self, statement):
+            assert workspace_id in statement.compile().params.values()
+            if UNDERLYING_ID in statement.compile().params.values():
+                return SimpleNamespace(id=LISTING_ID, currency_code="EUR", ticker="APC")
+            assert LISTING_ID in statement.compile().params.values()
+            return SimpleNamespace(id=mapping_id)
+
+    class RejectRuleReads:
+        async def list_effective_for_trade(self, _trade_id):
+            raise AssertionError("price health must not use a Stop or Ziel rule")
+
+    reader = SqlAlchemyMonitoringSubjectReader(Session())
+    reader._management_events = RejectRuleReads()
+    (resolution,) = await reader.list_resolutions(data_health_trade_id=trade_id)
+    assert resolution.issue is None
+    assert resolution.subject.listing_id == LISTING_ID
+    assert resolution.subject.mapping_id == mapping_id
+    assert resolution.subject.rules == ()

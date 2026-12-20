@@ -145,10 +145,11 @@ async def test_planning_context_reads_historical_plan_version() -> None:
 
     version = SimpleNamespace(
         id=version_id,
-        invalidation=SimpleNamespace(stop_price=Decimal("95.00")),
+        invalidation=SimpleNamespace(stop_price=Decimal("95.00"), price_binding=None),
         targets=(
-            SimpleNamespace(price=Decimal("110.00")),
-            SimpleNamespace(price=Decimal("120.00")),
+            SimpleNamespace(price=Decimal("110.00"), price_binding=None),
+            SimpleNamespace(price=Decimal("120.00"), price_binding=None),
+            SimpleNamespace(price=Decimal("2.50"), price_binding=object()),
         ),
     )
 

@@ -92,6 +92,7 @@ test("native plan context: full TRIGGER amendment and separate approval preserve
     },
     invalidation: {
       stop_price: "95.12345678901234567890",
+      price_binding: { basis: "UNDERLYING", instrument_id: underlying.id, currency: "EUR" },
       invalidation_rule: "Confirmed close below support",
       rationale: "Original complete invalidation explanation",
     },
@@ -99,16 +100,19 @@ test("native plan context: full TRIGGER amendment and separate approval preserve
       {
         sequence: 1,
         price: "110.12345678901234567890",
+        price_binding: { basis: "UNDERLYING", instrument_id: underlying.id, currency: "EUR" },
         rationale: "First original target explanation",
       },
       {
         sequence: 2,
         price: "120.12345678901234567890",
+        price_binding: { basis: "UNDERLYING", instrument_id: underlying.id, currency: "EUR" },
         rationale: "Second original target explanation",
       },
       {
         sequence: 3,
         price: "130.12345678901234567890",
+        price_binding: { basis: "UNDERLYING", instrument_id: underlying.id, currency: "EUR" },
         rationale: "Third original target explanation",
       },
     ],

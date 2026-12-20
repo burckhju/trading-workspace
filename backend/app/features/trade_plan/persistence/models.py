@@ -7,6 +7,7 @@ from decimal import Decimal
 from uuid import UUID
 
 from sqlalchemy import (
+    JSON,
     CheckConstraint,
     DateTime,
     ForeignKey,
@@ -84,6 +85,7 @@ class TradePlanVersionModel(Base):
     entry_rationale: Mapped[str | None] = mapped_column(Text)
 
     stop_price: Mapped[Decimal | None] = mapped_column(Numeric(24, 10))
+    stop_price_binding: Mapped[dict[str, str] | None] = mapped_column(JSON(none_as_null=True))
     invalidation_rule: Mapped[str | None] = mapped_column(Text)
     invalidation_rationale: Mapped[str | None] = mapped_column(Text)
 
@@ -118,6 +120,7 @@ class TradePlanTargetModel(Base):
     )
     sequence: Mapped[int] = mapped_column(Integer, nullable=False)
     price: Mapped[Decimal] = mapped_column(Numeric(24, 10), nullable=False)
+    price_binding: Mapped[dict[str, str] | None] = mapped_column(JSON(none_as_null=True))
     rationale: Mapped[str | None] = mapped_column(Text)
 
 

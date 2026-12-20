@@ -1,5 +1,11 @@
 import type { TradePlanDetailResponse, TradePlanVersionResponse } from '../types/api';
 
+function bindingLabel(binding: TradePlanVersionResponse['invalidation']['price_binding']) {
+  return binding
+    ? `${binding.basis === 'WARRANT' ? 'Optionsschein' : 'Basiswert'} · ${binding.currency}`
+    : 'Kursbezug ungeklärt';
+}
+
 function Value({ label, value }: { label: string; value?: string | null }) {
   return (
     <div className="min-w-0">
@@ -44,6 +50,12 @@ export function TradePlanVersionContent({ version }: { version: TradePlanVersion
         <h3 className="font-semibold">Stop und Invalidierung</h3>
         <dl className="mt-3 grid gap-4 text-sm sm:grid-cols-2 lg:grid-cols-3">
           <Value label="Technischer Stop" value={version.invalidation.stop_price} />
+          {version.invalidation.stop_price && (
+            <Value
+              label="Kursbezug für Stop"
+              value={bindingLabel(version.invalidation.price_binding)}
+            />
+          )}
           <Value label="Invalidierungsregel" value={version.invalidation.invalidation_rule} />
           <Value label="Invalidierungsbegründung" value={version.invalidation.rationale} />
         </dl>
@@ -54,7 +66,7 @@ export function TradePlanVersionContent({ version }: { version: TradePlanVersion
           {version.targets.map((target) => (
             <li key={target.sequence} className="rounded-lg border border-slate-800 p-3">
               <p className="font-medium">
-                Kursziel {target.sequence} · {target.price}
+                Kursziel {target.sequence} · {target.price} · {bindingLabel(target.price_binding)}
               </p>
               {target.rationale && (
                 <p className="mt-1 whitespace-pre-wrap break-words text-slate-300">

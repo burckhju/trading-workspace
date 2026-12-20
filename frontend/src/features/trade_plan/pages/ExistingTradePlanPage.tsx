@@ -20,6 +20,7 @@ import {
 } from '../components/TradePlanVersionContent';
 import { tradePlanContentFromVersion } from '../forms/content';
 import { TradePlanContentForm } from '../forms/TradePlanContentForm';
+import { useRulePriceAxes } from '../forms/useRulePriceAxes';
 import { tradePlanApiClient } from '../services/client';
 import {
   planOriginHintError,
@@ -231,6 +232,10 @@ export function ExistingTradePlanPage({
     activeContext.current = { key: contextKey, revision: activeContext.current.revision + 1 };
   }
   const activeSnapshot = !parameterError && snapshot?.contextKey === contextKey ? snapshot : null;
+  const priceAxes = useRulePriceAxes(
+    activeSnapshot?.detail.plan.warrant_id ?? '',
+    activeSnapshot?.underlying ?? null,
+  );
   const activeEditor = editor?.contextKey === contextKey ? editor : null;
   dirty.current = Boolean(
     activeEditor &&
@@ -795,6 +800,7 @@ export function ExistingTradePlanPage({
                 </p>
                 <TradePlanContentForm
                   value={activeEditor.content}
+                  priceAxes={priceAxes}
                   disabled={busy}
                   onChange={(content) => setEditor({ ...activeEditor, content })}
                 />

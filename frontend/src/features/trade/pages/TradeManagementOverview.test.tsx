@@ -1,5 +1,5 @@
 import { act, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
-import { useState } from 'react';
+import { type ReactNode, useState } from 'react';
 import { createMemoryRouter, RouterProvider } from 'react-router-dom';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 
@@ -23,7 +23,9 @@ vi.mock('../../operational_workspace', () => ({
   ),
 }));
 vi.mock('../../alert/components/PositionRiskPanel', () => ({ PositionRiskPanel: () => null }));
-vi.mock('../../alert/components/TradeAlertsPanel', () => ({ TradeAlertsPanel: () => null }));
+vi.mock('../../alert/components/TradeAlertsPanel', () => ({
+  TradeAlertsPanel: ({ warrantQuote }: { warrantQuote?: ReactNode }) => warrantQuote,
+}));
 vi.mock('../components/AdditionalPurchasePanel', () => ({ AdditionalPurchasePanel: () => null }));
 vi.mock('../components/TradeCancellationPanel', () => ({ TradeCancellationPanel: () => null }));
 vi.mock('../components/TradeSourcesView', () => ({
@@ -280,6 +282,23 @@ describe('UX2-B host overview and independent valuation readback', () => {
       expect(overview.queryByText(rawLabel)).not.toBeInTheDocument();
     }
     expect(overview.queryByText(/8\.123,45|812,345|7\.123,45/)).not.toBeInTheDocument();
+  });
+
+  it('shares one validated valuation read with the independent warrant quote view', async () => {
+    const router = show();
+    await quoted();
+    await act(async () => {
+      await router.navigate('/trade-management?trade_id=trade-a#trade-risk');
+    });
+    const quote = within(screen.getByRole('region', { name: 'Optionsschein · Bewertungskurs' }));
+    expect(quote.getByText('2,51 EUR')).toBeInTheDocument();
+    expect(quote.getByText(/kein Nachweis einer Stop-/)).toBeInTheDocument();
+    await act(async () => {
+      await router.navigate('/trade-management?trade_id=trade-a#trade-overview');
+    });
+    await quoted();
+    expect(api.productValuation).toHaveBeenCalledOnce();
+    expect(api.position).toHaveBeenCalledOnce();
   });
 
   it('waits for the validated product identity before requesting valuation', async () => {
