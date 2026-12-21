@@ -313,6 +313,23 @@ class MarketDataRefreshRuntime:
                                 ),
                             )
                         )
+                    # A user-enabled Frankfurt setup can establish the first verified
+                    # quotation currency required by Vontobel. Keep Vontobel ahead of gettex.
+                    if (
+                        self.settings.auto_configure
+                        and self.container.frankfurt is not None
+                        and self.container.frankfurt.settings.source_mode
+                        is FrankfurtSourceMode.PUBLIC_WEBSITE
+                    ):
+                        key = f"FRANKFURT_MAPPING:{item.id}"
+                        schedule.append(
+                            (
+                                key,
+                                item,
+                                self.settings.discovery_interval_seconds,
+                                partial(self._configure_frankfurt, item),
+                            )
+                        )
                     if (
                         self.settings.vontobel_setup_enabled
                         and self.container.vontobel is not None
@@ -334,21 +351,6 @@ class MarketDataRefreshRuntime:
                                 item,
                                 self.settings.discovery_interval_seconds,
                                 partial(self._configure_gettex, item, gettex_isins),
-                            )
-                        )
-                    if (
-                        self.settings.auto_configure
-                        and self.container.frankfurt is not None
-                        and self.container.frankfurt.settings.source_mode
-                        is FrankfurtSourceMode.PUBLIC_WEBSITE
-                    ):
-                        key = f"FRANKFURT_MAPPING:{item.id}"
-                        schedule.append(
-                            (
-                                key,
-                                item,
-                                self.settings.discovery_interval_seconds,
-                                partial(self._configure_frankfurt, item),
                             )
                         )
                     if item.id in issuer_ids:
