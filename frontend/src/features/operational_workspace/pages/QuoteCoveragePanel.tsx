@@ -537,7 +537,11 @@ export function QuoteCoveragePanel({ warrantId }: { warrantId?: string }) {
                             </p>
                             <p>Letzte Prüfung: {date(job.checked_at)}</p>
                             <p>Nächste Prüfung frühestens: {date(job.next_run_at)}</p>
-                            {job.reason && <p className="text-xs">{refreshReasonLabels[job.reason] ?? job.reason}</p>}
+                            {job.reason && (
+                              <p className="text-xs">
+                                {refreshReasonLabels[job.reason] ?? job.reason}
+                              </p>
+                            )}
                           </div>
                         ))
                       ) : (
