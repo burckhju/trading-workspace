@@ -219,19 +219,27 @@ def test_saved_warrants_resume_after_opt_in_and_source_failure_and_hsbc_review_s
                         )
                         for key in runtime.jobs
                     )
+                    # One upstream HTTP 503; the other products reuse the shared
+                    # scan cooldown, rather than retrying or claiming no listing.
+                    statuses = []
                     for (product_id, _), isin in zip(scopes, SYNTHETIC_ISINS, strict=True):
                         job = runtime.jobs[f"GETTEX_MAPPING:{product_id}:{isin}"]
-                        assert job["status"] == "ERROR"
+                        status = job["status"]
+                        statuses.append(status)
                         assert job["checked_at"] and job["next_run_at"] > job["checked_at"]
-                    detail = await client.get(
-                        "/api/v1/market-data/warrants/quote-coverage",
-                        params={"warrant_id": scopes[0][0]},
-                    )
-                    assert detail.status_code == 200, detail.text
-                    assert (
-                        "GETTEX_DISCOVERY_SOURCE_ERROR"
-                        in detail.json()["items"][0]["discovery_reasons"]
-                    )
+                        detail = await client.get(
+                            "/api/v1/market-data/warrants/quote-coverage",
+                            params={"warrant_id": product_id},
+                        )
+                        assert detail.status_code == 200, detail.text
+                        reason = (
+                            "GETTEX_DISCOVERY_SOURCE_ERROR"
+                            if status == "ERROR"
+                            else "GETTEX_DISCOVERY_RATE_LIMITED"
+                        )
+                        assert reason in detail.json()["items"][0]["discovery_reasons"]
+                    assert statuses.count("ERROR") == 1
+                    assert statuses.count("DEFERRED") == len(scopes) - 1
                     first = await coverage(client)
                     assert all(
                         row["source_health"] == "NO_VERIFIED_QUOTE_SOURCE" for row in first.values()

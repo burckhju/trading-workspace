@@ -161,3 +161,95 @@ async def test_selector_rejects_non_open_or_foreign_position():
         )
     repository.active_for_position.assert_not_awaited()
     repository.add.assert_not_awaited()
+
+
+def test_new_source_ranks_verified_vontobel_only_over_comparable_venues():
+    venue, issuer = candidate(), candidate(MarketDataProvider.VONTOBEL_MARKETS)
+    decision = choose_position_quote_source((venue, issuer), prefer_verified_issuer=True)
+
+    assert decision.selected == issuer
+    assert set(decision.candidates) == {venue, issuer}
+    assert decision.reason == "PREFERRED_VERIFIED_ISSUER_ROUTE"
+
+
+@pytest.mark.parametrize(
+    "extra",
+    [
+        candidate(MarketDataProvider.VONTOBEL_MARKETS),
+        candidate(MarketDataProvider.GETTEX_DELAYED, currency="USD"),
+        candidate(MarketDataProvider.JPMORGAN),
+    ],
+)
+def test_new_source_does_not_rank_across_uncertain_identity_currency_or_issuer(extra):
+    venue, issuer = candidate(), candidate(MarketDataProvider.VONTOBEL_MARKETS)
+    decision = choose_position_quote_source((venue, issuer, extra), prefer_verified_issuer=True)
+
+    assert decision.status is PositionQuoteSourceSelectionStatus.AMBIGUOUS_SOURCE
+
+
+def test_new_source_respects_explicit_venue_and_currency_constraints():
+    venue, issuer = candidate(), candidate(MarketDataProvider.VONTOBEL_MARKETS)
+    assert (
+        choose_position_quote_source(
+            (venue, issuer),
+            prefer_verified_issuer=True,
+            preferred_listing_id=venue.listing_id,
+        ).selected
+        == venue
+    )
+    assert (
+        choose_position_quote_source(
+            (venue, issuer), prefer_verified_issuer=True, expected_currency="USD"
+        ).status
+        is PositionQuoteSourceSelectionStatus.NO_VERIFIED_QUOTE_SOURCE
+    )
+
+
+@pytest.mark.asyncio
+async def test_selector_ranks_only_new_unbound_positions_and_keeps_saved_source():
+    venue, issuer = candidate(), candidate(MarketDataProvider.VONTOBEL_MARKETS)
+    repository = SimpleNamespace(
+        lock_open_position=AsyncMock(return_value=True),
+        active_for_position=AsyncMock(return_value=None),
+        verified_candidates=AsyncMock(return_value=(venue,)),
+        add=AsyncMock(),
+        supersede=AsyncMock(),
+    )
+    selector = PositionQuoteSourceSelector(repository, {venue.provider, issuer.provider})
+    ids = dict(workspace_id=uuid4(), position_id=uuid4(), warrant_id=uuid4())
+    existing = await selector.select_once(**ids)
+    assert existing.provider == venue.provider.value
+
+    repository.verified_candidates.return_value = (venue, issuer)
+    repository.active_for_position.return_value = existing
+    assert (await selector.reconcile(**ids)).selection is existing
+
+    repository.active_for_position.return_value = None
+    ids["position_id"] = uuid4()
+    newly_bound = await selector.select_once(**ids)
+    assert newly_bound.provider == issuer.provider.value
+    assert newly_bound.evidence["route_selection_reason"] == "PREFERRED_VERIFIED_ISSUER_ROUTE"
+    assert newly_bound.evidence["prefer_verified_issuer"] is True
+
+
+@pytest.mark.asyncio
+async def test_new_unbound_selection_keeps_ranking_on_later_reconciliation():
+    venue, issuer = candidate(), candidate(MarketDataProvider.VONTOBEL_MARKETS)
+    repository = SimpleNamespace(
+        lock_open_position=AsyncMock(return_value=True),
+        active_for_position=AsyncMock(return_value=None),
+        verified_candidates=AsyncMock(return_value=()),
+        add=AsyncMock(),
+        supersede=AsyncMock(),
+    )
+    selector = PositionQuoteSourceSelector(repository, {venue.provider, issuer.provider})
+    ids = dict(workspace_id=uuid4(), position_id=uuid4(), warrant_id=uuid4())
+    initial = await selector.select_once(**ids)
+    assert initial.selection_status == "NO_VERIFIED_QUOTE_SOURCE"
+    repository.active_for_position.return_value = initial
+    repository.verified_candidates.return_value = (venue, issuer)
+
+    result = await selector.reconcile(**ids)
+    assert result.selection is not None
+    assert result.selection.provider == issuer.provider.value
+    repository.supersede.assert_awaited_once()

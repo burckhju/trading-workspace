@@ -12,13 +12,22 @@ from app.features.market_data.domain.position_quote_source import (
     PositionQuoteSourceDecision,
     PositionQuoteSourceSelectionStatus,
 )
-from app.features.market_data.persistence.models import PositionQuoteSourceSelectionModel
+from app.features.market_data.persistence.models import (
+    PositionQuoteSourceSelectionModel,
+)
 from app.features.market_data.persistence.position_quote_source import (
     PositionQuoteSourceSelectionRepository,
 )
 
 POSITION_QUOTE_SOURCE_POLICY_V1 = "POSITION_QUOTE_SOURCE_POLICY_V1"
 AUTO_SELECTION_POLICY = "VERIFIED_ROUTE_RECONCILIATION_V1"
+_ISSUER_FIRST_VENUE_PROVIDERS = frozenset(
+    {
+        MarketDataProvider.BOERSE_STUTTGART_DELAYED,
+        MarketDataProvider.FRANKFURT_QUOTES,
+        MarketDataProvider.GETTEX_DELAYED,
+    }
+)
 _RETRYABLE_REASONS = frozenset(
     {
         "NO_VERIFIED_QUOTE_SOURCE",
@@ -47,8 +56,9 @@ def choose_position_quote_source(
     *,
     preferred_listing_id: UUID | None = None,
     expected_currency: str | None = None,
+    prefer_verified_issuer: bool = False,
 ) -> PositionQuoteSourceDecision:
-    """Choose only when verified evidence leaves exactly one eligible route."""
+    """Choose a unique route, optionally ranking a vetted issuer first for new positions."""
 
     eligible = list(candidates)
     if expected_currency is not None:
@@ -97,6 +107,31 @@ def choose_position_quote_source(
             "NO_VERIFIED_QUOTE_SOURCE",
             (),
         )
+    if (
+        prefer_verified_issuer
+        and preferred_listing_id is None
+        and len(ordered) > 1
+        and len({candidate.currency for candidate in ordered}) == 1
+    ):
+        # Vontobel is the configured direct provider with timestamped quote
+        # support. Do not rank time-uncertain issuer indications or introduce
+        # automatic priority among providers by their names.
+        issuer_routes = tuple(
+            candidate
+            for candidate in ordered
+            if candidate.provider is MarketDataProvider.VONTOBEL_MARKETS
+            and candidate.provider_exchange_code == "ISSUER"
+        )
+        if len(issuer_routes) == 1 and all(
+            candidate == issuer_routes[0] or candidate.provider in _ISSUER_FIRST_VENUE_PROVIDERS
+            for candidate in ordered
+        ):
+            return PositionQuoteSourceDecision(
+                PositionQuoteSourceSelectionStatus.SELECTED,
+                "PREFERRED_VERIFIED_ISSUER_ROUTE",
+                ordered,
+                issuer_routes[0],
+            )
     if len(ordered) != 1:
         return PositionQuoteSourceDecision(
             PositionQuoteSourceSelectionStatus.AMBIGUOUS_SOURCE,
@@ -151,6 +186,7 @@ class PositionQuoteSourceSelector:
             preferred_listing_id=preferred_listing_id,
             expected_currency=expected_currency,
             selected_at=selected_at,
+            prefer_verified_issuer=preferred_listing_id is None,
         )
 
     async def reconcile(
@@ -222,6 +258,11 @@ class PositionQuoteSourceSelector:
             previous=old,
             candidates=candidates,
             automatic=True,
+            prefer_verified_issuer=(
+                old is not None
+                and old.selection_status != "SELECTED"
+                and old.evidence.get("prefer_verified_issuer") is True
+            ),
         )
         return SourceReconciliation(
             new,
@@ -249,6 +290,7 @@ class PositionQuoteSourceSelector:
         previous: PositionQuoteSourceSelectionModel | None = None,
         candidates: tuple[PositionQuoteSourceCandidate, ...] | None = None,
         automatic: bool = False,
+        prefer_verified_issuer: bool = False,
     ) -> PositionQuoteSourceSelectionModel:
         if candidates is None:
             candidates = await self.repository.verified_candidates(workspace_id, warrant_id)
@@ -259,6 +301,7 @@ class PositionQuoteSourceSelector:
             allowed_candidates,
             preferred_listing_id=preferred_listing_id,
             expected_currency=expected_currency,
+            prefer_verified_issuer=prefer_verified_issuer,
         )
         if candidates and not allowed_candidates:
             decision = PositionQuoteSourceDecision(
@@ -280,7 +323,9 @@ class PositionQuoteSourceSelector:
             if when < old_time:
                 raise ValueError("SELECTION_CLOCK_MOVED_BACKWARDS")
 
-        def candidate_evidence(candidate: PositionQuoteSourceCandidate) -> dict[str, object]:
+        def candidate_evidence(
+            candidate: PositionQuoteSourceCandidate,
+        ) -> dict[str, object]:
             return {
                 "provider": candidate.provider.value,
                 "listing_id": str(candidate.listing_id),
@@ -294,7 +339,7 @@ class PositionQuoteSourceSelector:
                 "provider_exchange_code": candidate.provider_exchange_code,
             }
 
-        evidence = {
+        evidence: dict[str, object] = {
             "warrant_id": str(warrant_id),
             "preferred_listing_id": (
                 str(preferred_listing_id) if preferred_listing_id is not None else None
@@ -313,6 +358,10 @@ class PositionQuoteSourceSelector:
             "actor": "MARKET_DATA_REFRESH" if automatic else "POSITION_CREATION",
             "previous_selection_id": str(previous.id) if previous else None,
         }
+        if prefer_verified_issuer:
+            # Only rows originating in the new-position workflow may opt a
+            # later negative-decision reconciliation into this ranking policy.
+            evidence["prefer_verified_issuer"] = True
         # Keep repeated decisions idempotent; changed candidate evidence gets an
         # audited successor even if the outcome is still ambiguous or missing.
         if (
@@ -342,7 +391,7 @@ class PositionQuoteSourceSelector:
             workspace_id=workspace_id,
             position_id=position_id,
             warrant_listing_id=selected.listing_id if selected is not None else None,
-            warrant_provider_mapping_id=selected.mapping_id if selected is not None else None,
+            warrant_provider_mapping_id=(selected.mapping_id if selected is not None else None),
             provider=selected.provider.value if selected is not None else None,
             identity_key=selected.identity_key if selected is not None else None,
             mapping_version=selected.mapping_version if selected is not None else None,

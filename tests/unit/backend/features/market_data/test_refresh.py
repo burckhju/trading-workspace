@@ -10,7 +10,10 @@ import httpx
 import pytest
 from fastapi.testclient import TestClient
 from pydantic import ValidationError
-from tests.unit.backend.providers.frankfurt_quotes.test_public import public_settings, wire
+from tests.unit.backend.providers.frankfurt_quotes.test_public import (
+    public_settings,
+    wire,
+)
 from tests.unit.backend.providers.frankfurt_quotes.test_schema import NOW
 from tests.unit.backend.providers.vontobel_markets.test_adapter import _html, _identity
 
@@ -19,7 +22,10 @@ from app.core.config.settings import MarketDataRefreshSettings, VontobelMarketsS
 from app.core.di import ApplicationContainer
 from app.features.market_data.service import refresh as module
 from app.features.market_data.service.refresh import MarketDataRefreshRuntime
-from app.features.market_data.service.refresh_catalog import RefreshInstrument, read_catalog
+from app.features.market_data.service.refresh_catalog import (
+    RefreshInstrument,
+    read_catalog,
+)
 from app.features.market_data.service.types import WarrantQuoteRequest
 from app.main import create_application
 from app.providers.frankfurt_quotes.client import FrankfurtSnapshotClient
@@ -73,7 +79,12 @@ async def test_catalog_schedule_rechecks_new_instruments_and_keeps_independent_i
 @pytest.mark.asyncio
 @pytest.mark.parametrize(
     ("general", "gettex_override", "expect_gettex"),
-    [(False, None, False), (True, None, True), (False, True, True), (True, False, False)],
+    [
+        (False, None, False),
+        (True, None, True),
+        (False, True, True),
+        (True, False, False),
+    ],
 )
 async def test_gettex_switch_only_changes_gettex_mapping_jobs(
     monkeypatch, general, gettex_override, expect_gettex
@@ -190,7 +201,10 @@ async def test_gettex_staggered_publication_rechecks_once_after_the_file_cooldow
 @pytest.mark.asyncio
 async def test_item_errors_are_isolated_and_disabled_scheduler_is_inert(monkeypatch):
     value = runtime()
-    items = [RefreshInstrument(uuid4(), "One", None), RefreshInstrument(uuid4(), "Two", None)]
+    items = [
+        RefreshInstrument(uuid4(), "One", None),
+        RefreshInstrument(uuid4(), "Two", None),
+    ]
     monkeypatch.setattr(module, "read_catalog", AsyncMock(return_value=(items, [])))
     value._warrant = AsyncMock(side_effect=[ValueError("ISIN_REQUIRED"), {"reason": "OK"}])
     await value.run_once()
@@ -207,7 +221,9 @@ async def test_item_errors_are_isolated_and_disabled_scheduler_is_inert(monkeypa
 
 
 @pytest.mark.asyncio
-async def test_overlapping_cycles_and_cancellation_do_not_duplicate_or_hide_work(monkeypatch):
+async def test_overlapping_cycles_and_cancellation_do_not_duplicate_or_hide_work(
+    monkeypatch,
+):
     value = runtime()
     catalog = AsyncMock(side_effect=asyncio.CancelledError)
     monkeypatch.setattr(module, "read_catalog", catalog)
@@ -458,7 +474,9 @@ async def test_background_replica_does_not_run_without_leader_lock():
 
 
 @pytest.mark.asyncio
-async def test_scheduler_observes_frankfurt_cooldown_after_response_and_failure(monkeypatch):
+async def test_scheduler_observes_frankfurt_cooldown_after_response_and_failure(
+    monkeypatch,
+):
     value = runtime()
     value.container = SimpleNamespace(
         frankfurt=SimpleNamespace(
@@ -473,7 +491,9 @@ async def test_scheduler_observes_frankfurt_cooldown_after_response_and_failure(
 
 
 @pytest.mark.asyncio
-async def test_open_positions_are_first_and_entire_queue_is_visible_before_network(monkeypatch):
+async def test_open_positions_are_first_and_entire_queue_is_visible_before_network(
+    monkeypatch,
+):
     value = runtime()
     catalog_only = RefreshInstrument(uuid4(), "Catalog", "DE000HM4EB12")
     held = RefreshInstrument(uuid4(), "Held", "DE000VH2LU21", held=True)
@@ -525,3 +545,27 @@ async def test_discovery_reports_safe_frankfurt_reason_instead_of_opaque_excepti
     assert value.jobs["mapping"]["reason"] == "FRANKFURT_ISIN_INVALID"
     assert value.jobs["mapping"]["status"] == "ERROR"
     assert value.current_job is None
+
+
+@pytest.mark.asyncio
+async def test_gettex_discovery_rate_limit_waits_without_claiming_no_match():
+    from app.features.market_data.domain.enums import MarketDataProvider
+    from app.features.market_data.service.errors import MarketDataRateLimitError
+
+    value = runtime()
+    item = RefreshInstrument(uuid4(), "Synthetic", "DE000SYN0013")
+    key = f"GETTEX_MAPPING:{item.id}:{item.isin}"
+    operation = AsyncMock(
+        side_effect=MarketDataRateLimitError(
+            "GETTEX_DELAYED_RATE_LIMITED",
+            provider=MarketDataProvider.GETTEX_DELAYED,
+            retry_after=timedelta(seconds=7150),
+        )
+    )
+    await value._job(key, item, 3600, operation)
+    await value._job(key, item, 3600, operation)
+    operation.assert_awaited_once()
+    assert value.jobs[key]["status"] == "DEFERRED"
+    assert value.jobs[key]["reason"] == "GETTEX_DISCOVERY_RATE_LIMITED"
+    assert value.jobs[key]["retry_after_seconds"] == 7150
+    assert (value.jobs[key]["next_run_at"] - value.jobs[key]["checked_at"]).total_seconds() == 7150

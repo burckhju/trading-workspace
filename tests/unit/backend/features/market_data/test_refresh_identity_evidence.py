@@ -6,13 +6,16 @@ from dataclasses import replace
 from datetime import UTC, datetime, timedelta
 from decimal import Decimal
 from types import SimpleNamespace
+from unittest.mock import AsyncMock
 
 import pytest
 from fastapi import FastAPI
 from httpx import ASGITransport, AsyncClient
 from sqlalchemy import select
 from sqlalchemy.orm import Session
-from tests.unit.backend.features.market_data import test_retained_quotes as retained_tests
+from tests.unit.backend.features.market_data import (
+    test_retained_quotes as retained_tests,
+)
 
 from app.core.config import Settings
 from app.core.config.frankfurt import FrankfurtSourceMode
@@ -324,3 +327,74 @@ async def test_restart_preserves_original_quote_and_history_but_not_process_loca
         if restarted is not None:
             await restarted.stop()
         c.database.engine.dispose()
+
+
+def issuer_runtime(c, clock):
+    provider = MarketDataProvider.VONTOBEL_MARKETS
+    with Session(c.database.engine) as session:
+        mapping = session.scalar(select(WarrantProviderMappingModel))
+        assert mapping is not None
+        mapping.provider = provider
+        mapping.provider_exchange_code = "ISSUER"
+        session.commit()
+    container = ApplicationContainer(
+        settings=Settings(
+            _env_file=None,
+            environment="test",
+            market_data={"refresh": {"enabled": True, "workspace_id": c.request.workspace_id}},
+        ),
+        database=c.database,
+        vontobel=c.provider,
+    )
+    value = MarketDataRefreshRuntime(container, timer=lambda: clock.tick)
+    # This test checks storage and eligibility. Existing shared transport pacing
+    # is covered independently without introducing a real-time test sleep.
+    value.container.quote_flights.set_pacing(provider, AsyncMock())
+    return value
+
+
+def issuer_fresh_result(c, at, age_seconds=5):
+    result = fresh_result(c, at)
+    return replace(
+        result,
+        provider=MarketDataProvider.VONTOBEL_MARKETS,
+        data=replace(
+            result.data,
+            provider_exchange_code="ISSUER",
+            observed_at=at - timedelta(seconds=age_seconds),
+            max_quote_age_seconds=1800,
+        ),
+    )
+
+
+@pytest.mark.asyncio
+async def test_catalog_issuer_needs_holding_and_reuses_fresh_saved_bid(context, clock):
+    c = context
+    value = issuer_runtime(c, clock)
+    item = RefreshInstrument(c.warrant, "Synthetic", retained_tests.ISIN)
+    c.provider.get_warrant_listing_quote.return_value = issuer_fresh_result(c, clock.at)
+    try:
+        idle = await value._warrant(item)
+        assert idle["reason"] == "ISSUER_REFRESH_NOT_HELD"
+        c.provider.get_warrant_listing_quote.assert_not_awaited()
+
+        held = replace(item, held=True)
+        first = await value._warrant(held)
+        assert first["attempted_route_count"] == 1
+        advance(clock)
+        reused = await value._warrant(held)
+        assert reused["attempted_route_count"] == 0
+        assert reused["reused_saved_route_count"] == 1
+        assert reused["source_attempts"][0]["reason"] == "SAVED_FRESH_BID_REUSED"
+        assert reused["quotes"][0]["retrieved_at"] == NOW
+        assert reused["quotes"][0]["observed_at"] == NOW - timedelta(seconds=5)
+        c.provider.get_warrant_listing_quote.assert_awaited_once()
+
+        advance(clock, 900)
+        c.provider.get_warrant_listing_quote.return_value = issuer_fresh_result(c, clock.at)
+        renewed = await value._warrant(held)
+        assert renewed["attempted_route_count"] == 1
+        assert renewed["reused_saved_route_count"] == 0
+        assert c.provider.get_warrant_listing_quote.await_count == 2
+    finally:
+        await value.container.quote_flights.close()

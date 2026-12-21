@@ -211,12 +211,15 @@ function RouteEvidence({ route }: { route: Route }) {
   );
 }
 
-const gettexSetupLabels: Record<string, string> = {
+const refreshReasonLabels: Record<string, string> = {
   GETTEX_ROUTE_SETUP_PENDING: 'Die Prüfung der gettex-Notierung steht aus.',
   GETTEX_ROUTE_SETUP_DISABLED: 'Die gettex-Quelle ist deaktiviert.',
   GETTEX_AUTOMATION_DISABLED: 'Die automatische Einrichtung ist ausgeschaltet.',
   GETTEX_DISCOVERY_DISABLED: 'Die gettex-Quelle ist deaktiviert.',
   GETTEX_DISCOVERY_INVALID_ISIN: 'Für die Prüfung fehlt eine gültige ISIN.',
+  GETTEX_DISCOVERY_RATE_LIMITED: 'gettex drosselt die Abrufe. Die nächste Prüfung wartet.',
+  ISSUER_REFRESH_NOT_HELD: 'Emittentenkurse werden ohne offene Position nicht laufend abgerufen.',
+  SAVED_FRESH_BID_REUSED: 'Ein ausreichend frischer gespeicherter Geldkurs wurde verwendet.',
   GETTEX_DISCOVERY_SOURCE_ERROR: 'Die gettex-Datei konnte nicht geprüft werden.',
   GETTEX_DISCOVERY_UNVERIFIED_PUBLICATION:
     'Eine gettex-Datei enthält keine eindeutig lesbare Kurspublikation.',
@@ -257,7 +260,7 @@ function SingleWarrantCoverage({ item, report }: { item?: Item; report: Report }
       <p>Automatischer Kursabruf: {label(item.refresh_status)}</p>
       {item.discovery_reasons.map((reason) => (
         <p key={reason}>
-          {gettexSetupLabels[reason] ??
+          {refreshReasonLabels[reason] ??
             (reason.startsWith('GETTEX_ROW_')
               ? 'Die geprüfte gettex-Kurszeile ist ungültig.'
               : reason)}
@@ -534,7 +537,11 @@ export function QuoteCoveragePanel({ warrantId }: { warrantId?: string }) {
                             </p>
                             <p>Letzte Prüfung: {date(job.checked_at)}</p>
                             <p>Nächste Prüfung frühestens: {date(job.next_run_at)}</p>
-                            {job.reason && <p className="text-xs">{job.reason}</p>}
+                            {job.reason && (
+                              <p className="text-xs">
+                                {refreshReasonLabels[job.reason] ?? job.reason}
+                              </p>
+                            )}
                           </div>
                         ))
                       ) : (
