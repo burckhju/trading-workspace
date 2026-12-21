@@ -8,7 +8,10 @@ from unittest.mock import AsyncMock
 from uuid import uuid4
 
 import pytest
-from tests.unit.backend.features.market_data.test_refresh import runtime, session_context
+from tests.unit.backend.features.market_data.test_refresh import (
+    runtime,
+    session_context,
+)
 
 from app.core.config.frankfurt import FrankfurtSourceMode
 from app.features.market_data.domain.enums import MappingStatus
@@ -29,7 +32,9 @@ async def test_issuer_jobs_finish_and_repeat_while_exchange_job_is_blocked(monke
     issuer = RefreshInstrument(uuid4(), "Issuer", None, held=True)
     monkeypatch.setattr(module, "read_catalog", AsyncMock(return_value=([exchange, issuer], [])))
     monkeypatch.setattr(
-        module, "read_issuer_route_groups", AsyncMock(return_value=({issuer.id}, {issuer.id}))
+        module,
+        "read_issuer_route_groups",
+        AsyncMock(return_value=({issuer.id}, {issuer.id})),
     )
     exchange_started, issuer_done = asyncio.Event(), asyncio.Event()
     calls = []
@@ -72,7 +77,7 @@ async def test_issuer_jobs_finish_and_repeat_while_exchange_job_is_blocked(monke
 async def test_mixed_mapping_keeps_both_jobs(monkeypatch):
     value = runtime(auto_configure=False)
     value.container = replace(value.container, jpmorgan=object())
-    item = RefreshInstrument(uuid4(), "Mixed", None)
+    item = RefreshInstrument(uuid4(), "Mixed", None, held=True)
     monkeypatch.setattr(module, "read_catalog", AsyncMock(return_value=([item], [])))
     monkeypatch.setattr(
         module, "read_issuer_route_groups", AsyncMock(return_value=({item.id}, set()))
@@ -86,7 +91,7 @@ async def test_mixed_mapping_keeps_both_jobs(monkeypatch):
 @pytest.mark.asyncio
 async def test_unmapped_routes_are_skipped_and_issuer_routes_are_isolated():
     value = runtime(auto_configure=False)
-    item = RefreshInstrument(uuid4(), "Mixed", None)
+    item = RefreshInstrument(uuid4(), "Mixed", None, held=True)
     listings = [SimpleNamespace(id=uuid4(), quotation_currency_code="EUR") for _ in range(4)]
 
     def mapping(index, provider, status=MappingStatus.ACTIVE, validated=True):
@@ -108,7 +113,8 @@ async def test_unmapped_routes_are_skipped_and_issuer_routes_are_isolated():
         scalars=AsyncMock(side_effect=[listings, mappings, listings, mappings])
     )
     value.container = replace(
-        value.container, database=SimpleNamespace(session_context=lambda: session_context(session))
+        value.container,
+        database=SimpleNamespace(session_context=lambda: session_context(session)),
     )
     value._resolver = SimpleNamespace(
         resolve_selected=AsyncMock(return_value=SimpleNamespace(attempts=(), result=None))

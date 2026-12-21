@@ -27,10 +27,19 @@ from app.features.market_data.persistence.models import (
     ProviderInstrumentMappingModel,
     WarrantProviderMappingModel,
 )
-from app.features.market_data.persistence.quote_identity import QuoteIdentity, read_quote_identity
+from app.features.market_data.persistence.quote_identity import (
+    QuoteIdentity,
+    read_quote_identity,
+)
+from app.features.market_data.service.errors import MarketDataRateLimitError
 from app.features.market_data.service.gettex_discovery import discover_gettex_route
 from app.features.market_data.service.issuer_discovery import discover_issuer_route
-from app.features.market_data.service.reference_market_data import ReferenceMappingExpectation
+from app.features.market_data.service.quote_suitability import (
+    assess_indicative_rule_quote,
+)
+from app.features.market_data.service.reference_market_data import (
+    ReferenceMappingExpectation,
+)
 from app.features.market_data.service.refresh_catalog import (
     ISSUER_PROVIDERS,
     RefreshInstrument,
@@ -44,16 +53,37 @@ from app.features.market_data.service.refresh_diagnostics import (
     safe_reason,
 )
 from app.features.market_data.service.refresh_discovery import discover_underlying
-from app.features.market_data.service.source_reconciliation import reconcile_warrant_positions
-from app.features.market_data.service.types import DailyPriceRequest, WarrantQuoteRequest
-from app.features.position_monitoring.service.quote_runtime import build_warrant_quote_resolver
+from app.features.market_data.service.source_reconciliation import (
+    reconcile_warrant_positions,
+)
+from app.features.market_data.service.types import (
+    DailyPriceRequest,
+    WarrantQuoteRequest,
+)
+from app.features.position_monitoring.service.product_valuation import (
+    DEFAULT_MAX_PRODUCT_QUOTE_AGE_SECONDS,
+)
+from app.features.position_monitoring.service.quote_runtime import (
+    build_warrant_quote_resolver,
+)
 from app.features.product.domain.models import WarrantLifecycle
-from app.features.product.persistence.models import GettexSetupRequestModel, WarrantListingModel
-from app.providers.frankfurt_quotes.configure import configure_warrant as configure_frankfurt
+from app.features.product.persistence.models import (
+    GettexSetupRequestModel,
+    WarrantListingModel,
+)
+from app.providers.frankfurt_quotes.configure import (
+    configure_warrant as configure_frankfurt,
+)
 from app.providers.frankfurt_quotes.schema import FrankfurtSourceError
-from app.providers.issuer_pages import DiscoveryDeferred, IssuerPageClient, provider_for_issuer
+from app.providers.issuer_pages import (
+    DiscoveryDeferred,
+    IssuerPageClient,
+    provider_for_issuer,
+)
 from app.providers.issuer_rendered import RenderedPageError
-from app.providers.vontobel_markets.configure import configure_warrant as configure_vontobel
+from app.providers.vontobel_markets.configure import (
+    configure_warrant as configure_vontobel,
+)
 from app.providers.vontobel_markets.issuer import supports_issuer_probe
 
 if TYPE_CHECKING:
@@ -69,6 +99,12 @@ class RefreshLane(StrEnum):
     ISSUER_DISCOVERY = "ISSUER_DISCOVERY"
     UNDERLYINGS = "UNDERLYINGS"
 
+
+_DIRECT_QUOTE_SOURCES = ISSUER_PROVIDERS | {MarketDataProvider.VONTOBEL_MARKETS}
+_REUSABLE_QUOTE_SOURCES = _DIRECT_QUOTE_SOURCES | {
+    MarketDataProvider.GETTEX_DELAYED,
+    MarketDataProvider.BOERSE_STUTTGART_DELAYED,
+}
 
 type ScheduledJob = tuple[str, RefreshInstrument, int, Callable[[], Awaitable[dict[str, Any]]]]
 
@@ -113,6 +149,7 @@ class MarketDataRefreshRuntime:
         self.leader = False
         self.wake = asyncio.Event()
         self._resolver = build_warrant_quote_resolver(container)
+        self._stored_resolver = build_warrant_quote_resolver(container, stored_only=True)
         flights = getattr(container, "quote_flights", None)
         self._coordinated_pacing = flights is not None
         if flights is not None:
@@ -163,7 +200,10 @@ class MarketDataRefreshRuntime:
             },
             "last_scan_at": self.last_scan_at,
             "last_error": self.last_error
-            or next((error for error in self._lane_errors.values() if error is not None), None),
+            or next(
+                (error for error in self._lane_errors.values() if error is not None),
+                None,
+            ),
             "single_instance_only": True,
             "quote_storage": "DATABASE_LAST_SUCCESS_WITH_ORIGINAL_TIMESTAMPS",
             "underlying_price_type": "COMPLETED_EOD",
@@ -273,6 +313,20 @@ class MarketDataRefreshRuntime:
                                 ),
                             )
                         )
+                    if (
+                        self.settings.vontobel_setup_enabled
+                        and self.container.vontobel is not None
+                        and supports_issuer_probe(item.issuer)
+                    ):
+                        key = f"VONTOBEL_MAPPING:{item.id}"
+                        schedule.append(
+                            (
+                                key,
+                                item,
+                                self.settings.discovery_interval_seconds,
+                                partial(self._configure_vontobel, item),
+                            )
+                        )
                     if item.isin and gettex_requests.get(item.id) == item.isin:
                         schedule.append(
                             (
@@ -295,20 +349,6 @@ class MarketDataRefreshRuntime:
                                 item,
                                 self.settings.discovery_interval_seconds,
                                 partial(self._configure_frankfurt, item),
-                            )
-                        )
-                    if (
-                        self.settings.vontobel_setup_enabled
-                        and self.container.vontobel is not None
-                        and supports_issuer_probe(item.issuer)
-                    ):
-                        key = f"VONTOBEL_MAPPING:{item.id}"
-                        schedule.append(
-                            (
-                                key,
-                                item,
-                                self.settings.discovery_interval_seconds,
-                                partial(self._configure_vontobel, item),
                             )
                         )
                     if item.id in issuer_ids:
@@ -422,9 +462,10 @@ class MarketDataRefreshRuntime:
                     current = self._scheduled_jobs.get(key)
                     if current is not None:
                         await self._job(*current, catalog_job=True)
-                        if lane in {RefreshLane.WARRANTS, RefreshLane.ISSUER_QUOTES} and not (
-                            self.jobs.get(key, {}).get("held", False)
-                        ):
+                        if lane in {
+                            RefreshLane.WARRANTS,
+                            RefreshLane.ISSUER_QUOTES,
+                        } and not (self.jobs.get(key, {}).get("held", False)):
                             await self._recheck_due_held_quotes(lane)
                 if lane is RefreshLane.WARRANT_DISCOVERY:
                     await self._retry_quotes_after_discovery(schedule)
@@ -567,6 +608,18 @@ class MarketDataRefreshRuntime:
                 cause = safe_reason(exc.cause_reason)
                 if cause is not None:
                     details["cause_reason"] = cause
+            elif (
+                key.startswith("GETTEX_MAPPING:")
+                and isinstance(exc, MarketDataRateLimitError)
+                and exc.provider == MarketDataProvider.GETTEX_DELAYED
+            ):
+                provider_wait = exc.retry_after.total_seconds() if exc.retry_after else 0.0
+                retry_delay = max(retry_delay, provider_wait)
+                status = "DEFERRED"
+                details = {
+                    "reason": "GETTEX_DISCOVERY_RATE_LIMITED",
+                    "retry_after_seconds": retry_delay,
+                }
             elif isinstance(exc, RenderedPageError) and exc.retry_after_seconds is not None:
                 # An actual failed request retains its ordinary retry policy,
                 # extended only when the renderer requires a longer cooldown.
@@ -615,7 +668,7 @@ class MarketDataRefreshRuntime:
             "diagnostics": job_diagnostics(
                 previous.get("diagnostics"),
                 status,
-                {**details, "reason": diagnostic_reason} if diagnostic_reason else details,
+                ({**details, "reason": diagnostic_reason} if diagnostic_reason else details),
                 completed,
             ),
         }
@@ -653,12 +706,16 @@ class MarketDataRefreshRuntime:
         self, item: RefreshInstrument, provider: MarketDataProvider
     ) -> dict[str, object]:
         result = await discover_issuer_route(
-            self.container.database, self._issuer_pages, self.workspace_id, item.id, provider
+            self.container.database,
+            self._issuer_pages,
+            self.workspace_id,
+            item.id,
+            provider,
         )
         if result.get("mapping_created"):
             adapter = getattr(
                 self.container,
-                "jpmorgan" if provider == MarketDataProvider.JPMORGAN else "morganstanley",
+                ("jpmorgan" if provider == MarketDataProvider.JPMORGAN else "morganstanley"),
             )
             adapter.invalidate_routes()
             # Next catalog pass schedules the dedicated issuer job. No exchange-lane wait.
@@ -716,7 +773,10 @@ class MarketDataRefreshRuntime:
         await self._pace_other()
         async with self.container.database.session_context() as session:
             listing_id = await configure_vontobel(
-                session, self.container.vontobel, workspace_id=self.workspace_id, warrant_id=item.id
+                session,
+                self.container.vontobel,
+                workspace_id=self.workspace_id,
+                warrant_id=item.id,
             )
         return {"reason": "ISSUER_IDENTITY_VERIFIED", "warrant_listing_id": listing_id}
 
@@ -758,6 +818,8 @@ class MarketDataRefreshRuntime:
         observations: list[dict[str, Any]] = []
         quotes: list[dict[str, Any]] = []
         attempted_routes = 0
+        reused_routes = 0
+        idle_issuer_routes = 0
         for listing in listings:
             # No delay or network probing for an unmapped/inactive route. The
             # retained provider still performs full identity validation itself.
@@ -772,21 +834,11 @@ class MarketDataRefreshRuntime:
                 }
             )
             for provider in providers:
-                if (
-                    not self._coordinated_pacing
-                    and provider == MarketDataProvider.FRANKFURT_QUOTES
-                    and self.container.frankfurt is not None
-                    and self.container.frankfurt.settings.source_mode
-                    is FrankfurtSourceMode.PUBLIC_WEBSITE
-                ):
-                    await self._pace()
-                elif (
-                    not self._coordinated_pacing
-                    and provider == MarketDataProvider.VONTOBEL_MARKETS
-                    and self.container.vontobel is not None
-                ):
-                    await self._pace_other()
-                attempted_routes += 1
+                if provider in _DIRECT_QUOTE_SOURCES and not item.held:
+                    # Onboarding still discovers the route. A catalog entry alone
+                    # does not justify recurring requests to its issuer.
+                    idle_issuer_routes += 1
+                    continue
                 request = WarrantQuoteRequest(
                     self.workspace_id,
                     listing.id,
@@ -795,7 +847,57 @@ class MarketDataRefreshRuntime:
                     expected_currency=listing.quotation_currency_code,
                 )
                 identity = await self._quote_identity(request, provider)
-                resolution = await self._resolver.resolve_selected(provider.value, request)
+                resolution = None
+                reused = False
+                if identity is not None and provider in _REUSABLE_QUOTE_SOURCES:
+                    saved = await self._stored_resolver.resolve_selected(provider.value, request)
+                    observed_now = datetime.now(UTC)
+                    # Reserve enough source-time freshness to reach the next
+                    # refresh slot. Do not equate retrieval time with BID time
+                    # or reuse an ambiguous, retained or old source observation.
+                    monitoring_interval = (
+                        self.container.settings.position_monitoring.interval_seconds
+                    )
+                    if (
+                        saved.result is not None
+                        and (observed_now - saved.result.retrieved_at).total_seconds()
+                        < monitoring_interval
+                        and assess_indicative_rule_quote(
+                            saved.result,
+                            identity=identity,
+                            provider=provider.value,
+                            now=observed_now,
+                            max_age_seconds=DEFAULT_MAX_PRODUCT_QUOTE_AGE_SECONDS,
+                        ).eligible
+                        and assess_indicative_rule_quote(
+                            saved.result,
+                            identity=identity,
+                            provider=provider.value,
+                            now=observed_now
+                            + timedelta(seconds=self.settings.warrants_interval_seconds),
+                            max_age_seconds=DEFAULT_MAX_PRODUCT_QUOTE_AGE_SECONDS,
+                        ).eligible
+                    ):
+                        resolution = saved
+                        reused = True
+                        reused_routes += 1
+                if resolution is None:
+                    if (
+                        not self._coordinated_pacing
+                        and provider == MarketDataProvider.FRANKFURT_QUOTES
+                        and self.container.frankfurt is not None
+                        and self.container.frankfurt.settings.source_mode
+                        is FrankfurtSourceMode.PUBLIC_WEBSITE
+                    ):
+                        await self._pace()
+                    elif (
+                        not self._coordinated_pacing
+                        and provider == MarketDataProvider.VONTOBEL_MARKETS
+                        and self.container.vontobel is not None
+                    ):
+                        await self._pace_other()
+                    attempted_routes += 1
+                    resolution = await self._resolver.resolve_selected(provider.value, request)
                 current_identity = await self._quote_identity(request, provider)
                 # Reuse the persisted-price identity contract without changing a
                 # provider interface or holding a database lock over network I/O.
@@ -803,11 +905,24 @@ class MarketDataRefreshRuntime:
                     "identity_key": identity.key if identity is not None else None,
                     "identity_verified": identity is not None and identity == current_identity,
                     "identity_changed": identity != current_identity,
-                    "attempt_started_at": request.as_of,
-                    "attempt_completed_at": datetime.now(UTC),
+                    "attempt_started_at": (
+                        resolution.result.retrieved_at
+                        if reused and resolution.result is not None
+                        else request.as_of
+                    ),
+                    "attempt_completed_at": (
+                        resolution.result.retrieved_at
+                        if reused and resolution.result is not None
+                        else datetime.now(UTC)
+                    ),
                 }
                 observations.extend(
-                    {**asdict(attempt), **identity_details} for attempt in resolution.attempts
+                    {
+                        **asdict(attempt),
+                        **({"reason": "SAVED_FRESH_BID_REUSED"} if reused else {}),
+                        **identity_details,
+                    }
+                    for attempt in resolution.attempts
                 )
                 if resolution.result is not None and resolution.result.data is not None:
                     quotes.append(
@@ -821,17 +936,28 @@ class MarketDataRefreshRuntime:
                         }
                     )
         available = any(row["status"] == "AVAILABLE" for row in observations)
+        idle = idle_issuer_routes > 0 and not observations
         return {
-            "status": "AVAILABLE" if available else "MISSING",
-            "reason": "QUOTE_OBSERVATIONS_AVAILABLE" if available else "NO_USABLE_WARRANT_QUOTE",
+            "status": "AVAILABLE" if available else "DEFERRED" if idle else "MISSING",
+            "reason": (
+                "QUOTE_OBSERVATIONS_AVAILABLE"
+                if available
+                else "ISSUER_REFRESH_NOT_HELD" if idle else "NO_USABLE_WARRANT_QUOTE"
+            ),
             "source_attempts": observations,
             "quotes": quotes,
             "mappings": [
-                {"provider": m.provider, "status": m.status, "listing_id": m.warrant_listing_id}
+                {
+                    "provider": m.provider,
+                    "status": m.status,
+                    "listing_id": m.warrant_listing_id,
+                }
                 for m in mappings
             ],
             "active_listing_count": len(listings),
             "attempted_route_count": attempted_routes,
+            "reused_saved_route_count": reused_routes,
+            "idle_issuer_route_count": idle_issuer_routes,
             "source_selection": selection,
         }
 
@@ -903,7 +1029,10 @@ class MarketDataRefreshRuntime:
                 or mapping.status != MappingStatus.ACTIVE
                 or mapping.validated_at is None
             ):
-                return {"status": "BLOCKED", "reason": "VALIDATED_EODHD_MAPPING_REQUIRED"}
+                return {
+                    "status": "BLOCKED",
+                    "reason": "VALIDATED_EODHD_MAPPING_REQUIRED",
+                }
             last_day = await session.scalar(
                 select(func.max(DailyPriceModel.trading_date)).where(
                     DailyPriceModel.workspace_id == self.workspace_id,
@@ -934,7 +1063,7 @@ class MarketDataRefreshRuntime:
         processed = result.inserted + result.updated + result.unchanged
         return {
             "status": "AVAILABLE" if processed else "MISSING",
-            "reason": "COMPLETED_EOD_IMPORTED" if processed else "NO_COMPLETED_EOD_RETURNED",
+            "reason": ("COMPLETED_EOD_IMPORTED" if processed else "NO_COMPLETED_EOD_RETURNED"),
             "provider": MarketDataProvider.EODHD,
             "provider_identity": mapping.provider_symbol,
             "provider_exchange_code": mapping.provider_exchange_code,
@@ -988,7 +1117,9 @@ class MarketDataRefreshRuntime:
             )
         return {
             "status": "AVAILABLE" if result.processed else "MISSING",
-            "reason": "COMPLETED_EOD_IMPORTED" if result.processed else "NO_COMPLETED_EOD_RETURNED",
+            "reason": (
+                "COMPLETED_EOD_IMPORTED" if result.processed else "NO_COMPLETED_EOD_RETURNED"
+            ),
             "provider": result.provider,
             "provider_identity": mapping.provider_symbol,
             "provider_exchange_code": mapping.provider_exchange_code,
