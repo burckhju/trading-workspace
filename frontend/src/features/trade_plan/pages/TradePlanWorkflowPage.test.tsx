@@ -11,7 +11,7 @@ import { tradePlanApiClient } from '../services/client';
 import { TradePlanWorkflowPage } from './TradePlanWorkflowPage';
 
 vi.mock('../../product/services/client', () => ({
-  warrantApiClient: { list: vi.fn(), get: vi.fn() },
+  warrantApiClient: { list: vi.fn(), get: vi.fn(), listings: vi.fn() },
 }));
 vi.mock('../../market/services/client', () => ({
   marketApiClient: { searchUnderlyings: vi.fn(), getUnderlying: vi.fn() },
@@ -68,6 +68,16 @@ function mount(path = '/trade-plans') {
 describe('TradePlanWorkflowPage', () => {
   beforeEach(() => {
     vi.resetAllMocks();
+    vi.mocked(warrantApiClient.listings).mockImplementation((warrantId) =>
+      Promise.resolve([
+        {
+          id: 'listing-' + warrantId,
+          warrant_id: warrantId,
+          quotation_currency_code: 'EUR',
+          lifecycle_status: 'ACTIVE',
+        } as Awaited<ReturnType<typeof warrantApiClient.listings>>[number],
+      ]),
+    );
     marketApi.searchUnderlyings.mockResolvedValue({
       items: [apple],
       total: 1,
@@ -131,7 +141,7 @@ describe('TradePlanWorkflowPage', () => {
     expect(save).toBeDisabled();
     fireEvent.change(select, { target: { value: other.id } });
     expect(select).toHaveValue(other.id);
-    expect(save).toBeEnabled();
+    await waitFor(() => expect(save).toBeEnabled());
   });
 
   it('reuses the exact catalogue warrant without searching or choosing again', async () => {

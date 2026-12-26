@@ -75,6 +75,9 @@ async function mockUnderlying(page: Page) {
   await page.route(`**/api/v1/warrants/${warrant.id}`, (route) =>
     json(route, warrant),
   );
+  await page.route(`**/api/v1/warrants/${warrant.id}/listings`, (route) =>
+    json(route, [{ warrant_id: warrant.id, lifecycle_status: "ACTIVE", quotation_currency_code: "EUR" }]),
+  );
   await page.route(
     /\/api\/api\/v1\/underlyings(?:\/.*)?(?:\?.*)?$/,
     async (route) => {
@@ -98,6 +101,8 @@ async function fillCommonPlan(page: Page) {
     .fill("Continuation thesis");
   await expect(page.getByLabel("Währung", { exact: true })).toHaveValue("");
   await page.getByLabel("Währung", { exact: true }).fill("EUR");
+  await expect(page.getByLabel("Instrument für Stop und Ziele", { exact: true })).toHaveValue("WARRANT");
+  await expect(page.getByLabel("Währung für Stop und Ziele", { exact: true })).toHaveValue("EUR");
   await page.getByLabel("Technischer Stop").fill("95");
   await page
     .getByLabel("Invalidierungsregel", { exact: true })

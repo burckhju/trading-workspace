@@ -32,7 +32,7 @@ vi.mock('../services/client', () => ({
   },
 }));
 vi.mock('../../product/services/client', () => ({
-  warrantApiClient: { list: vi.fn(), get: vi.fn() },
+  warrantApiClient: { list: vi.fn(), get: vi.fn(), listings: vi.fn() },
 }));
 vi.mock('../../market/services/client', () => ({
   marketApiClient: { getUnderlying: vi.fn(), searchUnderlyings: vi.fn() },
@@ -195,6 +195,16 @@ function fillAssumptions() {
 let stored: TradePlanDetailResponse;
 beforeEach(() => {
   vi.resetAllMocks();
+  vi.mocked(warrantApiClient.listings).mockImplementation((warrantId) =>
+    Promise.resolve([
+      {
+        id: 'listing-' + warrantId,
+        warrant_id: warrantId,
+        quotation_currency_code: 'EUR',
+        lifecycle_status: 'ACTIVE',
+      } as Awaited<ReturnType<typeof warrantApiClient.listings>>[number],
+    ]),
+  );
   vi.mocked(warrantApiClient.list).mockResolvedValue([
     warrantFixture('underlying-a'),
     warrantFixture('underlying-b', 'warrant-b'),
@@ -267,8 +277,17 @@ describe('new Candidate TradePlan currency suggestion', () => {
       candidate_evaluation_id: 'evaluation-a',
       thesis: 'Bewusste These',
       entry: { type: 'PRICE', currency: 'CHF', price: '100' },
-      invalidation: { stop_price: '95' },
-      targets: [{ sequence: 1, price: '110' }],
+      invalidation: {
+        stop_price: '95',
+        price_binding: { basis: 'WARRANT', instrument_id: 'warrant-a', currency: 'EUR' },
+      },
+      targets: [
+        {
+          sequence: 1,
+          price: '110',
+          price_binding: { basis: 'WARRANT', instrument_id: 'warrant-a', currency: 'EUR' },
+        },
+      ],
       risk_assumptions: { thesis_risk: 'Fehlausbruch' },
     });
     expect(within(screen.getByRole('region', { name: 'Einstieg' })).getByText('CHF')).toBeVisible();

@@ -146,11 +146,13 @@ function savedPlan(
       stop_price: nullableString(body.invalidation.stop_price),
       invalidation_rule: body.invalidation.invalidation_rule ?? null,
       rationale: body.invalidation.rationale ?? null,
+      price_binding: body.invalidation.price_binding ?? null,
     },
     targets: body.targets.map((target) => ({
       sequence: target.sequence,
       price: String(target.price),
       rationale: target.rationale ?? null,
+      price_binding: target.price_binding ?? null,
     })),
     risk_assumptions: {
       thesis_risk: body.risk_assumptions.thesis_risk,
@@ -218,6 +220,8 @@ async function installFixture(page: Page, lastCurrency = "USD") {
     if (method === "GET") {
       if (path === "/warrants") return json(route, [warrant]);
       if (path === `/warrants/${warrant.id}`) return json(route, warrant);
+      if (path === `/warrants/${warrant.id}/listings`)
+        return json(route, [{ warrant_id: warrant.id, lifecycle_status: "ACTIVE", quotation_currency_code: "EUR" }]);
       if (path === "/candidates") return json(route, [candidate]);
       if (path === `/candidates/${candidateId}/evaluations`) {
         return json(route, [
@@ -358,6 +362,8 @@ async function saveVisibleCurrency(
     candidate_id: candidateId,
     candidate_evaluation_id: evaluationId,
     entry: { currency, price: "100" },
+    invalidation: { price_binding: { basis: "WARRANT", instrument_id: warrant.id, currency: "EUR" } },
+    targets: [{ price_binding: { basis: "WARRANT", instrument_id: warrant.id, currency: "EUR" } }],
   });
   expect(fixture.creates[0]).not.toHaveProperty("underlying_id");
   expect(fixture.creates[0]).not.toHaveProperty("currency_provenance");
