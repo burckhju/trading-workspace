@@ -346,7 +346,7 @@ export function ProductSelectionPage() {
   // Do not race a pending automatic currency proposal with an unintended
   // currency-unknown booking. An explicit manual entry remains possible.
   const waitingForPurchaseCurrency =
-    currency.loading && !currency.hasUserEdits && !currency.draft.code;
+    currency.loading && !/^[A-Z]{3}$/.test(currency.draft.code.trim().toUpperCase());
   const purchaseBlockReason =
     !purchaseQuantity.trim() || !purchasePrice.trim()
       ? 'Bitte Kaufmenge und tatsächlichen Kaufpreis angeben.'

@@ -303,6 +303,34 @@ describe('initial purchase from the exact bound plan', () => {
     ).toBe('EUR');
   });
 
+  it('keeps booking blocked if a manually entered currency is cleared while the proposal is pending', async () => {
+    vi.mocked(tradeManagementApiClient.executionCurrencyPreview).mockReturnValue(
+      new Promise(() => {}),
+    );
+    open();
+    await screen.findByLabelText('Kaufpreis');
+    fireEvent.change(screen.getByLabelText('Kaufmenge'), { target: { value: '10' } });
+    fireEvent.change(screen.getByLabelText('Kaufpreis'), { target: { value: '2,35' } });
+    const code = screen.getByLabelText('Ausführungswährung (Code)');
+    const button = screen.getByRole('button', { name: 'Kauf erfassen und Position eröffnen' });
+    fireEvent.input(code, { target: { value: 'EUR' } });
+    expect(button).toBeEnabled();
+    fireEvent.input(code, { target: { value: '' } });
+    expect(button).toBeDisabled();
+    fireEvent.click(button);
+    fireEvent.submit(button.closest('form')!);
+    expect(tradeManagementApiClient.purchaseFromPlan).not.toHaveBeenCalled();
+    fireEvent.input(code, { target: { value: 'EU' } });
+    expect(button).toBeDisabled();
+    fireEvent.input(code, { target: { value: 'USD' } });
+    expect(button).toBeEnabled();
+    fireEvent.click(button);
+    await screen.findByRole('heading', { name: 'TR-12345678' });
+    expect(
+      vi.mocked(tradeManagementApiClient.purchaseFromPlan).mock.calls[0][0].currency_confirmation,
+    ).toEqual({ currency_code: 'USD', source: 'USER_CONFIRMED', note: null });
+  });
+
   it('lets the actual currency on the receipt override the quoted EUR without asking for master data', async () => {
     open();
     await waitFor(() =>
