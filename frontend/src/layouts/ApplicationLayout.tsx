@@ -1,6 +1,7 @@
 import { useEffect, useRef, useState } from 'react';
 import { Link, Outlet, useLocation } from 'react-router-dom';
 
+import { FormValidationFeedback } from '../shared/notices/FormValidationFeedback';
 import { currentNavigation, navigationGroups } from '../app/navigation';
 
 const focusClass =
@@ -113,6 +114,7 @@ export function ApplicationLayout() {
           )}
           <main id="page-content" tabIndex={-1} className="min-w-0 outline-none">
             <Outlet />
+            <FormValidationFeedback key={location.key} />
           </main>
         </div>
       </div>

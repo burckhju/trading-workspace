@@ -1,3 +1,5 @@
+import { describeFormError } from '../../../shared/notices/formError';
+import { ActionFeedback } from '../../../shared/notices/ActionFeedback';
 import { FormEvent, useCallback, useContext, useEffect, useRef, useState } from 'react';
 import { Link, UNSAFE_DataRouterContext, useNavigate, useSearchParams } from 'react-router-dom';
 
@@ -217,7 +219,7 @@ function CreateTradePlanForm() {
         unknownResult
           ? 'Der Abschluss der Speicherung ist unklar. Die Eingaben bleiben erhalten. Bitte zuerst in der Tradeplanübersicht prüfen; es erfolgt keine automatische Wiederholung.'
           : error instanceof Error
-            ? error.message
+            ? describeFormError(error)
             : 'Tradeplan konnte nicht gespeichert werden. Die Eingaben bleiben erhalten.',
       );
     } finally {
@@ -452,13 +454,29 @@ function CreateTradePlanForm() {
                 setContent(value);
               }}
             />
-            {message && (
-              <p role="alert" className="rounded-lg border border-amber-700 p-3 text-sm">
-                {message}
-              </p>
-            )}
+            {message && <ActionFeedback message={message} kind="error" />}
+            {!busy &&
+              !uncertain &&
+              (!warrantId || (ruleBasis !== 'SEPARATE' && !sharedBinding)) && (
+                <p
+                  id="plan-save-blocked"
+                  className="rounded-lg border border-amber-400 bg-amber-950 p-3 text-sm text-amber-100"
+                >
+                  <strong>Speichern noch nicht möglich:</strong>{' '}
+                  {!warrantId
+                    ? 'Bitte einen Optionsschein auswählen.'
+                    : 'Bitte die dreistellige Währung für Stop und Ziele angeben (z. B. EUR).'}
+                </p>
+              )}
             <div className="flex flex-wrap gap-3">
               <button
+                aria-describedby={
+                  !busy &&
+                  !uncertain &&
+                  (!warrantId || (ruleBasis !== 'SEPARATE' && !sharedBinding))
+                    ? 'plan-save-blocked'
+                    : undefined
+                }
                 disabled={
                   busy || uncertain || !warrantId || (ruleBasis !== 'SEPARATE' && !sharedBinding)
                 }

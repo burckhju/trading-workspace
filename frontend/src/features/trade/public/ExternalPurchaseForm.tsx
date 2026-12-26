@@ -1,3 +1,5 @@
+import { describeFormError } from '../../../shared/notices/formError';
+import { ActionFeedback } from '../../../shared/notices/ActionFeedback';
 import { useCallback, useEffect, useRef, useState } from 'react';
 import { Link } from 'react-router-dom';
 
@@ -151,7 +153,7 @@ function PurchaseContext({ productId }: { productId: string }) {
         setMessage(
           unclear
             ? 'Der Speicherstand ist unklar. Die eingegebenen Fakten bleiben erhalten. Die gleiche Buchung kann mit derselben Vorgangskennung erneut geprüft werden.'
-            : error.message,
+            : describeFormError(error),
         );
       }
     } finally {
@@ -313,7 +315,7 @@ function PurchaseContext({ productId }: { productId: string }) {
               </fieldset>
             </form>
           )}
-          {message && <p role="alert">{message}</p>}
+          {message && <ActionFeedback message={message} kind="error" />}
           {uncertain && pending.current && (
             <button
               type="button"

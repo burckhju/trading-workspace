@@ -1,3 +1,5 @@
+import { describeFormError } from '../../../shared/notices/formError';
+import { ActionFeedback } from '../../../shared/notices/ActionFeedback';
 import { FormEvent, useCallback, useEffect, useRef, useState } from 'react';
 import { Link, useLocation, useNavigate, useSearchParams } from 'react-router-dom';
 
@@ -430,7 +432,7 @@ function TradeManagementContext({ tradeId }: { tradeId: string }) {
       if (active.current) setMessage(successMessage);
     } catch (error: unknown) {
       if (active.current) {
-        const detail = error instanceof Error ? error.message : 'Ansicht bitte prüfen.';
+        const detail = error instanceof Error ? describeFormError(error) : 'Ansicht bitte prüfen.';
         setMessage(
           saved ? `Änderung gespeichert, Ansicht noch nicht aktualisiert. ${detail}` : detail,
         );
@@ -518,7 +520,7 @@ function TradeManagementContext({ tradeId }: { tradeId: string }) {
       if (active.current) setMessage(successMessage);
     } catch (error) {
       if (active.current) {
-        const detail = error instanceof Error ? error.message : 'Verkauf bitte prüfen.';
+        const detail = error instanceof Error ? describeFormError(error) : 'Verkauf bitte prüfen.';
         setMessage(
           saved ? `Verkauf gespeichert, Ansicht noch nicht aktualisiert. ${detail}` : detail,
         );
@@ -609,11 +611,7 @@ function TradeManagementContext({ tradeId }: { tradeId: string }) {
         </form>
       </details>
 
-      {message && (
-        <div role="status" className="rounded-xl border border-slate-700 bg-slate-900 p-4 text-sm">
-          {message}
-        </div>
-      )}
+      {message && <ActionFeedback message={message} />}
 
       {trade && warrant && position && (
         <section

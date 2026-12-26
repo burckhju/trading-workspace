@@ -1,3 +1,5 @@
+import { describeFormError } from '../../../shared/notices/formError';
+import { ActionFeedback } from '../../../shared/notices/ActionFeedback';
 import { FormEvent, useCallback, useContext, useEffect, useMemo, useRef, useState } from 'react';
 import {
   Link,
@@ -736,7 +738,9 @@ export function ProductSelectionPage() {
         )?.context?.existing_trade_id;
         if (typeof id === 'string') setExistingTradeId(id);
       }
-      setMessage(error instanceof Error ? error.message : 'Kauf konnte nicht erfasst werden.');
+      setMessage(
+        error instanceof Error ? describeFormError(error) : 'Kauf konnte nicht erfasst werden.',
+      );
     } finally {
       if (isCurrent(key)) {
         setBusy(false);
@@ -829,11 +833,7 @@ export function ProductSelectionPage() {
           gesperrt.
         </p>
       )}
-      {message && !pendingSelection && (
-        <p role="status" className="rounded-lg border border-slate-700 p-3 text-sm">
-          {message}
-        </p>
-      )}
+      {message && !pendingSelection && <ActionFeedback message={message} />}
       <p className="text-xs text-slate-500">
         Produktnamen, WKN, ISIN und Basiswertnamen stammen aus den aktuellen Stammdaten. Die
         historische Bewertung und die dokumentierte Produktauswahl bleiben unverändert.
@@ -947,8 +947,22 @@ export function ProductSelectionPage() {
                       </label>
                     </div>
                     <InitialPurchaseCurrencyField currency={currency} disabled={busy} />
+                    {!busy && (!purchaseQuantity.trim() || !purchasePrice.trim()) && (
+                      <p
+                        id="purchase-blocked"
+                        className="mt-3 rounded border border-amber-400 bg-amber-950 p-3 text-sm text-amber-100"
+                      >
+                        <strong>Buchung noch nicht möglich:</strong> Bitte Kaufmenge und
+                        tatsächlichen Kaufpreis angeben.
+                      </p>
+                    )}
                     <button
                       type="submit"
+                      aria-describedby={
+                        !busy && (!purchaseQuantity.trim() || !purchasePrice.trim())
+                          ? 'purchase-blocked'
+                          : undefined
+                      }
                       disabled={
                         busy || purchaseQuantity.trim() === '' || purchasePrice.trim() === ''
                       }

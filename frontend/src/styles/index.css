@@ -32,3 +32,18 @@ textarea {
   outline: 2px solid #38bdf8;
   outline-offset: 3px;
 }
+
+/* Existing inline warnings remain in their original context, but get a visible marker. */
+@layer base {
+  :where(main p[role='alert'], main div[role='alert']):not(.action-feedback, .validation-feedback) {
+    border-inline-start: 4px solid #f59e0b;
+    padding-inline-start: 0.75rem;
+    background-color: rgb(120 53 15 / 20%);
+    overflow-wrap: anywhere;
+  }
+}
+
+:is(input, select, textarea):is(:user-invalid, [aria-invalid='true']) {
+  border-color: #fb7185;
+  box-shadow: 0 0 0 2px rgb(251 113 133 / 35%);
+}
