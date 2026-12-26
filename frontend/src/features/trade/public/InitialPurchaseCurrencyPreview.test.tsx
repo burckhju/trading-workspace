@@ -75,10 +75,12 @@ beforeEach(() => {
 it('exports the explicit purchase adapters with the existing controlled draft contract', () => {
   expect(Object.keys(tradePublic).sort()).toEqual([
     'ExternalPurchaseForm',
+    'InitialPurchaseCurrencyField',
     'InitialPurchaseCurrencyPreview',
     'executionCurrencyDeclaration',
     'executionCurrencyReason',
     'readInitialPurchaseCurrency',
+    'useInitialPurchaseCurrency',
   ]);
   expectTypeOf<keyof InitialPurchaseCurrencyPreviewProps>().toEqualTypeOf<
     'productId' | 'date' | 'time' | 'value' | 'onChange' | 'disabled'

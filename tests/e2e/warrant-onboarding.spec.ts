@@ -175,9 +175,14 @@ for (const width of [1280, 390]) {
                 id: "listing",
                 warrant_id: productId,
                 quotation_currency_code: "EUR",
+                lifecycle_status: "ACTIVE",
               },
             ],
           });
+        if (path === `/api/v1/trade-position/products/${productId}/execution-currency-preview`)
+          return route.fulfill({ json: {
+            currency_code: null, source: "UNKNOWN", source_execution_ids: [], confirmation_ids: [], reason: "NO_HISTORICAL_EVIDENCE",
+          } });
         if (path === "/api/v1/market-reference-data/issuers")
           return route.fulfill({
             json: {
@@ -265,6 +270,8 @@ for (const width of [1280, 390]) {
       page.getByLabel("Produktgebundener externer Kauf"),
     ).toContainText("EUR");
     await page.getByLabel("Kaufdatum", { exact: true }).fill("2026-01-02");
+    await expect(page.getByLabel("Ausführungswährung (Code)")).toHaveValue("EUR");
+    await expect(page.getByText(/Vorschlag EUR aus der bekannten Produktnotierung/)).toBeVisible();
     await page.getByLabel("Kaufmenge").fill("11");
     await page.getByLabel("Kaufpreis", { exact: true }).fill("2,35");
     await page.getByLabel("Ausführungswährung (Code)").fill("USD");

@@ -528,3 +528,45 @@ it('explicitly retries failed reads without replacing manual inputs and honors a
   expect(screen.getByLabelText('Ausführungswährung (Code)')).toBeDisabled();
   expect(screen.getByLabelText('Beleg / Erläuterung (optional)')).toBeDisabled();
 });
+
+it('reuses an exact plan warrant currency only when the owner and catalogue are empty', async () => {
+  listings.mockResolvedValue([]);
+  const { result } = renderHook(() =>
+    useInitialPurchaseCurrency({ ...context, planCurrency: 'EUR' }),
+  );
+  await waitFor(() => expect(result.current.draft.code).toBe('EUR'));
+  expect(result.current.suggestion?.source).toBe('PLAN_RULE');
+  expect(result.current.declaration().currency_confirmation?.currency_code).toBe('EUR');
+  expect(result.current.hasUserEdits).toBe(false);
+});
+
+it.each(
+  [
+    [listing('EUR'), listing('CHF', { id: 'listing-b' })],
+    [listing('EUR', { warrant_id: 'wrong' })],
+    [listing('EUR', { lifecycle_status: 'INACTIVE' })],
+  ].map((items) => ({ items })),
+)(
+  'does not replace conflicting or malformed listing evidence with a plan currency',
+  async ({ items }) => {
+    listings.mockResolvedValue(items);
+    const { result } = renderHook(() =>
+      useInitialPurchaseCurrency({ ...context, planCurrency: 'EUR' }),
+    );
+    await waitFor(() => expect(result.current.loading).toBe(false));
+    expect(result.current.draft.code).toBe('');
+  },
+);
+
+it('does not substitute a plan currency for a missing selected listing or conflicting history', async () => {
+  listings.mockResolvedValue([]);
+  const { result, rerender } = renderHook((props) => useInitialPurchaseCurrency(props), {
+    initialProps: { ...context, planCurrency: 'EUR', listingId: 'missing' as string | null },
+  });
+  await waitFor(() => expect(result.current.loading).toBe(false));
+  expect(result.current.draft.code).toBe('');
+  read.mockResolvedValue({ ...unknown, source: 'CONFLICT', reason: 'DOCUMENT_CONFLICT' });
+  rerender({ ...context, planCurrency: 'EUR', listingId: null });
+  await waitFor(() => expect(result.current.loading).toBe(false));
+  expect(result.current.draft.code).toBe('');
+});

@@ -28,6 +28,7 @@ import { SelectionProductIdentity } from '../components/SelectionProductIdentity
 import { PurchaseProductDetails } from '../components/PurchaseProductDetails';
 import { InitialPurchaseCurrencyField } from '../components/InitialPurchaseCurrencyField';
 import { useInitialPurchaseCurrency } from '../services/useInitialPurchaseCurrency';
+import { approvedWarrantRuleCurrency } from '../services/planPurchaseCurrency';
 import { useSelectionReferenceData } from '../services/useSelectionReferenceData';
 import { productSelectionApiClient } from '../services/client';
 import {
@@ -339,7 +340,19 @@ export function ProductSelectionPage() {
     date: purchaseDate,
     time: purchaseTime,
     contextKey: purchaseContextKey,
+    planCurrency: approvedWarrantRuleCurrency(context?.version, boundWarrantId),
   });
+
+  // Do not race a pending automatic currency proposal with an unintended
+  // currency-unknown booking. An explicit manual entry remains possible.
+  const waitingForPurchaseCurrency =
+    currency.loading && !currency.hasUserEdits && !currency.draft.code;
+  const purchaseBlockReason =
+    !purchaseQuantity.trim() || !purchasePrice.trim()
+      ? 'Bitte Kaufmenge und tatsächlichen Kaufpreis angeben.'
+      : waitingForPurchaseCurrency
+        ? 'Der Währungsvorschlag wird noch geprüft. Alternativ die tatsächliche Währung eingeben.'
+        : null;
 
   useEffect(() => {
     mounted.current = true;
@@ -682,6 +695,7 @@ export function ProductSelectionPage() {
       contextError ||
       interactionLock.current ||
       purchaseLock.current ||
+      waitingForPurchaseCurrency ||
       purchase
     )
       return;
@@ -947,25 +961,20 @@ export function ProductSelectionPage() {
                       </label>
                     </div>
                     <InitialPurchaseCurrencyField currency={currency} disabled={busy} />
-                    {!busy && (!purchaseQuantity.trim() || !purchasePrice.trim()) && (
+                    {!busy && purchaseBlockReason && (
                       <p
                         id="purchase-blocked"
                         className="mt-3 rounded border border-amber-400 bg-amber-950 p-3 text-sm text-amber-100"
                       >
-                        <strong>Buchung noch nicht möglich:</strong> Bitte Kaufmenge und
-                        tatsächlichen Kaufpreis angeben.
+                        <strong>Buchung noch nicht möglich:</strong> {purchaseBlockReason}
                       </p>
                     )}
                     <button
                       type="submit"
                       aria-describedby={
-                        !busy && (!purchaseQuantity.trim() || !purchasePrice.trim())
-                          ? 'purchase-blocked'
-                          : undefined
+                        !busy && purchaseBlockReason ? 'purchase-blocked' : undefined
                       }
-                      disabled={
-                        busy || purchaseQuantity.trim() === '' || purchasePrice.trim() === ''
-                      }
+                      disabled={busy || Boolean(purchaseBlockReason)}
                       className="mt-4 rounded-lg border border-sky-700 px-4 py-2 text-sm disabled:opacity-40"
                     >
                       Kauf erfassen und Position eröffnen

@@ -234,6 +234,75 @@ describe('initial purchase from the exact bound plan', () => {
     },
   );
 
+  it('reuses the approved exact warrant rule currency when no listing exists; does not use USD stock entry', async () => {
+    const plan = structuredClone(plans[0]);
+    const binding = {
+      basis: 'WARRANT' as const,
+      instrument_id: plan.plan.warrant_id!,
+      currency: 'EUR',
+    };
+    plan.latest_version.invalidation.price_binding = binding;
+    plan.latest_version.targets = plan.latest_version.targets.map((target) => ({
+      ...target,
+      price_binding: binding,
+    }));
+    vi.mocked(warrantApiClient.listings).mockResolvedValue([]);
+    vi.mocked(tradePlanApiClient.get).mockResolvedValue(plan);
+    vi.mocked(tradePlanApiClient.version).mockResolvedValue(plan.latest_version);
+    open(plan);
+    await waitFor(() =>
+      expect(screen.getByLabelText('Ausführungswährung (Code)')).toHaveValue('EUR'),
+    );
+    expect(
+      screen.getByText(/Vorschlag EUR aus dem bestätigten Optionsschein-Kursbezug/),
+    ).toBeVisible();
+    await fillActualPurchase();
+    fireEvent.click(screen.getByRole('button', { name: 'Kauf erfassen und Position eröffnen' }));
+    await screen.findByRole('heading', { name: 'TR-12345678' });
+    expect(
+      vi.mocked(tradeManagementApiClient.purchaseFromPlan).mock.calls[0][0].currency_confirmation,
+    ).toEqual({
+      currency_code: 'EUR',
+      source: 'USER_CONFIRMED',
+      note: null,
+    });
+  });
+
+  it('waits for the automatic currency proposal instead of accidentally booking an unknown currency', async () => {
+    let finish!: (
+      value: Awaited<ReturnType<typeof tradeManagementApiClient.executionCurrencyPreview>>,
+    ) => void;
+    const pending = new Promise<
+      Awaited<ReturnType<typeof tradeManagementApiClient.executionCurrencyPreview>>
+    >((resolve) => {
+      finish = resolve;
+    });
+    vi.mocked(tradeManagementApiClient.executionCurrencyPreview).mockReturnValue(pending);
+    open();
+    await screen.findByLabelText('Kaufpreis');
+    fireEvent.change(screen.getByLabelText('Kaufmenge'), { target: { value: '10' } });
+    fireEvent.change(screen.getByLabelText('Kaufpreis'), { target: { value: '2,35' } });
+    const button = screen.getByRole('button', { name: 'Kauf erfassen und Position eröffnen' });
+    expect(button).toBeDisabled();
+    expect(screen.getByText(/Der Währungsvorschlag wird noch geprüft/)).toBeVisible();
+    expect(tradeManagementApiClient.purchaseFromPlan).not.toHaveBeenCalled();
+    finish({
+      currency_code: null,
+      source: 'UNKNOWN',
+      source_execution_ids: [],
+      confirmation_ids: [],
+      reason: null,
+    });
+    await waitFor(() => expect(button).toBeEnabled());
+    expect(screen.getByLabelText('Ausführungswährung (Code)')).toHaveValue('EUR');
+    fireEvent.click(button);
+    await screen.findByRole('heading', { name: 'TR-12345678' });
+    expect(
+      vi.mocked(tradeManagementApiClient.purchaseFromPlan).mock.calls[0][0].currency_confirmation
+        ?.currency_code,
+    ).toBe('EUR');
+  });
+
   it('lets the actual currency on the receipt override the quoted EUR without asking for master data', async () => {
     open();
     await waitFor(() =>
