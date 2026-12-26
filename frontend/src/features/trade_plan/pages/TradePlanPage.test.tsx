@@ -356,6 +356,7 @@ describe('TradePlanPage', () => {
       deliver([
         { warrant_id: 'warrant-a', lifecycle_status: 'ACTIVE', quotation_currency_code: 'EUR' },
       ] as Awaited<ReturnType<typeof warrantApiClient.listings>>);
+      await Promise.resolve();
     });
     expect(currency).toHaveValue('CHF');
     expect(screen.getByLabelText('Währung')).toHaveValue('');
@@ -388,6 +389,7 @@ describe('TradePlanPage', () => {
       deliverOld([
         { warrant_id: 'warrant-a', lifecycle_status: 'ACTIVE', quotation_currency_code: 'EUR' },
       ] as Listings);
+      await Promise.resolve();
     });
     expect(screen.getByLabelText('Währung für Stop und Ziele')).toHaveValue('');
     expect(screen.getByRole('button', { name: 'Tradeplan als Entwurf speichern' })).toBeDisabled();
