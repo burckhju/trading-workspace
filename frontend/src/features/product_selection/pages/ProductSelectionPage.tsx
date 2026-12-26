@@ -1,3 +1,5 @@
+import { describeFormError } from '../../../shared/notices/formError';
+import { ActionFeedback } from '../../../shared/notices/ActionFeedback';
 import { FormEvent, useCallback, useContext, useEffect, useMemo, useRef, useState } from 'react';
 import {
   Link,
@@ -26,6 +28,7 @@ import { SelectionProductIdentity } from '../components/SelectionProductIdentity
 import { PurchaseProductDetails } from '../components/PurchaseProductDetails';
 import { InitialPurchaseCurrencyField } from '../components/InitialPurchaseCurrencyField';
 import { useInitialPurchaseCurrency } from '../services/useInitialPurchaseCurrency';
+import { approvedWarrantRuleCurrency } from '../services/planPurchaseCurrency';
 import { useSelectionReferenceData } from '../services/useSelectionReferenceData';
 import { productSelectionApiClient } from '../services/client';
 import {
@@ -337,7 +340,19 @@ export function ProductSelectionPage() {
     date: purchaseDate,
     time: purchaseTime,
     contextKey: purchaseContextKey,
+    planCurrency: approvedWarrantRuleCurrency(context?.version, boundWarrantId),
   });
+
+  // Do not race a pending automatic currency proposal with an unintended
+  // currency-unknown booking. An explicit manual entry remains possible.
+  const waitingForPurchaseCurrency =
+    currency.loading && !/^[A-Z]{3}$/.test(currency.draft.code.trim().toUpperCase());
+  const purchaseBlockReason =
+    !purchaseQuantity.trim() || !purchasePrice.trim()
+      ? 'Bitte Kaufmenge und tatsächlichen Kaufpreis angeben.'
+      : waitingForPurchaseCurrency
+        ? 'Der Währungsvorschlag wird noch geprüft. Alternativ die tatsächliche Währung eingeben.'
+        : null;
 
   useEffect(() => {
     mounted.current = true;
@@ -680,6 +695,7 @@ export function ProductSelectionPage() {
       contextError ||
       interactionLock.current ||
       purchaseLock.current ||
+      waitingForPurchaseCurrency ||
       purchase
     )
       return;
@@ -736,7 +752,9 @@ export function ProductSelectionPage() {
         )?.context?.existing_trade_id;
         if (typeof id === 'string') setExistingTradeId(id);
       }
-      setMessage(error instanceof Error ? error.message : 'Kauf konnte nicht erfasst werden.');
+      setMessage(
+        error instanceof Error ? describeFormError(error) : 'Kauf konnte nicht erfasst werden.',
+      );
     } finally {
       if (isCurrent(key)) {
         setBusy(false);
@@ -829,11 +847,7 @@ export function ProductSelectionPage() {
           gesperrt.
         </p>
       )}
-      {message && !pendingSelection && (
-        <p role="status" className="rounded-lg border border-slate-700 p-3 text-sm">
-          {message}
-        </p>
-      )}
+      {message && !pendingSelection && <ActionFeedback message={message} />}
       <p className="text-xs text-slate-500">
         Produktnamen, WKN, ISIN und Basiswertnamen stammen aus den aktuellen Stammdaten. Die
         historische Bewertung und die dokumentierte Produktauswahl bleiben unverändert.
@@ -947,11 +961,20 @@ export function ProductSelectionPage() {
                       </label>
                     </div>
                     <InitialPurchaseCurrencyField currency={currency} disabled={busy} />
+                    {!busy && purchaseBlockReason && (
+                      <p
+                        id="purchase-blocked"
+                        className="mt-3 rounded border border-amber-400 bg-amber-950 p-3 text-sm text-amber-100"
+                      >
+                        <strong>Buchung noch nicht möglich:</strong> {purchaseBlockReason}
+                      </p>
+                    )}
                     <button
                       type="submit"
-                      disabled={
-                        busy || purchaseQuantity.trim() === '' || purchasePrice.trim() === ''
+                      aria-describedby={
+                        !busy && purchaseBlockReason ? 'purchase-blocked' : undefined
                       }
+                      disabled={busy || Boolean(purchaseBlockReason)}
                       className="mt-4 rounded-lg border border-sky-700 px-4 py-2 text-sm disabled:opacity-40"
                     >
                       Kauf erfassen und Position eröffnen

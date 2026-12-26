@@ -16,7 +16,7 @@ vi.mock('../../product', () => ({
   warrantReadClient: { get: vi.fn(), terms: vi.fn(), listings: vi.fn() },
 }));
 vi.mock('../services/client', () => ({
-  tradeManagementApiClient: { purchaseExternal: vi.fn() },
+  tradeManagementApiClient: { purchaseExternal: vi.fn(), executionCurrencyPreview: vi.fn() },
 }));
 
 const productClient = vi.mocked(warrantReadClient);
@@ -100,7 +100,7 @@ function fill() {
   fireEvent.change(screen.getByLabelText('Kaufdatum'), { target: { value: '2026-01-02' } });
   fireEvent.change(screen.getByLabelText('Kaufmenge'), { target: { value: '11' } });
   fireEvent.change(screen.getByLabelText('Kaufpreis'), { target: { value: '2,35' } });
-  fireEvent.change(screen.getByLabelText('Ausführungswährung (Code)'), {
+  fireEvent.input(screen.getByLabelText('Ausführungswährung (Code)'), {
     target: { value: 'USD' },
   });
   fireEvent.change(screen.getByLabelText('Beleg / Erläuterung (optional)'), {
@@ -170,6 +170,13 @@ beforeEach(() => {
       },
     ],
   });
+  tradeClient.executionCurrencyPreview.mockResolvedValue({
+    currency_code: null,
+    source: 'UNKNOWN',
+    source_execution_ids: [],
+    confirmation_ids: [],
+    reason: 'NO_HISTORICAL_EVIDENCE',
+  });
   tradeClient.purchaseExternal.mockResolvedValue(receipt());
 });
 
@@ -206,6 +213,43 @@ describe('ExternalPurchaseForm', () => {
       'href',
       '/trade-management?trade_id=trade',
     );
+  });
+
+  it('prefills the unique product currency after the actual date and confirms it only on saving', async () => {
+    show();
+    await screen.findByText(/ISIN DE000TEST124/);
+    fireEvent.change(screen.getByLabelText('Kaufdatum'), { target: { value: '2026-01-02' } });
+    await waitFor(() =>
+      expect(screen.getByLabelText('Ausführungswährung (Code)')).toHaveValue('EUR'),
+    );
+    expect(screen.getByText(/Vorschlag EUR aus der bekannten Produktnotierung/)).toBeVisible();
+    expect(productClient.listings).toHaveBeenCalledTimes(1);
+    expect(tradeClient.purchaseExternal).not.toHaveBeenCalled();
+    fireEvent.change(screen.getByLabelText('Kaufmenge'), { target: { value: '11' } });
+    fireEvent.change(screen.getByLabelText('Kaufpreis'), { target: { value: '2,35' } });
+    fireEvent.submit(screen.getByRole('form', { name: 'Externen Kauf buchen' }));
+    await screen.findByText(/Kauf gespeichert/);
+    expect(tradeClient.purchaseExternal.mock.calls[0][0].currency_confirmation).toEqual({
+      currency_code: 'EUR',
+      source: 'USER_CONFIRMED',
+      note: null,
+    });
+  });
+
+  it('does not prefill a conflicting historical result from the current product currency', async () => {
+    tradeClient.executionCurrencyPreview.mockResolvedValue({
+      currency_code: null,
+      source: 'CONFLICT',
+      source_execution_ids: [],
+      confirmation_ids: [],
+      reason: 'DOCUMENT_CONFLICT',
+    });
+    show();
+    await screen.findByText(/ISIN DE000TEST124/);
+    fireEvent.change(screen.getByLabelText('Kaufdatum'), { target: { value: '2026-01-02' } });
+    await screen.findByText(/Die zugeordneten Ausführungsbelege nennen unterschiedliche Währungen/);
+    expect(screen.getByLabelText('Ausführungswährung (Code)')).toHaveValue('');
+    expect(tradeClient.purchaseExternal).not.toHaveBeenCalled();
   });
 
   it('keeps entered execution facts after the product status changes', async () => {
@@ -272,16 +316,16 @@ describe('ExternalPurchaseForm', () => {
     show();
     await screen.findByText(/ISIN DE000TEST124/);
     fill();
-    fireEvent.change(screen.getByLabelText('Ausführungswährung (Code)'), { target: { value: '' } });
+    fireEvent.input(screen.getByLabelText('Ausführungswährung (Code)'), { target: { value: '' } });
     fireEvent.submit(screen.getByRole('form', { name: 'Externen Kauf buchen' }));
     await screen.findByText(/Bitte die tatsächliche Ausführungswährung laut Abrechnung/);
     expect(tradeClient.purchaseExternal).not.toHaveBeenCalled();
-    fireEvent.change(screen.getByLabelText('Ausführungswährung (Code)'), {
+    fireEvent.input(screen.getByLabelText('Ausführungswährung (Code)'), {
       target: { value: 'USD' },
     });
     fireEvent.change(screen.getByLabelText('Kaufdatum'), { target: { value: '' } });
     fireEvent.submit(screen.getByRole('form', { name: 'Externen Kauf buchen' }));
-    await screen.findByText(/Bitte ein gültiges Kauf-/);
+    expect(await screen.findByRole('alert')).toHaveTextContent(/Bitte ein gültiges Kauf-/);
     expect(tradeClient.purchaseExternal).not.toHaveBeenCalled();
   });
 

@@ -1,3 +1,4 @@
+import { ActionFeedback } from '../../../shared/notices/ActionFeedback';
 import { useCallback, useEffect, useRef, useState } from 'react';
 
 import { MarketApiError } from '../../market/services/http';
@@ -1007,11 +1008,7 @@ function ExecutionDatesContext({
           </button>
         ))}
       </div>
-      {message && (
-        <p role="status" className="mt-3">
-          {message}
-        </p>
-      )}
+      {message && <ActionFeedback message={message} />}
       {loading && (
         <p role="status" className="mt-3">
           Buchungsdaten werden geladen…

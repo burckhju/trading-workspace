@@ -80,10 +80,10 @@ test("two warrants on one underlying retain independent plans through purchase c
     await page.getByLabel("Einstiegspreis").fill(String(4 + index));
     await page.getByLabel("Technischer Stop").fill("3");
     await page.getByLabel("Kursziel 1", { exact: true }).fill("8");
-    await page.getByLabel("Instrument für Stop", { exact: true }).selectOption("WARRANT");
-    await page.getByLabel("Währung für Stop", { exact: true }).fill("EUR");
-    await page.getByLabel("Instrument für Kursziel 1", { exact: true }).selectOption("WARRANT");
-    await page.getByLabel("Währung für Kursziel 1", { exact: true }).fill("EUR");
+    await expect(page.getByLabel("Instrument für Stop und Ziele", { exact: true })).toHaveValue("WARRANT");
+    await expect(page.getByLabel("Währung für Stop und Ziele", { exact: true })).toHaveValue("EUR");
+    await expect(page.getByLabel("Instrument für Stop", { exact: true })).toHaveCount(0);
+    await expect(page.getByLabel("Währung für Kursziel 1", { exact: true })).toHaveCount(0);
     await page.getByLabel("Risikoannahme").fill("Synthetic risk");
     const result = page.waitForResponse(
       (r) =>
@@ -96,6 +96,9 @@ test("two warrants on one underlying retain independent plans through purchase c
     expect(saved.status(), await saved.text()).toBe(201);
     const plan = await saved.json();
     expect(plan.plan.warrant_id).toBe(warrant.id);
+    const binding = { basis: "WARRANT", instrument_id: warrant.id, currency: "EUR" };
+    expect(plan.latest_version.invalidation.price_binding).toEqual(binding);
+    expect(plan.latest_version.targets[0].price_binding).toEqual(binding);
     expect(Number(plan.latest_version.entry.price)).toBe(4 + index);
     plans.push(plan);
     await expect(

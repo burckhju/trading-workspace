@@ -1,3 +1,4 @@
+import { ActionFeedback } from '../../../shared/notices/ActionFeedback';
 import { useEffect, useRef, useState } from 'react';
 
 import { captureRequest, executionTime, finishCapture, localToday } from '../services/capture';
@@ -191,11 +192,7 @@ function AdditionalPurchaseContext({ tradeId, onChanged, isWriteBlocked, reloadT
       <button disabled={busy || isBusy() || isWriteBlocked?.()} className="mt-3 rounded border p-2">
         Nachkauf speichern
       </button>
-      {message && (
-        <p role="status" className="mt-3">
-          {message}
-        </p>
-      )}
+      {message && <ActionFeedback message={message} />}
     </form>
   );
 }

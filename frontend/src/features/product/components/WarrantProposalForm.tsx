@@ -1,3 +1,5 @@
+import { describeFormError } from '../../../shared/notices/formError';
+import { ActionFeedback } from '../../../shared/notices/ActionFeedback';
 import { useEffect, useRef, useState, type FormEvent } from 'react';
 import { Link } from 'react-router-dom';
 import { MarketApiError, MarketTransportError } from '../../market/services/http';
@@ -155,7 +157,7 @@ export function WarrantProposalForm({
           ? 'Die Bestätigungsantwort fehlt. Sie können dieselbe Übernahme erneut prüfen; der Vorschlag wird nur einmal übernommen. Ihre Eingaben bleiben erhalten.'
           : 'Die Vorschau konnte nicht geladen werden. Bitte erneut versuchen; Ihre Eingaben bleiben erhalten.'
         : cause instanceof Error
-          ? cause.message
+          ? describeFormError(cause)
           : 'Der Vorschlag konnte nicht verarbeitet werden.',
     );
   }
@@ -557,16 +559,8 @@ export function WarrantProposalForm({
           </button>
         </div>
       )}
-      {notice && (
-        <p role="status" className="rounded border border-sky-800 p-3 text-sm">
-          {notice}
-        </p>
-      )}
-      {error && (
-        <p role="alert" className="rounded border border-rose-800 p-3 text-sm">
-          {error}
-        </p>
-      )}
+      {notice && <ActionFeedback message={notice} />}
+      {error && <ActionFeedback message={error} kind="error" />}
       {onCancel && (
         <button type="button" disabled={busy} onClick={onCancel} className={buttonClass}>
           {confirmed ? 'Fertig' : 'Vorbereitung abbrechen'}

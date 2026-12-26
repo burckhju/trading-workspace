@@ -1,3 +1,4 @@
+import type { PriceBinding } from '../../trade/types/api';
 import type { TradePlanContentRequest, TradePlanVersionResponse } from '../types/api';
 
 /** Copy only editable content; identity, status and lineage remain bound by the command. */
@@ -20,5 +21,23 @@ export function createEmptyTradePlanContent(): TradePlanContentRequest {
     invalidation: {},
     targets: [{ sequence: 1, price: '' }],
     risk_assumptions: { thesis_risk: '' },
+  };
+}
+
+/** The familiar single-price-axis workflow still saves explicit per-rule bindings. */
+export function applySharedRuleBinding(
+  content: TradePlanContentRequest,
+  binding: PriceBinding,
+): TradePlanContentRequest {
+  return {
+    ...content,
+    invalidation: {
+      ...content.invalidation,
+      price_binding: content.invalidation.stop_price ? { ...binding } : null,
+    },
+    targets: content.targets.map((target) => ({
+      ...target,
+      price_binding: target.price ? { ...binding } : null,
+    })),
   };
 }

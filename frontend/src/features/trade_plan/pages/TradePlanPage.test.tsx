@@ -28,7 +28,7 @@ vi.mock('../services/client', () => ({
   },
 }));
 vi.mock('../../product/services/client', () => ({
-  warrantApiClient: { list: vi.fn(), get: vi.fn() },
+  warrantApiClient: { list: vi.fn(), get: vi.fn(), listings: vi.fn() },
 }));
 vi.mock('../../market/services/client', () => ({
   marketApiClient: { getUnderlying: vi.fn(), searchUnderlyings: vi.fn() },
@@ -163,6 +163,9 @@ function mount(path = `/trade-plans?underlying_id=${underlying.id}`) {
 }
 async function fillContent() {
   await screen.findByLabelText('Handelsidee und Begründung');
+  await waitFor(() =>
+    expect(screen.getByLabelText('Währung für Stop und Ziele')).toHaveValue('EUR'),
+  );
   expect(screen.getByLabelText('Währung')).toHaveValue('');
   fireEvent.change(screen.getByLabelText('Handelsidee und Begründung'), {
     target: { value: 'Breakout continuation' },
@@ -184,6 +187,16 @@ function submit() {
 describe('TradePlanPage', () => {
   beforeEach(() => {
     vi.resetAllMocks();
+    vi.mocked(warrantApiClient.listings).mockImplementation((warrantId) =>
+      Promise.resolve([
+        {
+          id: 'listing-' + warrantId,
+          warrant_id: warrantId,
+          quotation_currency_code: 'EUR',
+          lifecycle_status: 'ACTIVE',
+        } as Awaited<ReturnType<typeof warrantApiClient.listings>>[number],
+      ]),
+    );
     vi.mocked(warrantApiClient.list).mockResolvedValue([warrantFixture(underlying.id)]);
     vi.mocked(warrantApiClient.get).mockResolvedValue(warrantFixture(underlying.id));
     marketApi.getUnderlying.mockResolvedValue(underlying);
@@ -262,8 +275,19 @@ describe('TradePlanPage', () => {
       warrant_id: 'warrant-a',
       thesis: 'Breakout continuation',
       entry: { type: 'PRICE', currency: 'USD', price: '100.000000123456789' },
-      invalidation: { stop_price: '95', invalidation_rule: 'Close below support' },
-      targets: [{ sequence: 1, price: '110', rationale: 'Prior high' }],
+      invalidation: {
+        stop_price: '95',
+        invalidation_rule: 'Close below support',
+        price_binding: { basis: 'WARRANT', instrument_id: 'warrant-a', currency: 'EUR' },
+      },
+      targets: [
+        {
+          sequence: 1,
+          price: '110',
+          rationale: 'Prior high',
+          price_binding: { basis: 'WARRANT', instrument_id: 'warrant-a', currency: 'EUR' },
+        },
+      ],
       risk_assumptions: {
         thesis_risk: 'False breakout',
         max_loss_assumption: '5%',
@@ -277,6 +301,139 @@ describe('TradePlanPage', () => {
       screen.queryByRole('button', { name: 'Tradeplan als Entwurf speichern' }),
     ).not.toBeInTheDocument();
     expect(screen.getByRole('button', { name: 'Zur Prüfung einreichen' })).toBeInTheDocument();
+  });
+
+  it('prefills a single rule axis from the exact selected warrant and applies it to additional targets', async () => {
+    mount();
+    await fillContent();
+    expect(screen.getByLabelText('Instrument für Stop und Ziele')).toHaveValue('WARRANT');
+    expect(screen.getByLabelText('Währung für Stop und Ziele')).toHaveValue('EUR');
+    expect(screen.queryByLabelText('Instrument für Stop')).not.toBeInTheDocument();
+    expect(screen.queryByLabelText('Währung für Kursziel 1')).not.toBeInTheDocument();
+    fireEvent.click(screen.getByRole('button', { name: 'Ziel hinzufügen' }));
+    fireEvent.change(screen.getByLabelText('Kursziel 2'), { target: { value: '120' } });
+    submit();
+    await waitFor(() => expect(mockedClient.create).toHaveBeenCalledTimes(1));
+    const request = mockedClient.create.mock.calls[0][0];
+    const binding = { basis: 'WARRANT', instrument_id: 'warrant-a', currency: 'EUR' };
+    expect(request.invalidation.price_binding).toEqual(binding);
+    expect(request.targets.map((target) => target.price_binding)).toEqual([binding, binding]);
+    expect(request.entry.currency).toBe('USD');
+    expect(warrantApiClient.listings).toHaveBeenCalledTimes(1);
+  });
+
+  it('does not infer a currency from conflicting active listings and allows one manual currency for both rules', async () => {
+    vi.mocked(warrantApiClient.listings).mockResolvedValue(
+      ['EUR', 'CHF'].map((currency) => ({
+        warrant_id: 'warrant-a',
+        lifecycle_status: 'ACTIVE',
+        quotation_currency_code: currency,
+      })) as Awaited<ReturnType<typeof warrantApiClient.listings>>,
+    );
+    mount();
+    const currency = await screen.findByLabelText('Währung für Stop und Ziele');
+    await waitFor(() => expect(warrantApiClient.listings).toHaveBeenCalledTimes(1));
+    expect(currency).toHaveValue('');
+    expect(screen.getByRole('button', { name: 'Tradeplan als Entwurf speichern' })).toBeDisabled();
+    fireEvent.change(currency, { target: { value: 'eur' } });
+    await fillContent();
+    submit();
+    await waitFor(() => expect(mockedClient.create).toHaveBeenCalledTimes(1));
+    expect(mockedClient.create.mock.calls[0][0].invalidation.price_binding?.currency).toBe('EUR');
+    expect(mockedClient.create.mock.calls[0][0].targets[0].price_binding?.currency).toBe('EUR');
+  });
+
+  it('keeps a manually entered shared currency even when the listing read finishes later', async () => {
+    let deliver!: (listings: Awaited<ReturnType<typeof warrantApiClient.listings>>) => void;
+    vi.mocked(warrantApiClient.listings).mockReturnValue(
+      new Promise((resolve) => (deliver = resolve)),
+    );
+    mount();
+    const currency = await screen.findByLabelText('Währung für Stop und Ziele');
+    fireEvent.change(currency, { target: { value: 'CHF' } });
+    await waitFor(() => expect(warrantApiClient.listings).toHaveBeenCalledTimes(1));
+    await act(async () => {
+      deliver([
+        { warrant_id: 'warrant-a', lifecycle_status: 'ACTIVE', quotation_currency_code: 'EUR' },
+      ] as Awaited<ReturnType<typeof warrantApiClient.listings>>);
+      await Promise.resolve();
+    });
+    expect(currency).toHaveValue('CHF');
+    expect(screen.getByLabelText('Währung')).toHaveValue('');
+  });
+
+  it('ignores a delayed quote-currency lookup for a previously selected warrant', async () => {
+    vi.mocked(warrantApiClient.list).mockResolvedValue([
+      warrantFixture(underlying.id),
+      warrantFixture(underlying.id, 'warrant-b'),
+    ]);
+    type Listings = Awaited<ReturnType<typeof warrantApiClient.listings>>;
+    let deliverOld!: (listings: Listings) => void;
+    vi.mocked(warrantApiClient.listings).mockImplementation((id) => {
+      if (id === 'warrant-a') return new Promise((resolve) => (deliverOld = resolve));
+      return Promise.resolve(
+        ['USD', 'CHF'].map((currency) => ({
+          warrant_id: id,
+          lifecycle_status: 'ACTIVE',
+          quotation_currency_code: currency,
+        })) as Listings,
+      );
+    });
+    mount();
+    const select = await screen.findByLabelText('Optionsschein für diesen Tradeplan');
+    fireEvent.change(select, { target: { value: 'warrant-a' } });
+    await waitFor(() => expect(warrantApiClient.listings).toHaveBeenCalledTimes(1));
+    fireEvent.change(select, { target: { value: 'warrant-b' } });
+    await waitFor(() => expect(warrantApiClient.listings).toHaveBeenCalledTimes(2));
+    await act(async () => {
+      deliverOld([
+        { warrant_id: 'warrant-a', lifecycle_status: 'ACTIVE', quotation_currency_code: 'EUR' },
+      ] as Listings);
+      await Promise.resolve();
+    });
+    expect(screen.getByLabelText('Währung für Stop und Ziele')).toHaveValue('');
+    expect(screen.getByRole('button', { name: 'Tradeplan als Entwurf speichern' })).toBeDisabled();
+  });
+
+  it('retains explicit values when switching to individual rules and allows a different axis for the target', async () => {
+    mount();
+    await fillContent();
+    fireEvent.change(screen.getByLabelText('Instrument für Stop und Ziele'), {
+      target: { value: 'SEPARATE' },
+    });
+    expect(screen.getByLabelText('Instrument für Stop')).toHaveValue('WARRANT');
+    expect(screen.getByLabelText('Währung für Kursziel 1')).toHaveValue('EUR');
+    fireEvent.change(screen.getByLabelText('Instrument für Kursziel 1'), {
+      target: { value: 'UNDERLYING' },
+    });
+    fireEvent.change(screen.getByLabelText('Währung für Kursziel 1'), { target: { value: 'USD' } });
+    submit();
+    await waitFor(() => expect(mockedClient.create).toHaveBeenCalledTimes(1));
+    expect(mockedClient.create.mock.calls[0][0]).toMatchObject({
+      invalidation: {
+        price_binding: { basis: 'WARRANT', instrument_id: 'warrant-a', currency: 'EUR' },
+      },
+      targets: [
+        { price_binding: { basis: 'UNDERLYING', instrument_id: underlying.id, currency: 'USD' } },
+      ],
+    });
+  });
+
+  it('requires renewed price-axis selection when switching warrants after entering thresholds', async () => {
+    vi.mocked(warrantApiClient.list).mockResolvedValue([
+      warrantFixture(underlying.id),
+      warrantFixture(underlying.id, 'warrant-b'),
+    ]);
+    mount();
+    const select = await screen.findByLabelText('Optionsschein für diesen Tradeplan');
+    fireEvent.change(select, { target: { value: 'warrant-a' } });
+    await fillContent();
+    fireEvent.change(select, { target: { value: 'warrant-b' } });
+    expect(screen.getByLabelText('Instrument für Stop und Ziele')).toHaveValue('SEPARATE');
+    expect(screen.getByLabelText('Technischer Stop')).toHaveValue('95');
+    expect(screen.getByLabelText('Instrument für Stop')).toHaveValue('');
+    expect(screen.getByLabelText('Instrument für Kursziel 1')).toHaveValue('');
+    expect(screen.getByRole('alert')).toHaveTextContent('Optionsschein gewechselt');
   });
 
   it('pins a concrete CandidateEvaluation despite a newer evaluation and never sends an underlying override', async () => {

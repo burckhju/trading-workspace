@@ -1,4 +1,4 @@
-import { useId } from 'react';
+import { useId, type ReactNode } from 'react';
 import { PriceBindingInput } from '../../trade/components/PriceBindingInput';
 import type { PriceBinding } from '../../trade/types/api';
 
@@ -58,11 +58,13 @@ export function TradePlanContentForm({
   disabled = false,
   currencyHint,
   priceAxes,
+  sharedRuleControls,
 }: {
   value: TradePlanContentRequest;
   onChange: (value: TradePlanContentRequest) => void;
   disabled?: boolean;
   currencyHint?: string;
+  sharedRuleControls?: ReactNode;
   priceAxes?: {
     warrantId: string;
     underlyingId: string;
@@ -190,6 +192,7 @@ export function TradePlanContentForm({
           />
         </div>
       </details>
+      {sharedRuleControls}
       <div className="grid gap-3 sm:grid-cols-2">
         <ContentField
           label="Technischer Stop"

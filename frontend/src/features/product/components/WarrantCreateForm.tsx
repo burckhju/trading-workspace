@@ -1,3 +1,5 @@
+import { describeFormError } from '../../../shared/notices/formError';
+import { ActionFeedback } from '../../../shared/notices/ActionFeedback';
 import { useCallback, useEffect, useLayoutEffect, useRef, useState, type FormEvent } from 'react';
 import type {
   IssuerResponse,
@@ -130,7 +132,7 @@ export function WarrantCreateForm({
           cause instanceof MarketTransportError
             ? 'Speichererfolg unklar. Bitte vor einem weiteren Versuch den Katalog prüfen. Die Eingaben bleiben erhalten.'
             : cause instanceof Error
-              ? cause.message
+              ? describeFormError(cause)
               : 'Der Optionsschein konnte nicht gespeichert werden.',
         );
         submitting.current = false;
@@ -321,11 +323,7 @@ export function WarrantCreateForm({
             )}
           </section>
 
-          {error && (
-            <p role="alert" className="mt-4 rounded border border-rose-800 p-3 text-sm">
-              {error}
-            </p>
-          )}
+          {error && <ActionFeedback message={error} kind="error" />}
           <div className="mt-5 flex flex-wrap gap-3">
             <button
               disabled={busy}

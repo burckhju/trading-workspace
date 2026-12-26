@@ -1,3 +1,5 @@
+import { describeFormError } from '../../../shared/notices/formError';
+import { ActionFeedback } from '../../../shared/notices/ActionFeedback';
 import { FormEvent, useCallback, useContext, useEffect, useRef, useState } from 'react';
 import { Link, UNSAFE_DataRouterContext, useNavigate, useSearchParams } from 'react-router-dom';
 
@@ -5,7 +7,8 @@ import { MarketApiError } from '../../market/services/http';
 import { PendingNavigationGuard } from '../../../components/PendingNavigationGuard';
 import { TradePlanContentForm } from '../forms/TradePlanContentForm';
 import { useRulePriceAxes } from '../forms/useRulePriceAxes';
-import { createEmptyTradePlanContent } from '../forms/content';
+import { applySharedRuleBinding, createEmptyTradePlanContent } from '../forms/content';
+import type { PriceBinding } from '../../trade/types/api';
 import { tradePlanApiClient } from '../services/client';
 import { loadTradePlanOrigin, type TradePlanCreationContext } from '../services/originContext';
 import { loadCandidatePlanCurrencySuggestion } from '../services/planCurrencySuggestion';
@@ -20,7 +23,27 @@ function CreateTradePlanForm() {
   const contextKey = searchParams.toString();
   const [origin, setOrigin] = useState<TradePlanCreationContext | null>(null);
   const [warrantId, setWarrantId] = useState('');
-  const priceAxes = useRulePriceAxes(warrantId, origin?.underlying ?? null);
+  const [ruleBasis, setRuleBasis] = useState<PriceBinding['basis'] | 'SEPARATE'>('WARRANT');
+  const [ruleCurrencyOverride, setRuleCurrencyOverride] = useState<string | null>(null);
+  const priceAxes = useRulePriceAxes(
+    warrantId,
+    origin?.underlying ?? null,
+    ruleBasis === 'WARRANT',
+  );
+  const ruleCurrency =
+    ruleBasis === 'SEPARATE'
+      ? ''
+      : (ruleCurrencyOverride ?? priceAxes.suggestedCurrencies[ruleBasis] ?? '');
+  const sharedBinding: PriceBinding | null =
+    ruleBasis !== 'SEPARATE' &&
+    /^[A-Z]{3}$/.test(ruleCurrency) &&
+    (ruleBasis === 'WARRANT' ? warrantId : priceAxes.underlyingId)
+      ? {
+          basis: ruleBasis,
+          instrument_id: ruleBasis === 'WARRANT' ? warrantId : priceAxes.underlyingId,
+          currency: ruleCurrency,
+        }
+      : null;
   const [content, setContent] = useState<TradePlanContentRequest>(createEmptyTradePlanContent);
   const [loading, setLoading] = useState(true);
   const [contextError, setContextError] = useState<string | null>(null);
@@ -123,22 +146,24 @@ function CreateTradePlanForm() {
       !origin.warrants.some((warrant) => warrant.id === warrantId) ||
       loading ||
       mutation.current ||
-      uncertain
+      uncertain ||
+      (ruleBasis !== 'SEPARATE' && !sharedBinding)
     )
       return;
     mutation.current = true;
     setBusy(true);
     setMessage(null);
+    const boundContent = sharedBinding ? applySharedRuleBinding(content, sharedBinding) : content;
     const request: CreateTradePlanRequest =
       origin.type === 'MANUAL'
         ? {
-            ...content,
+            ...boundContent,
             origin_type: 'MANUAL',
             underlying_id: origin.underlying.id,
             warrant_id: warrantId,
           }
         : {
-            ...content,
+            ...boundContent,
             warrant_id: warrantId,
             origin_type: 'CANDIDATE_EVALUATION',
             candidate_id: origin.candidateId,
@@ -194,7 +219,7 @@ function CreateTradePlanForm() {
         unknownResult
           ? 'Der Abschluss der Speicherung ist unklar. Die Eingaben bleiben erhalten. Bitte zuerst in der Tradeplanübersicht prüfen; es erfolgt keine automatische Wiederholung.'
           : error instanceof Error
-            ? error.message
+            ? describeFormError(error)
             : 'Tradeplan konnte nicht gespeichert werden. Die Eingaben bleiben erhalten.',
       );
     } finally {
@@ -289,19 +314,35 @@ function CreateTradePlanForm() {
                 value={warrantId}
                 onChange={(event) => {
                   dirty.current = true;
+                  // A new instrument must not silently inherit entered warrant thresholds.
+                  if (
+                    content.invalidation.stop_price ||
+                    content.targets.some((target) => target.price)
+                  ) {
+                    setRuleBasis('SEPARATE');
+                    setMessage(
+                      'Optionsschein gewechselt. Prüfe den Kursbezug der eingegebenen Schwellen erneut.',
+                    );
+                  }
+                  setRuleCurrencyOverride(null);
                   setWarrantId(event.target.value);
-                  setContent((current) => ({
-                    ...current,
-                    invalidation:
-                      current.invalidation.price_binding?.basis === 'WARRANT'
-                        ? { ...current.invalidation, price_binding: null }
-                        : current.invalidation,
-                    targets: current.targets.map((target) =>
-                      target.price_binding?.basis === 'WARRANT'
-                        ? { ...target, price_binding: null }
-                        : target,
-                    ),
-                  }));
+                  setContent((raw) => {
+                    const current = sharedBinding
+                      ? applySharedRuleBinding(raw, sharedBinding)
+                      : raw;
+                    return {
+                      ...current,
+                      invalidation:
+                        current.invalidation.price_binding?.basis === 'WARRANT'
+                          ? { ...current.invalidation, price_binding: null }
+                          : current.invalidation,
+                      targets: current.targets.map((target) =>
+                        target.price_binding?.basis === 'WARRANT'
+                          ? { ...target, price_binding: null }
+                          : target,
+                      ),
+                    };
+                  });
                 }}
                 className="w-full rounded-lg border border-slate-700 bg-slate-950 px-3 py-2"
               >
@@ -323,7 +364,75 @@ function CreateTradePlanForm() {
             </label>
             <TradePlanContentForm
               value={content}
-              priceAxes={priceAxes}
+              priceAxes={ruleBasis === 'SEPARATE' ? priceAxes : undefined}
+              sharedRuleControls={
+                <fieldset className="space-y-2 rounded border border-slate-700 p-3">
+                  <legend>Kursbezug für Stop und Ziele</legend>
+                  <label className="block text-sm">
+                    Instrument für Stop und Ziele
+                    <select
+                      aria-label="Instrument für Stop und Ziele"
+                      className="mt-1 w-full rounded border border-slate-700 bg-slate-950 p-2"
+                      value={ruleBasis}
+                      onChange={(event) => {
+                        const next = event.target.value as typeof ruleBasis;
+                        humanEdited.current = true;
+                        dirty.current = true;
+                        setMessage(null);
+                        if (next === 'SEPARATE' && sharedBinding) {
+                          setContent((current) => applySharedRuleBinding(current, sharedBinding));
+                        }
+                        setRuleCurrencyOverride(null);
+                        setRuleBasis(next);
+                      }}
+                    >
+                      <option value="WARRANT">Optionsschein (Standard)</option>
+                      <option value="UNDERLYING">Basiswert (Aktie)</option>
+                      <option value="SEPARATE">Stop und Ziele einzeln festlegen</option>
+                    </select>
+                  </label>
+                  {ruleBasis !== 'SEPARATE' && (
+                    <>
+                      <label className="block text-sm">
+                        Währung für Stop und Ziele
+                        <input
+                          className="mt-1 w-full rounded border border-slate-700 bg-slate-950 p-2"
+                          maxLength={3}
+                          pattern="[A-Z]{3}"
+                          required
+                          placeholder="z. B. EUR"
+                          value={ruleCurrency}
+                          onChange={(event) => {
+                            humanEdited.current = true;
+                            dirty.current = true;
+                            setRuleCurrencyOverride(event.target.value.toUpperCase());
+                          }}
+                        />
+                      </label>
+                      {ruleCurrencyOverride === null && priceAxes.suggestedCurrencies[ruleBasis] ? (
+                        <p className="text-xs text-slate-400">
+                          Währung aus der hinterlegten Notierung übernommen.
+                        </p>
+                      ) : (
+                        !ruleCurrency && (
+                          <p className="text-xs text-amber-300">
+                            Ist keine eindeutige Währung hinterlegt, bitte einmal für beide
+                            Schwellen eingeben.
+                          </p>
+                        )
+                      )}
+                      <p className="text-xs text-slate-400">
+                        Stop und alle Kursziele beziehen sich auf{' '}
+                        {ruleBasis === 'WARRANT'
+                          ? 'den ausgewählten Optionsschein'
+                          : 'den Basiswert'}
+                        {ruleCurrency ? ` in ${ruleCurrency}` : ''}. Beim Wechsel des Instruments
+                        werden Preise nicht umgerechnet.
+                      </p>
+                    </>
+                  )}
+                </fieldset>
+              }
               disabled={busy}
               currencyHint={
                 initializedCurrency.current === null ||
@@ -345,14 +454,32 @@ function CreateTradePlanForm() {
                 setContent(value);
               }}
             />
-            {message && (
-              <p role="alert" className="rounded-lg border border-amber-700 p-3 text-sm">
-                {message}
-              </p>
-            )}
+            {message && <ActionFeedback message={message} kind="error" />}
+            {!busy &&
+              !uncertain &&
+              (!warrantId || (ruleBasis !== 'SEPARATE' && !sharedBinding)) && (
+                <p
+                  id="plan-save-blocked"
+                  className="rounded-lg border border-amber-400 bg-amber-950 p-3 text-sm text-amber-100"
+                >
+                  <strong>Speichern noch nicht möglich:</strong>{' '}
+                  {!warrantId
+                    ? 'Bitte einen Optionsschein auswählen.'
+                    : 'Bitte die dreistellige Währung für Stop und Ziele angeben (z. B. EUR).'}
+                </p>
+              )}
             <div className="flex flex-wrap gap-3">
               <button
-                disabled={busy || uncertain || !warrantId}
+                aria-describedby={
+                  !busy &&
+                  !uncertain &&
+                  (!warrantId || (ruleBasis !== 'SEPARATE' && !sharedBinding))
+                    ? 'plan-save-blocked'
+                    : undefined
+                }
+                disabled={
+                  busy || uncertain || !warrantId || (ruleBasis !== 'SEPARATE' && !sharedBinding)
+                }
                 type="submit"
                 className="rounded-lg border border-sky-700 px-4 py-2 text-sm disabled:opacity-40"
               >

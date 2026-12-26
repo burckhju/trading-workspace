@@ -1,3 +1,5 @@
+import { describeFormError } from '../../../shared/notices/formError';
+import { ActionFeedback } from '../../../shared/notices/ActionFeedback';
 import { FormEvent, useCallback, useEffect, useRef, useState } from 'react';
 import { Link, useLocation, useNavigate, useSearchParams } from 'react-router-dom';
 import {
@@ -391,7 +393,7 @@ export function ExistingTradePlanPage({
           contextKey: key,
           text:
             error instanceof Error
-              ? error.message
+              ? describeFormError(error)
               : 'Statusänderung konnte nicht bestätigt werden. Gespeicherten Stand vor einer erneuten Aktion prüfen.',
         });
     } finally {
@@ -495,7 +497,7 @@ export function ExistingTradePlanPage({
           contextKey: key,
           text:
             error instanceof MarketApiError && error.status < 500
-              ? error.message
+              ? describeFormError(error)
               : `Der Abschluss der Speicherung ist unklar${error instanceof Error && !(error instanceof TypeError) ? `: ${error.message}` : '.'} Die Eingaben bleiben erhalten. Bitte die gespeicherten Versionen prüfen, bevor du erneut speicherst.`,
         });
     } finally {
@@ -627,16 +629,8 @@ export function ExistingTradePlanPage({
           </Link>
         </div>
       </header>
-      {notice?.contextKey === contextKey && (
-        <p role="status" className="rounded-lg border border-emerald-800 p-3 text-sm">
-          {notice.text}
-        </p>
-      )}
-      {message?.contextKey === contextKey && (
-        <p role="alert" className="rounded-lg border border-amber-800 p-3 text-sm">
-          {message.text}
-        </p>
-      )}
+      {notice?.contextKey === contextKey && <ActionFeedback message={notice.text} kind="success" />}
+      {message?.contextKey === contextKey && <ActionFeedback message={message.text} kind="error" />}
       {loadingKey === contextKey && !activeSnapshot && (
         <p className="text-sm text-slate-400">TradePlan wird geladen …</p>
       )}
@@ -816,9 +810,21 @@ export function ExistingTradePlanPage({
                     className="mt-1 w-full rounded-lg border border-slate-700 bg-slate-950 p-2"
                   />
                 </label>
+                {!busy && !activeEditor.changeReason.trim() && (
+                  <p
+                    id="amendment-blocked"
+                    className="rounded border border-amber-400 bg-amber-950 p-3 text-sm text-amber-100"
+                  >
+                    <strong>Speichern noch nicht möglich:</strong> Bitte einen Änderungsgrund
+                    angeben.
+                  </p>
+                )}
                 <div className="flex flex-wrap gap-3">
                   <button
                     type="submit"
+                    aria-describedby={
+                      !busy && !activeEditor.changeReason.trim() ? 'amendment-blocked' : undefined
+                    }
                     disabled={busy || !activeEditor.changeReason.trim()}
                     className="rounded-lg border border-sky-700 px-4 py-2 text-sm disabled:opacity-50"
                   >

@@ -1,17 +1,21 @@
+import { describeFormError } from '../../../shared/notices/formError';
+import { ActionFeedback } from '../../../shared/notices/ActionFeedback';
 import { useCallback, useEffect, useRef, useState } from 'react';
 import { Link } from 'react-router-dom';
 
 import { PendingNavigationGuard } from '../../../components/PendingNavigationGuard';
 import { marketApiClient, MarketApiError } from '../../market';
-import { warrantReadClient, type WarrantResponse, type WarrantTermsResponse } from '../../product';
-import { ExecutionCurrencyInput } from '../components/ExecutionCurrencyInput';
+import {
+  warrantReadClient,
+  type WarrantResponse,
+  type WarrantTermsResponse,
+  type WarrantListingResponse,
+} from '../../product';
+import { InitialPurchaseCurrencyField } from '../components/InitialPurchaseCurrencyField';
+import { useInitialPurchaseCurrency } from '../services/useInitialPurchaseCurrency';
 import { ExecutionDateInput } from '../components/ExecutionDateInput';
 import { captureRequest, executionTime, finishCapture } from '../services/capture';
 import { tradeManagementApiClient } from '../services/client';
-import {
-  emptyExecutionCurrency,
-  executionCurrencyDeclaration,
-} from '../services/executionCurrency';
 import type { ExternalPurchaseRequest, InitialPurchaseResponse } from '../types/api';
 
 interface ProductRead {
@@ -20,6 +24,8 @@ interface ProductRead {
   underlying: string | null;
   issuer: string | null;
   quotationCurrencies: string[];
+  listings: PromiseSettledResult<WarrantListingResponse[]>;
+  revision: number;
   detailsIncomplete: boolean;
 }
 
@@ -37,7 +43,13 @@ function PurchaseContext({ productId }: { productId: string }) {
   const [price, setPrice] = useState('');
   const [date, setDate] = useState('');
   const [time, setTime] = useState('');
-  const [currency, setCurrency] = useState(emptyExecutionCurrency);
+  const currency = useInitialPurchaseCurrency({
+    productId: read ? productId : null,
+    date,
+    time,
+    listingsSnapshot: read?.listings,
+    catalogueRevision: read?.revision,
+  });
   const [busy, setBusy] = useState(false);
   const [uncertain, setUncertain] = useState(false);
   const [message, setMessage] = useState('');
@@ -46,8 +58,7 @@ function PurchaseContext({ productId }: { productId: string }) {
   const lock = useRef(false);
   const pending = useRef<ExternalPurchaseRequest | null>(null);
   const dirty = useRef(false);
-  dirty.current =
-    !receipt && Boolean(quantity || price || date || time || currency.code || currency.note);
+  dirty.current = !receipt && Boolean(quantity || price || date || time || currency.hasUserEdits);
   const shouldBlock = useCallback(() => dirty.current || lock.current, []);
 
   useEffect(() => {
@@ -101,6 +112,8 @@ function PurchaseContext({ productId }: { productId: string }) {
                   ),
                 ]
               : [],
+          listings,
+          revision,
           detailsIncomplete: [terms, listings, underlying, issuers].some(
             (item) => item.status === 'rejected',
           ),
@@ -151,7 +164,7 @@ function PurchaseContext({ productId }: { productId: string }) {
         setMessage(
           unclear
             ? 'Der Speicherstand ist unklar. Die eingegebenen Fakten bleiben erhalten. Die gleiche Buchung kann mit derselben Vorgangskennung erneut geprüft werden.'
-            : error.message,
+            : describeFormError(error),
         );
       }
     } finally {
@@ -165,14 +178,14 @@ function PurchaseContext({ productId }: { productId: string }) {
     const amount = Number(quantity);
     if (!Number.isSafeInteger(amount) || amount <= 0 || !price.trim()) return;
     try {
-      if (!currency.code.trim())
+      if (!currency.draft.code.trim())
         throw new Error('Bitte die tatsächliche Ausführungswährung laut Abrechnung angeben.');
       const payload = {
         product_id: productId,
         quantity: amount,
         price_per_unit: price.trim().replace(',', '.'),
         ...executionTime(date, time),
-        ...executionCurrencyDeclaration(currency),
+        ...currency.declaration(),
       };
       await book({ ...payload, request_id: captureRequest(`external:${productId}`, payload) });
     } catch (error) {
@@ -237,8 +250,8 @@ function PurchaseContext({ productId }: { productId: string }) {
               )}
             </dl>
             <p className="text-xs text-slate-400">
-              Die Produktnotierung belegt die tatsächliche Währung deiner Ausführung nicht. Preis,
-              Menge und Zeitpunkt werden aus deinen Buchungsangaben übernommen.
+              Die Produktnotierung ist nur ein Währungsvorschlag. Preis, Menge, Zeitpunkt und
+              tatsächliche Ausführungswährung werden mit der Buchung bestätigt.
             </p>
             {read.detailsIncomplete && (
               <p className="text-sm text-amber-300">
@@ -306,14 +319,14 @@ function PurchaseContext({ productId }: { productId: string }) {
                     className="mt-1 block w-full rounded border border-slate-700 bg-slate-950 p-2"
                   />
                 </label>
-                <ExecutionCurrencyInput value={currency} onChange={setCurrency} />
+                <InitialPurchaseCurrencyField currency={currency} disabled={busy || uncertain} />
                 <button disabled={busy} className="rounded bg-sky-800 px-4 py-2">
                   {busy ? 'Kauf wird gespeichert …' : 'Externen Kauf bestätigen und buchen'}
                 </button>
               </fieldset>
             </form>
           )}
-          {message && <p role="alert">{message}</p>}
+          {message && <ActionFeedback message={message} kind="error" />}
           {uncertain && pending.current && (
             <button
               type="button"

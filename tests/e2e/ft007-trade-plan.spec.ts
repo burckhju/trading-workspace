@@ -75,6 +75,9 @@ async function mockUnderlying(page: Page) {
   await page.route(`**/api/v1/warrants/${warrant.id}`, (route) =>
     json(route, warrant),
   );
+  await page.route(`**/api/v1/warrants/${warrant.id}/listings`, (route) =>
+    json(route, [{ warrant_id: warrant.id, lifecycle_status: "ACTIVE", quotation_currency_code: "EUR" }]),
+  );
   await page.route(
     /\/api\/api\/v1\/underlyings(?:\/.*)?(?:\?.*)?$/,
     async (route) => {
@@ -98,6 +101,8 @@ async function fillCommonPlan(page: Page) {
     .fill("Continuation thesis");
   await expect(page.getByLabel("Währung", { exact: true })).toHaveValue("");
   await page.getByLabel("Währung", { exact: true }).fill("EUR");
+  await expect(page.getByLabel("Instrument für Stop und Ziele", { exact: true })).toHaveValue("WARRANT");
+  await expect(page.getByLabel("Währung für Stop und Ziele", { exact: true })).toHaveValue("EUR");
   await page.getByLabel("Technischer Stop").fill("95");
   await page
     .getByLabel("Invalidierungsregel", { exact: true })
@@ -629,3 +634,45 @@ for (const scenario of [
     expect(writes).toHaveLength(1);
   });
 }
+
+test("visible validation feedback identifies blocked fields and preserves the draft", async ({ page }) => {
+  await page.setViewportSize({ width: 850, height: 650 });
+  await mockUnderlying(page);
+  let writes = 0;
+  await page.route(tradePlanApiRoute, async (route) => {
+    if (route.request().method() === "POST") {
+      writes += 1;
+      return json(route, {
+        code: "REQUEST_VALIDATION_ERROR",
+        message: "The request is invalid.",
+        timestamp: now,
+        details: [{ field: "body.invalidation.stop_price", message: "Input should be a valid decimal", context: null }],
+      }, 422);
+    }
+    return json(route, {});
+  });
+  await page.goto("/trade-plans");
+  await page.getByLabel("Basiswert suchen").fill("Planaktie");
+  await page.getByRole("button", { name: "Suchen", exact: true }).click();
+  await page.getByRole("button", { name: /Synthetische Planaktie/ }).click();
+  const save = page.getByRole("button", { name: "Tradeplan als Entwurf speichern" });
+  await expect(save).toBeEnabled();
+  await save.click();
+  const summary = page.getByRole("region", { name: "Eingabeprüfung" });
+  await expect(summary).toBeInViewport();
+  await expect(summary).toContainText("Handelsidee und Begründung");
+  expect(writes).toBe(0);
+  await summary.getByRole("button", {name: "Zum ersten Feld"}).click();
+  await expect(page.getByLabel("Handelsidee und Begründung")).toBeFocused();
+  await summary.getByRole("button", {name: "Hinweis schließen"}).click();
+  await fillCommonPlan(page);
+  await page.getByLabel("Einstiegspreis").fill("100");
+  await page.getByLabel("Technischer Stop").fill("falsch");
+  await save.click();
+  const failure = page.getByRole("alert").filter({hasText: "Technischer Stop: Bitte eine gültige Dezimalzahl eingeben."});
+  await expect(failure).toBeInViewport();
+  await expect(failure).toContainText("Bitte prüfen");
+  await expect(page.getByLabel("Technischer Stop")).toHaveValue("falsch");
+  await expect(save).toBeEnabled();
+  expect(writes).toBe(1);
+});
