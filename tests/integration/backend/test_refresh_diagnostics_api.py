@@ -95,10 +95,17 @@ async def test_status_serializes_failures_retry_and_recovery_without_triggering_
             assert not runtime.wake.is_set()
 
             runtime._warrant = AsyncMock(side_effect=recover)
-            runtime.timer = lambda: 1300
+            retry_at = deadlines[key]
+            assert retry_at == 1000 + runtime.settings.warrants_interval_seconds
+            runtime.timer = lambda: retry_at - 1
+            await runtime.run_once()
+            runtime._warrant.assert_not_awaited()
+            assert not entered.is_set()
+
+            runtime.timer = lambda: retry_at
             await runtime.run_once(wait_for_completion=False)
             await asyncio.wait_for(entered.wait(), timeout=1)
-            runtime.timer = lambda: 1312
+            runtime.timer = lambda: retry_at + 12
             response = await client.get("/api/v1/market-data/refresh/status")
             running = response.json()["jobs"][0]
             assert running["execution"]["running"] is True
