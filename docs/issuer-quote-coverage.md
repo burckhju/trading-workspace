@@ -51,3 +51,33 @@ Zugang bestellt und es wurde keine Nachricht an Anbieter versendet.
 
 Dies sind Kennungen aus der übergebenen Diagnose. Die Tabelle weist die tatsächlich
 geprüften Beispiele aus; vollständige Feed-Abdeckung aller 19 Produkte ist noch nicht belegt.
+
+## Archivierte Ergänzung aus PR #220 — abgeglichen am 27.12.2026
+
+Die [erweiterte Recherche vom 14.09.2026](https://github.com/burckhju/trading-workspace/blob/40da0f23dea50cf6c70f1232f61ffd83f825dd19/docs/issuer-quote-research-expanded.md)
+bleibt als datierter Forschungsnachweis erhalten. Die nachfolgenden Zahlen
+beschreiben diese damaligen Proben, keine heutige Bestandsabdeckung und keinen
+neuen Quellenabruf:
+
+| Historischer Befund | Erhaltene Aussage und Grenze |
+|---|---|
+| Morgan Stanley | Zehn exakte Produktseiten mit zehn Geld- und acht Briefkursen; getrennte Produkt-/Basiswert-Streamidentitäten. Zwei fehlende Briefseiten wurden nicht ersetzt. Der damalige Seiten-/Clientbefund war noch kein verifizierter eigener Streamzugang. |
+| UniCredit über gettex MUND | Vollständig geprüfte GZip-Datei vom 14.09.2026, 18:45 UTC: 538.279.151 komprimierte Bytes, 29.884.150 Datensätze, drei exakte Treffer für das untersuchte Produkt. Headerloses Format mit sieben Feldern; beobachtetes Fenster 18:30:00.001383–18:44:59.999867 UTC. Ein zuvor auf 100 MB begrenzter Download war unvollständig und kein negativer Abdeckungsbeweis. Die damalige MUND-Probe bewies weder MUNC noch allgemeine ISIN-Abwesenheit. |
+| JPMorgan über Onvista | Ein exakt zugeordnetes Produktpayload mit getrennten Emittenten-/Stuttgart-Quotes; Basiswertkurse wurden ausgeschlossen. Das belegte eine historische Alternative, keine freigegebene automatische Schnittstelle und keine Abdeckung aller anderen Produkte. |
+| ARIVA, FactSet, SIX und Infront | Dokumentierte Anbieter-/API-Kandidaten. Konkrete Produktdeckung, Quellenfreigaben, Nutzungsrechte, private Tarife und Limits waren nicht bestätigt. Historische Preislisten und Testangebote sind keine aktuellen Angebote. |
+
+Die MS-/JPM-/gettex-Adapter, der gebundene Resolver und die Kursaufbewahrung sind
+inzwischen auf Main vorhanden. Maßgeblich sind die bestehenden Providerpfade,
+die [aktuelle Implementierungsgrenze der Schema-Dokumentation](GETTEX_SCHEMA_PROBE.md),
+die [datierte Quellenqualifikation](reviews/ISSUER_QUOTE_QUALIFICATION_2026-10-30.md)
+und die [spätere Zugangsprüfung](reviews/ISSUER_QUOTE_SOURCE_ACCESS_2026-11-20.md).
+Der alte Vorschlag, diese Adapter neu zu bauen, ist damit überholt.
+
+Weiter offen bleiben die jeweils aktuelle instrumentbezogene Abdeckung,
+BID/ASK- und Originalzeit-/Originalstatusqualifikation sowie passende Zugangs-,
+Speicher- und Weitergaberechte. Der ursprüngliche Vorschlag eines dauerhaften
+zentralen gettex-Dateicheckpoints ist durch den vorhandenen prozesslokalen Cache
+nicht umgesetzt; Bedarf und Speicher-/Rechtevertrag bleiben beim bestehenden
+Providerowner. Der [Product Backlog](planning/PRODUCT_BACKLOG.md#pr-abgleich)
+führt diese Restarbeit. Aus der Archivsicherung folgt keine Provideraktivierung,
+keine B58-Freigabe, keine Bestellung und keine Änderung der laufenden Kursversorgung.
