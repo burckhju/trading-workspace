@@ -752,6 +752,10 @@ class MarketDataRefreshRuntime:
             expected_isin=item.isin,
             discovery_isins=discovery_isins,
         )
+        if result["status"] == "DEFERRED":
+            # Keep the pending setup request and the scheduled-closure reason.
+            # The scheduler applies its bounded retry delay to this state.
+            return result
         if result["status"] not in {"CONFIGURED", "EXISTING"}:
             return {**result, "status": "BLOCKED"}
         # A concurrent identifier correction owns a new request. A crash before
