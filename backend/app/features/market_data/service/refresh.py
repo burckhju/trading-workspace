@@ -290,6 +290,12 @@ class MarketDataRefreshRuntime:
                     else {}
                 )
                 gettex_isins = frozenset(gettex_requests.values())
+                # The quote and discovery lanes run concurrently. Whichever
+                # starts a full file first should scan for the whole workspace.
+                gettex = getattr(self.container, "gettex", None)
+                register = getattr(gettex, "set_pending_targets", None)
+                if register is not None:
+                    register(self.workspace_id, gettex_isins)
                 # Refresh all active master data, including products without a position.
                 for item in warrants:
                     issuer_provider = provider_for_issuer(item.issuer)
@@ -628,6 +634,7 @@ class MarketDataRefreshRuntime:
                 key.startswith("GETTEX_MAPPING:")
                 and isinstance(exc, MarketDataRateLimitError)
                 and exc.provider == MarketDataProvider.GETTEX_DELAYED
+                and str(exc) != "GETTEX_DELAYED_REQUEST_THROTTLED"
             ):
                 provider_wait = exc.retry_after.total_seconds() if exc.retry_after else 0.0
                 retry_delay = max(retry_delay, provider_wait)
@@ -656,6 +663,7 @@ class MarketDataRefreshRuntime:
                 # while exposing bounded provider codes such as HTTP_403.
                 details["reason"] = safe_reason(str(exc)) or details["reason"]
                 if diagnostic_reason in {
+                    "GETTEX_DELAYED_REQUEST_THROTTLED",
                     "VONTOBEL_REQUEST_THROTTLED",
                     "STUTTGART_REQUEST_THROTTLED",
                 }:
@@ -748,12 +756,14 @@ class MarketDataRefreshRuntime:
     async def _configure_issuer(
         self, item: RefreshInstrument, provider: MarketDataProvider
     ) -> dict[str, object]:
+        settings = getattr(self.container.settings.market_data, "jpmorgan", None)
         result = await discover_issuer_route(
             self.container.database,
             self._issuer_pages,
             self.workspace_id,
             item.id,
             provider,
+            jpmorgan_usage_confirmed=getattr(settings, "discovery_usage_confirmed", False) is True,
         )
         if result.get("mapping_created"):
             adapter = getattr(

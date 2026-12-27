@@ -553,6 +553,29 @@ async def test_discovery_reports_safe_frankfurt_reason_instead_of_opaque_excepti
 
 
 @pytest.mark.asyncio
+async def test_local_gettex_pause_keeps_remaining_deadline_without_another_hour():
+    from app.features.market_data.domain.enums import MarketDataProvider
+    from app.features.market_data.service.errors import MarketDataRateLimitError
+
+    value = runtime()
+    item = RefreshInstrument(uuid4(), "Synthetic", "DE000SYN0013")
+    key = f"GETTEX_MAPPING:{item.id}:{item.isin}"
+    wait = MarketDataRateLimitError(
+        "GETTEX_DELAYED_REQUEST_THROTTLED",
+        provider=MarketDataProvider.GETTEX_DELAYED,
+        retry_after=timedelta(seconds=45),
+    )
+    wait.cause_reason = "GETTEX_DELAYED_ACCESS_FORBIDDEN"
+    await value._job(key, item, 3600, AsyncMock(side_effect=wait))
+    job = value.jobs[key]
+    assert job["status"] == "DEFERRED"
+    assert job["reason"] == "GETTEX_DELAYED_REQUEST_THROTTLED"
+    assert job["cause_reason"] == "GETTEX_DELAYED_ACCESS_FORBIDDEN"
+    assert job["next_run_at"] - job["checked_at"] == timedelta(seconds=45)
+    assert job["diagnostics"]["checks"][0]["consecutive_failures"] == 0
+
+
+@pytest.mark.asyncio
 async def test_gettex_discovery_rate_limit_waits_without_claiming_no_match():
     from app.features.market_data.domain.enums import MarketDataProvider
     from app.features.market_data.service.errors import MarketDataRateLimitError

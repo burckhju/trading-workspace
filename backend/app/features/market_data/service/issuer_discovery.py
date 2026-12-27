@@ -162,12 +162,18 @@ async def discover_issuer_route(
     workspace_id: UUID,
     warrant_id: UUID,
     provider: MarketDataProvider,
+    *,
+    jpmorgan_usage_confirmed: bool = False,
 ) -> dict[str, Any]:
     """No HTTP while holding a transaction; lock and revalidate before creating a route."""
     async with database.session_context() as session:
         before = await inspect_candidate(session, workspace_id, warrant_id, provider)
     if isinstance(before, dict):
         return before
+    # Existing bindings and local master-data problems have already been
+    # reported. Browser consent cannot authorize collection and storage.
+    if provider == MarketDataProvider.JPMORGAN and not jpmorgan_usage_confirmed:
+        return blocked("JPMORGAN_DISCOVERY_PERMISSION_REQUIRED")
     evidence = await pages.fetch(provider.value, before.isin)
     if evidence.provider != provider.value or evidence.isin != before.isin:
         return blocked("ISSUER_PRODUCT_IDENTITY_CONFLICT")

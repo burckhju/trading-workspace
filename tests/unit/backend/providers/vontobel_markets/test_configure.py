@@ -3,6 +3,7 @@ from types import SimpleNamespace
 from unittest.mock import AsyncMock, Mock
 from uuid import uuid4
 
+import httpx
 import pytest
 
 from app.providers.vontobel_markets.configure import configure_warrant
@@ -71,7 +72,10 @@ async def test_unverified_mapping_never_writes(failure):
     if failure == "unlisted":
         session.scalars.side_effect = [[]]
     if failure == "currency":
-        session.scalars.side_effect = [[listing, SimpleNamespace(quotation_currency_code="USD")]]
+        session.scalars.side_effect = [
+            [listing, SimpleNamespace(quotation_currency_code="EUR")],
+            [],
+        ]
     if failure == "quote":
         adapter.probe.return_value = (None, datetime.now(UTC), False)
     if failure == "future":
@@ -139,3 +143,50 @@ def test_automatic_issuer_probe_rejects_naive_time_and_does_not_invent_closed_st
         _adapter()._parse(html, _identity())
     quote = _adapter()._parse(_html().replace('"isOpen": false', '"isOpen": null'), _identity())
     assert quote.trading_status == "UNKNOWN"
+
+
+@pytest.mark.asyncio
+async def test_one_verified_issuer_response_selects_the_only_matching_currency_and_is_reused():
+    session, _, workspace, warrant_id, listing = setup()
+    session.scalars.side_effect = [
+        [SimpleNamespace(id=uuid4(), quotation_currency_code="USD"), listing],
+        [],
+    ]
+    requests = []
+
+    def respond(request):
+        requests.append(request)
+        return httpx.Response(200, text=_html())
+
+    async with httpx.AsyncClient(transport=httpx.MockTransport(respond)) as client:
+        adapter = _adapter()
+        adapter._client = client
+        adapter._cache_seconds = 900
+        selected = await configure_warrant(
+            session, adapter, workspace_id=workspace, warrant_id=warrant_id
+        )
+        quote, _, hit = await adapter.probe(_identity())
+    assert hit and len(requests) == 1
+    assert quote.currency == "EUR" and quote.warrant_listing_id == selected == listing.id
+    assert session.add.call_args.args[0].warrant_listing_id == listing.id
+    session.commit.assert_awaited_once()
+
+
+@pytest.mark.asyncio
+async def test_unmatched_issuer_currency_cannot_create_mapping():
+    from app.features.market_data.service.errors import MarketDataInvalidResponseError
+
+    session, _, workspace, warrant_id, listing = setup()
+    listing.quotation_currency_code = "GBP"
+    session.scalars.side_effect = [
+        [SimpleNamespace(id=uuid4(), quotation_currency_code="USD"), listing],
+        [],
+    ]
+    transport = httpx.MockTransport(lambda request: httpx.Response(200, text=_html()))
+    async with httpx.AsyncClient(transport=transport) as client:
+        adapter = _adapter()
+        adapter._client = client
+        with pytest.raises(MarketDataInvalidResponseError, match="currency"):
+            await configure_warrant(session, adapter, workspace_id=workspace, warrant_id=warrant_id)
+    session.add.assert_not_called()
+    session.commit.assert_not_awaited()

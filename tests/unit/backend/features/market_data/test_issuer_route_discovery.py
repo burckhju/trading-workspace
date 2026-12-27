@@ -252,7 +252,9 @@ async def test_new_isin_discovery_selection_and_actual_adapter_batch(
             ),
         )
     assert (await decide(c, allowed=(provider,))).selection_status == "NO_VERIFIED_QUOTE_SOURCE"
-    result = await discover_issuer_route(c.database, pages, c.workspace, c.warrant, provider)
+    result = await discover_issuer_route(
+        c.database, pages, c.workspace, c.warrant, provider, jpmorgan_usage_confirmed=True
+    )
     assert result["mapping_created"] is True
     again = await discover_issuer_route(c.database, pages, c.workspace, c.warrant, provider)
     assert again["reason"] == "ISSUER_EXISTING_ROUTE_PRESERVED"
@@ -404,6 +406,18 @@ async def test_preflight_never_registers_ineligible_products(selection_context, 
     pages.fetch.assert_not_awaited()
 
 
+async def test_new_jpmorgan_route_needs_separate_permission_before_network(selection_context):
+    c = selection_context
+    pages = prepare(c)
+    assert not JPMorganSettings(enabled=True).discovery_usage_confirmed
+    result = await discover_issuer_route(c.database, pages, c.workspace, c.warrant, P.JPMORGAN)
+    assert result["reason"] == "JPMORGAN_DISCOVERY_PERMISSION_REQUIRED"
+    assert not result["mapping_created"]
+    pages.fetch.assert_not_awaited()
+    with Session(c.database.engine) as session:
+        assert session.scalar(select(Mapping)) is None
+
+
 async def test_master_data_change_during_http_prevents_registration(selection_context):
     c = selection_context
     pages = prepare(c)
@@ -415,7 +429,9 @@ async def test_master_data_change_during_http_prevents_registration(selection_co
         return evidence()
 
     pages.fetch = fetch
-    r = await discover_issuer_route(c.database, pages, c.workspace, c.warrant, P.JPMORGAN)
+    r = await discover_issuer_route(
+        c.database, pages, c.workspace, c.warrant, P.JPMORGAN, jpmorgan_usage_confirmed=True
+    )
     assert r["reason"] == "ISSUER_MASTER_DATA_CHANGED_DURING_DISCOVERY"
     with Session(c.database.engine) as session:
         assert session.scalar(select(Mapping)) is None
@@ -463,7 +479,9 @@ async def test_expired_proof_cannot_authorize_new_route(selection_context):
     c = selection_context
     pages = prepare(c)
     pages.fetch.return_value = replace(evidence(), valid_through="2020-01-01")
-    result = await discover_issuer_route(c.database, pages, c.workspace, c.warrant, P.JPMORGAN)
+    result = await discover_issuer_route(
+        c.database, pages, c.workspace, c.warrant, P.JPMORGAN, jpmorgan_usage_confirmed=True
+    )
     assert result["reason"] == "ISSUER_PAGE_EVIDENCE_INVALID"
     with Session(c.database.engine) as session:
         assert session.scalar(select(Mapping)) is None

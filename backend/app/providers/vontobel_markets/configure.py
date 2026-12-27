@@ -6,7 +6,7 @@ from uuid import UUID, uuid4
 from sqlalchemy import or_, select
 from sqlalchemy.ext.asyncio import AsyncSession
 
-from app.features.market.persistence.models import IssuerModel, TradingVenueModel
+from app.features.market.persistence.models import CurrencyModel, IssuerModel, TradingVenueModel
 from app.features.market_data.domain.enums import MappingStatus, MarketDataProvider
 from app.features.market_data.persistence.models import WarrantProviderMappingModel
 from app.features.product.domain.models import WarrantLifecycle
@@ -40,25 +40,28 @@ async def configure_warrant(
         await session.scalars(
             select(WarrantListingModel)
             .join(TradingVenueModel, TradingVenueModel.id == WarrantListingModel.trading_venue_id)
+            .join(CurrencyModel, CurrencyModel.code == WarrantListingModel.quotation_currency_code)
             .where(
                 WarrantListingModel.workspace_id == workspace_id,
                 WarrantListingModel.warrant_id == warrant_id,
                 WarrantListingModel.lifecycle_status == WarrantLifecycle.ACTIVE,
                 TradingVenueModel.is_active.is_(True),
+                CurrencyModel.is_active.is_(True),
             )
             .order_by(WarrantListingModel.id)
         )
     )
-    if not listings or len({row.quotation_currency_code for row in listings}) != 1:
-        raise ValueError("ACTIVE_UNAMBIGUOUS_QUOTE_CURRENCY_REQUIRED")
+    if not listings:
+        raise ValueError("VONTOBEL_ACTIVE_LISTING_REQUIRED")
+    all_listing_ids = select(WarrantListingModel.id).where(
+        WarrantListingModel.warrant_id == warrant_id
+    )
     mappings = list(
         await session.scalars(
             select(WarrantProviderMappingModel).where(
                 WarrantProviderMappingModel.provider == MarketDataProvider.VONTOBEL_MARKETS,
                 or_(
-                    WarrantProviderMappingModel.warrant_listing_id.in_(
-                        [row.id for row in listings]
-                    ),
+                    WarrantProviderMappingModel.warrant_listing_id.in_(all_listing_ids),
                     WarrantProviderMappingModel.provider_symbol == warrant.isin,
                 ),
             )
@@ -78,8 +81,9 @@ async def configure_warrant(
         ):
             raise ValueError("VONTOBEL_MAPPING_CONFLICT")
         return existing.warrant_listing_id
-    listing = listings[0]
-    quote, retrieved_at, _ = await adapter.probe(
+    if len({row.quotation_currency_code for row in listings}) != len(listings):
+        raise ValueError("VONTOBEL_AMBIGUOUS_LISTING")
+    candidates = tuple(
         VontobelIdentity(
             listing.id,
             warrant.isin,
@@ -88,14 +92,35 @@ async def configure_warrant(
             warrant.isin,
             "ISSUER",
         )
+        for listing in listings
     )
+    if len(candidates) == 1:
+        quote, retrieved_at, _ = await adapter.probe(candidates[0])
+    else:
+        quote, retrieved_at, _ = await adapter.probe_candidates(candidates)
     if (
         quote is None
         or quote.bid is None
         or quote.observed_at is None
-        or quote.observed_at > datetime.now(UTC)
+        or retrieved_at.utcoffset() is None
+        or quote.observed_at > retrieved_at
+        or retrieved_at > datetime.now(UTC)
     ):
         raise ValueError("VONTOBEL_VERIFIED_BID_REQUIRED")
+    verified = [
+        row
+        for row in listings
+        if row.id == quote.warrant_listing_id and row.quotation_currency_code == quote.currency
+    ]
+    if (
+        len(verified) != 1
+        or quote.isin != warrant.isin
+        or quote.provider_symbol != warrant.isin
+        or quote.provider_exchange_code != "ISSUER"
+        or quote.wkn != warrant.wkn
+    ):
+        raise ValueError("VONTOBEL_IDENTITY_CONFLICT")
+    listing = verified[0]
     session.add(
         WarrantProviderMappingModel(
             id=uuid4(),

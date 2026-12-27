@@ -174,6 +174,10 @@ class PositionQuoteAcquisitionService:
                 return result
             if result.status in {"USABLE", "BLOCKED", "NO_CONFIRMED_ROUTE"}:
                 return result
+            # A qualified closing BID is valuation-only. Process-local retry
+            # state must not turn a scheduled trading break into an outage.
+            if result.reason == "GETTEX_SCHEDULED_CLOSURE_LAST_AVAILABLE_QUOTE":
+                return result
             in_flight = any(
                 flight.workspace_id == preflight.workspace_id
                 and any(

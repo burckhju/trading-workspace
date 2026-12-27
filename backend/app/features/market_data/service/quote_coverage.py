@@ -15,6 +15,14 @@ from app.features.market_data.service.types import MarketDataResult
 from app.features.position_monitoring.service.quote_sources import quote_priority
 
 _RESULT = TypeAdapter(MarketDataResult[WarrantQuoteSnapshot | None])
+_GETTEX_ERRORS = {
+    "GETTEX_DELAYED_ACCESS_FORBIDDEN",
+    "GETTEX_DELAYED_AUTHENTICATION_REQUIRED",
+    "GETTEX_DELAYED_UPSTREAM_UNAVAILABLE",
+    "GETTEX_DELAYED_RATE_LIMITED",
+    "GETTEX_DELAYED_NETWORK_ERROR",
+    "GETTEX_DELAYED_TIMEOUT",
+}
 
 
 @dataclass(frozen=True)
@@ -236,10 +244,14 @@ class QuoteCoverageService:
                 elif not job or job.get("status") == "PENDING":
                     reason = "GETTEX_ROUTE_SETUP_PENDING"
                 elif job.get("status") == "ERROR":
-                    reason = "GETTEX_DISCOVERY_SOURCE_ERROR"
+                    code = _code(job.get("reason")) or ""
+                    reason = code if code in _GETTEX_ERRORS else "GETTEX_DISCOVERY_SOURCE_ERROR"
                 else:
                     reason = _code(job.get("reason")) or "GETTEX_ROUTE_SETUP_PENDING"
                 discovery += (reason,)
+                cause = _code(job.get("cause_reason")) or ""
+                if reason == "GETTEX_DELAYED_REQUEST_THROTTLED" and cause in _GETTEX_ERRORS:
+                    discovery += (cause,)
             elif warrant_id is not None and product.isin and not is_canonical_isin(product.isin):
                 discovery += ("GETTEX_DISCOVERY_INVALID_ISIN",)
             job_statuses = {job.status for job in refresh_jobs}

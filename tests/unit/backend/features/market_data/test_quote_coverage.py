@@ -372,6 +372,7 @@ async def test_mixed_jobs_preserve_independent_results_and_route_errors():
         (True, False, None, None, "GETTEX_AUTOMATION_DISABLED"),
         (True, True, None, None, "GETTEX_ROUTE_SETUP_PENDING"),
         (True, True, "ERROR", "TransportError", "GETTEX_DISCOVERY_SOURCE_ERROR"),
+        (True, True, "ERROR", "GETTEX_DELAYED_ACCESS_FORBIDDEN", "GETTEX_DELAYED_ACCESS_FORBIDDEN"),
         (True, True, "BLOCKED", "GETTEX_DISCOVERY_AMBIGUOUS_MIC", "GETTEX_DISCOVERY_AMBIGUOUS_MIC"),
     ],
 )

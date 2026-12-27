@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import asyncio
 import hashlib
+import re
 from dataclasses import asdict, dataclass
 from datetime import UTC, datetime, timedelta
 from email.utils import parsedate_to_datetime
@@ -48,6 +49,7 @@ from app.providers.gettex_delayed.parser import (
     parse_file_window,
     scan_gzip_quote_batch,
 )
+from app.providers.shared.http_cooldown import MAX_RETRY_AFTER_SECONDS, retry_after_seconds
 
 
 @dataclass(frozen=True, slots=True)
@@ -78,6 +80,10 @@ class GettexRouteEvidence:
         return {"schema_version": "GETTEX_PRETRADE_ROUTE_V1", **asdict(self)}
 
 
+class _GettexWait(MarketDataRateLimitError):
+    cause_reason: str | None = None
+
+
 class GettexDelayedWarrantQuoteAdapter:
     """Read delayed gettex quotes only for explicitly validated MUND/MUNC mappings."""
 
@@ -100,6 +106,21 @@ class GettexDelayedWarrantQuoteAdapter:
         self._missing_until: dict[tuple[str, str], float] = {}
         self._failed_until: dict[tuple[str, str], float] = {}
         self._rate_limited_until = 0.0
+        self._pause_reason: str | None = None
+        self._pending: dict[UUID, frozenset[str]] = {}
+
+    def set_pending_targets(self, workspace_id: UUID, isins: frozenset[str]) -> None:
+        """Include pending products when a mapped listing downloads the file first.
+
+        This only changes the local filter for the shared full-file scan. The
+        discovery service still requires both publications and rechecks the
+        product and request identity under lock before creating a mapping.
+        """
+        targets = frozenset(isin for isin in isins if re.fullmatch(r"[A-Z0-9]{12}", isin))
+        if targets and self._settings.enabled and self._settings.private_use_confirmed:
+            self._pending[workspace_id] = targets
+        else:
+            self._pending.pop(workspace_id, None)
 
     async def close(self) -> None:
         """Close the HTTP client owned by this adapter."""
@@ -293,6 +314,9 @@ class GettexDelayedWarrantQuoteAdapter:
             self._failed_until = {
                 key: until for key, until in self._failed_until.items() if monotonic() < until
             }
+            self._missing_until = {
+                key: until for key, until in self._missing_until.items() if monotonic() < until
+            }
             historical = gettex_closed_day_last_session_close(as_of) is not None
             for file_name in self._candidate_file_names(as_of, mic):
                 cached = self._cache.get(cache_key)
@@ -313,7 +337,8 @@ class GettexDelayedWarrantQuoteAdapter:
 
                 # Remember the complete scan scope, including absent/invalid rows.
                 # Never let a mutable caller set make an unscanned product a cache hit.
-                scanned_isins = frozenset(tracked_isins)
+                pending = self._pending.get(workspace_id, frozenset())
+                scanned_isins = frozenset(tracked_isins) | pending
                 try:
                     loaded = await self._download(file_name, set(scanned_isins))
                 except MarketDataRateLimitError:
@@ -379,16 +404,27 @@ class GettexDelayedWarrantQuoteAdapter:
                 delay = retry_at - datetime.now(UTC)
         except (ValueError, TypeError, OverflowError):
             return fallback
-        return delay if delay > timedelta(0) else fallback
+        upper = timedelta(seconds=MAX_RETRY_AFTER_SECONDS)
+        return min(delay, upper) if delay > timedelta(0) else fallback
 
     def _rate_limit_error(self, until: float, *, local: bool = False) -> MarketDataRateLimitError:
-        return MarketDataRateLimitError(
+        error = _GettexWait(
             "GETTEX_DELAYED_REQUEST_THROTTLED" if local else "GETTEX_DELAYED_RATE_LIMITED",
             provider=MarketDataProvider.GETTEX_DELAYED,
             capability=MarketDataCapability.WARRANT_LISTING_QUOTE,
             retryable=True,
             retry_after=timedelta(seconds=max(0.0, until - monotonic())),
         )
+        if local and self._rate_limited_until > monotonic():
+            error.cause_reason = self._pause_reason
+        return error
+
+    def _pause(self, reason: str, delay: float) -> timedelta:
+        deadline = monotonic() + delay
+        if deadline >= self._rate_limited_until:
+            self._rate_limited_until = deadline
+            self._pause_reason = reason
+        return timedelta(seconds=delay)
 
     async def _download(
         self,
@@ -408,30 +444,40 @@ class GettexDelayedWarrantQuoteAdapter:
             ) as response:
                 if response.status_code == 404:
                     return None
-                if response.status_code == 401:
-                    raise MarketDataAuthenticationError(
-                        "GETTEX_DELAYED_AUTHENTICATION_REQUIRED",
-                        provider=MarketDataProvider.GETTEX_DELAYED,
-                        capability=MarketDataCapability.WARRANT_LISTING_QUOTE,
+                if response.status_code in {401, 403}:
+                    reason = (
+                        "GETTEX_DELAYED_AUTHENTICATION_REQUIRED"
+                        if response.status_code == 401
+                        else "GETTEX_DELAYED_ACCESS_FORBIDDEN"
                     )
-                if response.status_code == 403:
-                    raise MarketDataAuthorizationError(
-                        "GETTEX_DELAYED_ACCESS_FORBIDDEN",
+                    error_type = (
+                        MarketDataAuthenticationError
+                        if response.status_code == 401
+                        else MarketDataAuthorizationError
+                    )
+                    delay = retry_after_seconds(
+                        response.headers.get("Retry-After"), now=datetime.now(UTC)
+                    )
+                    raise error_type(
+                        reason,
                         provider=MarketDataProvider.GETTEX_DELAYED,
                         capability=MarketDataCapability.WARRANT_LISTING_QUOTE,
+                        retry_after=self._pause(reason, delay),
                     )
                 if response.status_code == 429:
                     retry_after = self._retry_after(response.headers.get("Retry-After"))
-                    self._rate_limited_until = max(
-                        self._rate_limited_until, monotonic() + retry_after.total_seconds()
-                    )
+                    self._pause("GETTEX_DELAYED_RATE_LIMITED", retry_after.total_seconds())
                     raise self._rate_limit_error(self._rate_limited_until)
                 if response.status_code >= 500:
+                    delay = retry_after_seconds(
+                        response.headers.get("Retry-After"), now=datetime.now(UTC), minimum=300
+                    )
                     raise MarketDataUnavailableError(
                         "GETTEX_DELAYED_UPSTREAM_UNAVAILABLE",
                         provider=MarketDataProvider.GETTEX_DELAYED,
                         capability=MarketDataCapability.WARRANT_LISTING_QUOTE,
                         retryable=True,
+                        retry_after=self._pause("GETTEX_DELAYED_UPSTREAM_UNAVAILABLE", delay),
                     )
                 if response.status_code != 200:
                     raise MarketDataInvalidResponseError(
@@ -515,19 +561,18 @@ class GettexDelayedWarrantQuoteAdapter:
                             provider=MarketDataProvider.GETTEX_DELAYED,
                             capability=MarketDataCapability.WARRANT_LISTING_QUOTE,
                         ) from exc
-        except httpx.TimeoutException as exc:
-            raise MarketDataUnavailableError(
-                "GETTEX_DELAYED_TIMEOUT",
-                provider=MarketDataProvider.GETTEX_DELAYED,
-                capability=MarketDataCapability.WARRANT_LISTING_QUOTE,
-                retryable=True,
-            ) from exc
         except httpx.RequestError as exc:
+            reason = (
+                "GETTEX_DELAYED_TIMEOUT"
+                if isinstance(exc, httpx.TimeoutException)
+                else "GETTEX_DELAYED_NETWORK_ERROR"
+            )
             raise MarketDataUnavailableError(
-                "GETTEX_DELAYED_NETWORK_ERROR",
+                reason,
                 provider=MarketDataProvider.GETTEX_DELAYED,
                 capability=MarketDataCapability.WARRANT_LISTING_QUOTE,
                 retryable=True,
+                retry_after=self._pause(reason, self._settings.unavailable_retry_seconds),
             ) from exc
         return _CacheEntry(
             file_name=file_name,
