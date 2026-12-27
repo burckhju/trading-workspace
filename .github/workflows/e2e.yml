@@ -18,6 +18,7 @@ on:
       - "scripts/run-journal-evidence-e2e.sh"
       - "scripts/check-journal-e2e-report.py"
       - "scripts/test-journal-api-guard.mjs"
+      - "scripts/test-owner-request-readback.mjs"
       - "scripts/run-candidate-governance-e2e.sh"
       - "scripts/check-candidate-governance-e2e-report.py"
       - "scripts/test-candidate-governance-api-guard.mjs"
@@ -215,6 +216,7 @@ jobs:
         run: |
           python -m pytest -c backend/pyproject.toml tests/unit/backend/test_journal_e2e_contracts.py
           node --test scripts/test-journal-api-guard.mjs
+          node --test scripts/test-owner-request-readback.mjs
       - name: Use reliable Ubuntu apt mirror
         run: |
           sudo sed -i 's|http://azure.archive.ubuntu.com/ubuntu|https://archive.ubuntu.com/ubuntu|g' /etc/apt/sources.list.d/ubuntu.sources
