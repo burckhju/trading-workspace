@@ -27,17 +27,18 @@ async def test_http_failure_pauses_other_products_and_resumes_after_deadline(sta
         timer=lambda: now,
         renderer_enabled=True,
     )
-    with pytest.raises(IssuerHttpError, match=f"ISSUER_PAGE_HTTP_{status}"):
+    with pytest.raises(IssuerHttpError) as failure:
         await client.fetch("JPMORGAN", "DE000BASF111")
+    assert failure.value.reason == f"ISSUER_PAGE_HTTP_{status}"
     now = delay - 1
     with pytest.raises(DiscoveryDeferred) as wait:
-        await client.fetch("JPMORGAN", "DE000SAP4004")
+        await client.fetch("JPMORGAN", "DE0007164600")
     assert wait.value.retry_after_seconds == 1
     assert wait.value.cause_reason == f"ISSUER_PAGE_HTTP_{status}"
     assert len(calls) == 1
     now = delay
     with pytest.raises(ValueError, match="ISSUER_PAGE_HTTP_404"):
-        await client.fetch("JPMORGAN", "DE000SAP4004")
+        await client.fetch("JPMORGAN", "DE0007164600")
     assert len(calls) == 2
 
 

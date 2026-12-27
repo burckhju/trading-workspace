@@ -640,6 +640,9 @@ class MarketDataRefreshRuntime:
                 isinstance(exc, (IssuerHttpError, RenderedPageError))
                 and exc.retry_after_seconds is not None
             ):
+                if isinstance(exc, IssuerHttpError):
+                    details["reason"] = exc.reason
+                    diagnostic_reason = exc.reason
                 # An actual failed request retains its ordinary retry policy,
                 # extended only when the provider or renderer requires a longer cooldown.
                 retry_delay = max(retry_delay, exc.retry_after_seconds)

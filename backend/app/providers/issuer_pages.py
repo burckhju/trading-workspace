@@ -266,7 +266,9 @@ def parse_product_page(
 
 class IssuerHttpError(ValueError):
     def __init__(self, status: int, retry_after: str | None) -> None:
-        super().__init__(f"ISSUER_PAGE_HTTP_{status}")
+        self.reason = f"ISSUER_PAGE_HTTP_{status}"
+        # Preserve the public exception contract for existing discovery clients.
+        super().__init__(self.reason if status == 503 else "ISSUER_PAGE_ACCESS_OR_RATE_LIMIT")
         self.retry_after_seconds = max(3600.0, _retry_seconds(retry_after))
 
 
@@ -427,7 +429,7 @@ class IssuerPageClient:
                                     response.status_code, response.headers.get("retry-after")
                                 )
                                 self._schedule_cooldown(
-                                    provider, error.retry_after_seconds, cause_reason=str(error)
+                                    provider, error.retry_after_seconds, cause_reason=error.reason
                                 )
                                 raise error
                             if response.status_code != 200:
