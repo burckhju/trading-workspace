@@ -88,6 +88,8 @@ async def rule_price(
         observed_at = value.quote_original_bid_at or value.quote_observed_at
         # Valuation may show stale, retained or indicative values. None of those
         # can become a stop/target observation merely because it was fetched recently.
+        if value.trading_status in {"SUSPENDED", "HALTED", "EXPIRED"}:
+            return RulePriceResult("BLOCKED", f"WARRANT_TRADING_{value.trading_status}")
         if value.quote_retained or value.quote_refresh_error:
             return RulePriceResult("MISSING", "WARRANT_RULE_QUOTE_NOT_REFRESHED")
         if value.reference_price_type != "BID" or value.bid != value.reference_price:

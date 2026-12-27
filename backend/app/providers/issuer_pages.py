@@ -8,6 +8,7 @@ import re
 from collections.abc import Callable
 from dataclasses import asdict, dataclass, replace
 from datetime import UTC, datetime
+from email.utils import parsedate_to_datetime
 from html.parser import HTMLParser
 from time import monotonic
 from urllib.parse import urljoin
@@ -263,6 +264,29 @@ def parse_product_page(
     )
 
 
+class IssuerHttpError(ValueError):
+    def __init__(self, status: int, retry_after: str | None) -> None:
+        super().__init__(f"ISSUER_PAGE_HTTP_{status}")
+        self.retry_after_seconds = max(3600.0, _retry_seconds(retry_after))
+
+
+def _retry_seconds(value: str | None) -> float:
+    if not value:
+        return 0.0
+    value = value.strip()
+    if re.fullmatch(r"[0-9]+", value):
+        # Keep scheduler timestamps representable, even for broken headers.
+        digits = value.lstrip("0") or "0"
+        return float(digits) if len(digits) <= 11 else 99_999_999_999.0
+    try:
+        until = parsedate_to_datetime(value)
+        if until.utcoffset() is not None:
+            return min((until - datetime.now(UTC)).total_seconds(), 99_999_999_999.0)
+    except (ValueError, TypeError, OverflowError):
+        pass
+    return 0.0
+
+
 class DiscoveryDeferred(ValueError):
     def __init__(
         self,
@@ -398,11 +422,14 @@ class IssuerPageClient:
                                     raise ValueError("ISSUER_REDIRECT_BLOCKED")
                                 url = redirect
                                 continue
-                            if response.status_code in {401, 403, 429}:
-                                self._schedule_cooldown(
-                                    provider, 3600, cause_reason="ISSUER_PAGE_ACCESS_OR_RATE_LIMIT"
+                            if response.status_code in {401, 403, 429, 503}:
+                                error = IssuerHttpError(
+                                    response.status_code, response.headers.get("retry-after")
                                 )
-                                raise ValueError("ISSUER_PAGE_ACCESS_OR_RATE_LIMIT")
+                                self._schedule_cooldown(
+                                    provider, error.retry_after_seconds, cause_reason=str(error)
+                                )
+                                raise error
                             if response.status_code != 200:
                                 raise ValueError(f"ISSUER_PAGE_HTTP_{response.status_code}")
                             if "text/html" not in response.headers.get("content-type", "").lower():

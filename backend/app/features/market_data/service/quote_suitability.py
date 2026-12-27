@@ -171,6 +171,8 @@ def assess_indicative_rule_quote(
             problem = "WARRANT_RULE_BID_REQUIRED"
         elif quote is None or quote.observed_at is None or observed_at is None:
             problem = "WARRANT_RULE_SOURCE_TIME_REQUIRED"
+        elif quote.trading_status in {"SUSPENDED", "HALTED", "EXPIRED"}:
+            problem = f"WARRANT_TRADING_{quote.trading_status}"
         elif observed_at.utcoffset() is None or observed_at > result.retrieved_at:
             problem = "WARRANT_QUOTE_TIME_INCONSISTENT"
         else:

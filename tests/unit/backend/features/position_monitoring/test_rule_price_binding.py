@@ -217,6 +217,9 @@ async def test_frankfurt_last_trade_does_not_evaluate_stop_or_target():
 @pytest.mark.parametrize(
     "change,status,reason",
     [
+        ({"trading_status": "SUSPENDED"}, "BLOCKED", "WARRANT_TRADING_SUSPENDED"),
+        ({"trading_status": "HALTED"}, "BLOCKED", "WARRANT_TRADING_HALTED"),
+        ({"trading_status": "EXPIRED"}, "BLOCKED", "WARRANT_TRADING_EXPIRED"),
         ({"quote_retained": True}, "MISSING", "WARRANT_RULE_QUOTE_NOT_REFRESHED"),
         (
             {"quote_refresh_error": "TIMEOUT"},
