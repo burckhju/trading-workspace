@@ -281,6 +281,111 @@ def fake_read(responses, calls):
     return read
 
 
+HEALTH_PATH = f"/position-monitoring/trades/{TRADE}/health"
+UNDERLYING = "00000000-0000-4000-8000-000000000006"
+PRIMARY = "00000000-0000-4000-8000-000000000007"
+
+
+@pytest.fixture
+def matrix_responses(responses):
+    responses[HEALTH_PATH] = {
+        "trade_id": TRADE,
+        "position_id": POSITION,
+        "status": "STALE",
+        "reason": "COMPLETED_DAILY_PRICE_STALE",
+        "age_days": 4,
+        "trading_date": "2026-01-01",
+        "market_data_observed_at": RECEIVED,
+        "basis": {
+            "underlying_id": UNDERLYING,
+            "listing_id": PRIMARY,
+            "isin": "US0000000000",
+            "currency": "USD",
+            "venue_mic": "XNAS",
+        },
+        "daily_price": {
+            "listing_id": PRIMARY,
+            "provider": "EODHD",
+            "provider_symbol": "TEST.US",
+            "trading_date": "2026-01-01",
+            "currency": "USD",
+            "close": "142.90",
+            "source_updated_at": None,
+            "retrieved_at": RECEIVED,
+        },
+    }
+    responses[PURPOSE_PATH + "?purpose=INDICATIVE_RULE"] = {
+        **responses[PURPOSE_PATH],
+        "purpose": "INDICATIVE_RULE",
+        "status": "BLOCKED",
+        "reason": "NO_VERIFIED_QUOTE_SOURCE",
+        "stored_bid_suitable": False,
+    }
+    return responses
+
+
+def test_matrix_keeps_independent_saved_eod_and_scoped_refresh_job(matrix_responses):
+    jobs = matrix_responses[BASE + "/refresh/status"]["jobs"]
+    jobs.append(
+        {
+            "job": f"UNDERLYING_EOD:{UNDERLYING}:{PRIMARY}",
+            "instrument_id": UNDERLYING,
+            "listing_id": PRIMARY,
+            "isin": "US0000000000",
+            "status": "ERROR",
+            "reason": "EODHD_DISABLED",
+        }
+    )
+    calls = []
+    report = reader.collect(fake_read(matrix_responses, calls), matrix=True)
+    row = report["matrix"][0]
+    eod = row["underlying_eod"]
+    assert row["rule_bid_suitable"] is False
+    assert eod["daily_price"]["close"] == "142.90"
+    assert eod["daily_price"]["source_updated_at"] is None
+    assert eod["daily_price"]["retrieved_at"] == RECEIVED
+    assert eod["daily_price"]["currency"] == "USD"
+    assert eod["status"] == "STALE" and eod["age_days"] == 4
+    assert [job["reason"] for job in eod["refresh_jobs"]] == ["EODHD_DISABLED"]
+    assert report["underlying_eod_by_position"]["STALE"] == 1
+    assert calls.count(HEALTH_PATH) == 1
+    assert all("/refresh/run" not in path and "/import" not in path for path in calls)
+
+
+@pytest.mark.parametrize(
+    "change",
+    [
+        {"provider": "OTHER"},
+        {"currency": "EUR"},
+        {"listing_id": LISTING},
+        {"source_updated_at": EVALUATED},
+        {"close": "NaN"},
+        {"trading_date": "2026-01-02"},
+    ],
+)
+def test_matrix_rejects_mismatched_underlying_without_losing_product(matrix_responses, change):
+    matrix_responses[HEALTH_PATH]["daily_price"].update(change)
+    report = reader.collect(fake_read(matrix_responses, []), matrix=True)
+    row = report["matrix"][0]
+    assert row["underlying_eod"]["daily_price"] is None
+    assert row["underlying_eod"]["read_error"]
+    assert report["underlying_eod_by_position"]["UNKNOWN"] == 1
+    assert row["selected_provider"] == "GETTEX_DELAYED"
+
+
+def test_matrix_distinguishes_no_mapping_from_missing_health_endpoint(matrix_responses):
+    matrix_responses[HEALTH_PATH].update(
+        status="ERROR", reason="NO_ACTIVE_MAPPING", basis=None, daily_price=None
+    )
+    report = reader.collect(fake_read(matrix_responses, []), matrix=True)
+    assert report["matrix"][0]["underlying_eod"]["reason"] == "NO_ACTIVE_MAPPING"
+    assert report["underlying_eod_by_position"]["ERROR"] == 1
+    del matrix_responses[HEALTH_PATH]
+    report = reader.collect(fake_read(matrix_responses, []), matrix=True)
+    assert report["matrix"][0]["underlying_eod"]["read_error"] == "HTTP_404"
+    assert report["underlying_eod_by_position"]["UNKNOWN"] == 1
+
+
 def test_matrix_keeps_weekend_valuation_separate_from_rule_and_other_routes(responses):
     position = responses[BASE + "/positions/quote-coverage"]["items"][0]
     position.update(

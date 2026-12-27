@@ -139,15 +139,34 @@ class VontobelMarketsWarrantQuoteAdapter:
         self, identity: VontobelIdentity
     ) -> tuple[WarrantQuoteSnapshot | None, datetime, bool]:
         """Validate exact issuer identity before an automatic mapping may be written."""
+        return await self.probe_candidates((identity,))
+
+    async def probe_candidates(
+        self, candidates: tuple[VontobelIdentity, ...]
+    ) -> tuple[WarrantQuoteSnapshot | None, datetime, bool]:
+        """One issuer response, never a sequence of guessed currency probes."""
         if not self._settings.enabled:
             raise MarketDataConfigurationError("Vontobel Markets quote provider is disabled")
+        if not candidates or len({item.currency for item in candidates}) != len(candidates):
+            raise ValueError("VONTOBEL_AMBIGUOUS_LISTING")
+        identity = candidates[0]
+        if any(
+            replace(item, listing_id=identity.listing_id, currency=identity.currency) != identity
+            for item in candidates
+        ):
+            raise ValueError("VONTOBEL_IDENTITY_CONFLICT")
         async with self._lock:
             self._raise_if_waiting()
-            cached = self._cache.get(identity)
-            if cached is not None and self._clock.monotonic() < cached[2]:
-                return cached[0], cached[1], True
-            quote, retrieved_at = await self._download(identity)
-            if self._cache_seconds:
+            if len(candidates) == 1:
+                cached = self._cache.get(identity)
+                if cached is not None and self._clock.monotonic() < cached[2]:
+                    return cached[0], cached[1], True
+                quote, retrieved_at = await self._download(identity)
+            else:
+                quote, retrieved_at = await self._download(identity, candidates)
+                if quote is not None:
+                    identity = next(item for item in candidates if item.currency == quote.currency)
+            if self._cache_seconds and (quote is not None or len(candidates) == 1):
                 self._cache[identity] = (
                     quote,
                     retrieved_at,
@@ -194,7 +213,7 @@ class VontobelMarketsWarrantQuoteAdapter:
         response.raise_for_status()
 
     async def _download(
-        self, identity: VontobelIdentity
+        self, identity: VontobelIdentity, candidates: tuple[VontobelIdentity, ...] = ()
     ) -> tuple[WarrantQuoteSnapshot | None, datetime]:
         self._raise_if_waiting()
         base = f"{self._settings.base_url}/{self._settings.culture}/produkte/hebel"
@@ -217,7 +236,7 @@ class VontobelMarketsWarrantQuoteAdapter:
             self._check_http(response)
             if str(response.url) != url:
                 raise self._invalid("Vontobel product request changed identity through a redirect")
-            quote = self._parse(response.text, identity)
+            quote = self._parse(response.text, identity, candidates)
         except httpx.TransportError:
             self._pause(300.0)
             raise MarketDataUnavailableError(
@@ -287,7 +306,9 @@ class VontobelMarketsWarrantQuoteAdapter:
             provider_exchange_code=mapping.provider_exchange_code.upper(),
         )
 
-    def _parse(self, html: str, identity: _Identity) -> WarrantQuoteSnapshot | None:
+    def _parse(
+        self, html: str, identity: _Identity, candidates: tuple[VontobelIdentity, ...] = ()
+    ) -> WarrantQuoteSnapshot | None:
         parser = _NextDataParser()
         parser.feed(html)
         if not parser.value:
@@ -323,6 +344,11 @@ class VontobelMarketsWarrantQuoteAdapter:
         if not isinstance(price, dict):
             return None
         currency = str(price.get("currency", "")).upper()
+        if candidates:
+            matches = [item for item in candidates if item.currency == currency]
+            if len(matches) != 1:
+                raise self._invalid("Vontobel quote currency does not match the WarrantListing")
+            identity = matches[0]
         if currency != identity.currency:
             raise self._invalid("Vontobel quote currency does not match the WarrantListing")
         bid = self._decimal(price.get("bid"), "bid")

@@ -12,7 +12,8 @@ import argparse
 import json
 import sys
 from collections.abc import Callable, Mapping
-from datetime import UTC, datetime
+from datetime import UTC, date, datetime
+from decimal import Decimal, InvalidOperation
 from typing import cast
 from urllib.error import HTTPError, URLError
 from urllib.parse import urlencode, urlsplit
@@ -686,6 +687,114 @@ def purpose_assessment(read: ReadJson, position: JsonObject, purpose: str | None
         }
 
 
+def underlying_jobs(runtime: JsonObject, basis: JsonObject) -> list[JsonObject]:
+    """Keep process-local job outcomes separate from the saved daily price."""
+    instrument = identifier(basis.get("underlying_id"))
+    listing = identifier(basis.get("listing_id"))
+    keys = {f"{kind}:{instrument}:{listing}" for kind in ("EODHD_MAPPING", "UNDERLYING_EOD")}
+    jobs = []
+    seen: set[str] = set()
+    values = runtime.get("jobs")
+    if not isinstance(values, list):
+        raise ReadError("REFRESH_JOBS_REQUIRED")
+    for value in values:
+        job = object_fields(value)
+        key = job.get("job")
+        if not isinstance(key, str) or key not in keys:
+            continue
+        if (
+            key in seen
+            or identifier(job.get("instrument_id")) != instrument
+            or identifier(job.get("listing_id")) != listing
+            or job.get("isin") != basis.get("isin")
+        ):
+            raise ReadError("UNDERLYING_JOB_IDENTITY_MISMATCH")
+        seen.add(key)
+        jobs.append(
+            fields(
+                job,
+                ("job", "status", "reason", "checked_at", "last_success_at", "next_run_at"),
+            )
+        )
+    return jobs
+
+
+def underlying_eod(read: ReadJson, runtime: JsonObject, position: JsonObject) -> JsonObject:
+    """Read the backend's saved EODHD health, independently of warrant and rule readiness."""
+    try:
+        trade = identifier(position["trade_id"])
+        health = read(f"/position-monitoring/trades/{trade}/health")
+        if (
+            identifier(health.get("trade_id")) != trade
+            or identifier(health.get("position_id")) != position["position_id"]
+        ):
+            raise ReadError("UNDERLYING_POSITION_MISMATCH")
+        status = health.get("status")
+        if status not in ("OK", "STALE", "MISSING", "ERROR") or not isinstance(
+            health.get("reason"), str
+        ):
+            raise ReadError("UNDERLYING_STATUS_INVALID")
+        result = fields(health, ("status", "reason", "symbol"))
+        result.update(read_error=None, basis=None, daily_price=None, refresh_jobs=[])
+        basis = object_fields(health["basis"]) if health.get("basis") is not None else None
+        if basis is not None:
+            result["basis"] = fields(
+                basis, ("underlying_id", "name", "isin", "listing_id", "venue_mic", "currency")
+            )
+            result["refresh_jobs"] = underlying_jobs(runtime, basis)
+        if status in ("MISSING", "ERROR"):
+            if health.get("daily_price") is not None:
+                raise ReadError("UNDERLYING_STATUS_CONFLICT")
+            return result
+        price = object_fields(health.get("daily_price"))
+        age = health.get("age_days")
+        if (
+            basis is None
+            or price.get("provider") != "EODHD"
+            or not price.get("provider_symbol")
+            or price.get("listing_id") != basis["listing_id"]
+            or not basis.get("currency")
+            or price.get("currency") != basis["currency"]
+            or price.get("trading_date") != health.get("trading_date")
+            or type(age) is not int
+            or age < 0
+        ):
+            raise ReadError("UNDERLYING_EOD_IDENTITY_MISMATCH")
+        close = Decimal(str(price.get("close")))
+        day = date.fromisoformat(str(price.get("trading_date")))
+        received = datetime.fromisoformat(str(price.get("retrieved_at")))
+        if not close.is_finite() or close <= 0 or received.utcoffset() is None:
+            raise ReadError("UNDERLYING_EOD_INVALID")
+        if day > received.astimezone(UTC).date():
+            raise ReadError("UNDERLYING_EOD_TIME_INVALID")
+        if price.get("source_updated_at") is not None:
+            source = datetime.fromisoformat(str(price["source_updated_at"]))
+            if source.utcoffset() is None or source > received:
+                raise ReadError("UNDERLYING_EOD_TIME_INVALID")
+        result["age_days"] = age
+        # market_data_observed_at can fall back to retrieval time. Never use it
+        # to supply a missing original timestamp or compare EOD to a product BID.
+        result["daily_price"] = fields(
+            price,
+            (
+                "provider",
+                "provider_symbol",
+                "trading_date",
+                "close",
+                "currency",
+                "source_updated_at",
+                "retrieved_at",
+            ),
+        )
+        return result
+    except (ReadError, ValueError, InvalidOperation, OverflowError) as error:
+        return {
+            "status": "UNKNOWN",
+            "daily_price": None,
+            "read_error": str(error) if isinstance(error, ReadError) else "UNDERLYING_EOD_INVALID",
+        }
+
+
 def matrix_row(
     position: JsonObject, confirmed: list[JsonObject], assessment: JsonObject
 ) -> JsonObject:
@@ -800,6 +909,7 @@ def collect(
     monitoring = monitoring_runtime(read, positions)
     items = []
     rows = []
+    underlying_counts = dict.fromkeys(("OK", "STALE", "MISSING", "ERROR", "UNKNOWN"), 0)
     for position in positions:
         product_key = str(position["warrant_id"])
         if product_key not in products:
@@ -844,6 +954,9 @@ def collect(
         if matrix:
             row = matrix_row(position, confirmed, assessment)
             row["discovery_reasons"] = product.get("discovery_reasons")
+            eod = underlying_eod(read, runtime, position)
+            row["underlying_eod"] = eod
+            underlying_counts[str(eod["status"])] += 1
             rows.append(row)
         items.append(
             {
@@ -880,6 +993,7 @@ def collect(
             {
                 "matrix": rows,
                 "open_positions": len(rows),
+                "underlying_eod_by_position": underlying_counts,
                 "matrix_summary": {
                     "assessment_scope": COVERAGE_SCOPE,
                     "open_positions": len(rows),
@@ -925,7 +1039,7 @@ def main(argv: list[str] | None = None) -> int:
     mode = parser.add_mutually_exclusive_group()
     mode.add_argument("--purpose", choices=PURPOSES, help="Sonst aktive Monitoring-Policy lesen.")
     mode.add_argument(
-        "--matrix", action="store_true", help="Kursmatrix mit passiver Regelkursprüfung ergänzen."
+        "--matrix", action="store_true", help="Regelkurs und gespeicherten EODHD-Basiswert lesen."
     )
     parser.add_argument(
         "--position-id", type=UUID, help="Nur eine bestehende offene Position lesen."
@@ -948,6 +1062,7 @@ def main(argv: list[str] | None = None) -> int:
         2
         if object_fields(report["monitoring_runtime"]).get("read_error")
         or object_fields(report["monitoring_runtime"]).get("last_rule_checks_read_error")
+        or (args.matrix and object_fields(report["underlying_eod_by_position"])["UNKNOWN"])
         or any(
             object_fields(item[key]).get("read_error")
             for item in items

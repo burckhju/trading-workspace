@@ -541,7 +541,15 @@ async def test_cache_is_isolated_by_workspace_and_mic(monkeypatch) -> None:
 @pytest.mark.asyncio
 @pytest.mark.parametrize(
     ("retry_after", "expected_seconds"),
-    [("120", 120), (None, 60), ("invalid", 60), ("-1", 60), ("0", 60), ("9" * 100, 60)],
+    [
+        ("120", 120),
+        (None, 60),
+        ("invalid", 60),
+        ("-1", 60),
+        ("0", 60),
+        ("9" * 100, 60),
+        ("300000000000", 99_999_999_999),
+    ],
 )
 async def test_rate_limit_preserves_existing_error_contract_and_retry_after(
     monkeypatch, retry_after, expected_seconds
@@ -784,9 +792,46 @@ async def test_http_failures_preserve_provider_contract_and_never_try_an_older_w
             MarketDataRateLimitError, match="GETTEX_DELAYED_REQUEST_THROTTLED"
         ) as deferred:
             await adapter._quotes_for(uuid4(), "MUND", _AS_OF)
-        assert deferred.value.retry_after == timedelta(seconds=60)
+        wait = 3600 if status in {401, 403} else 300 if status >= 500 else 60
+        assert deferred.value.retry_after == timedelta(seconds=wait)
         assert len(calls) == 1
         assert not adapter._missing_until
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize(
+    ("status", "error"),
+    [
+        (401, MarketDataAuthenticationError),
+        (403, MarketDataAuthorizationError),
+        (503, MarketDataUnavailableError),
+    ],
+)
+async def test_gettex_access_pause_spans_mics_and_resumes_once(monkeypatch, status, error):
+    clock = 1000.0
+    monkeypatch.setattr(gettex_module, "monotonic", lambda: clock)
+    calls = []
+
+    def handler(request):
+        calls.append(request)
+        if len(calls) == 1:
+            return httpx.Response(status, headers={"Retry-After": "7200"})
+        return httpx.Response(404)
+
+    async with httpx.AsyncClient(transport=httpx.MockTransport(handler)) as client:
+        adapter = _adapter(client=client)
+        with pytest.raises(error) as failure:
+            await adapter._download(_FILE, {_ISIN})
+        clock += 7199
+        other = _FILE.replace(".mund.", ".munc.")
+        with pytest.raises(MarketDataRateLimitError) as waiting:
+            await adapter._download(other, {_ADDED_ISIN})
+        assert waiting.value.retry_after == timedelta(seconds=1)
+        assert waiting.value.cause_reason == str(failure.value)
+        assert len(calls) == 1
+        clock += 1
+        assert await adapter._download(other, {_ADDED_ISIN}) is None
+        assert len(calls) == 2
 
 
 @pytest.mark.asyncio
@@ -816,7 +861,7 @@ async def test_transport_errors_are_retryable_and_do_not_fall_back(
         with pytest.raises(
             MarketDataRateLimitError, match="GETTEX_DELAYED_REQUEST_THROTTLED"
         ) as deferred:
-            await adapter._quotes_for(uuid4(), "MUND", _AS_OF)
+            await adapter._quotes_for(uuid4(), "MUNC", _AS_OF)
         assert deferred.value.retry_after == timedelta(seconds=60)
         assert len(calls) == 1
 
@@ -890,6 +935,39 @@ async def test_expected_currency_mismatch_rejects_before_downloading(monkeypatch
             MarketDataInvalidResponseError, match="GETTEX_DELAYED_EXPECTED_CURRENCY_MISMATCH"
         ):
             await adapter.get_warrant_listing_quote(replace(first, expected_currency="USD"))
+
+
+@pytest.mark.asyncio
+async def test_quote_first_includes_pending_isins_without_another_download(monkeypatch):
+    workspace, other = uuid4(), uuid4()
+    calls = []
+
+    def handler(request):
+        calls.append(request.url.path)
+        row = ",20:55:00.000001,EUR,1.20,10,1.22,10"
+        data = _ISIN + row + "\n" + _ADDED_ISIN + row
+        if ".munc." in request.url.path:
+            data = "DE000BASF111" + row
+        return httpx.Response(200, content=gzip.compress(data.encode()))
+
+    async with httpx.AsyncClient(transport=httpx.MockTransport(handler)) as client:
+        adapter = _adapter(client=client)
+        monkeypatch.setattr(adapter, "_tracked_isins", AsyncMock(return_value={_ISIN}))
+        pending = frozenset({_ADDED_ISIN})
+        adapter.set_pending_targets(workspace, pending | {"INVALID"})
+        first, _ = await adapter._quotes_for(workspace, "MUND", _AS_OF)
+        assert "INVALID" not in first.tracked_isins
+        evidence = await adapter.discover_route(
+            workspace, _ADDED_ISIN, as_of=_AS_OF, discovery_isins=pending
+        )
+        assert evidence.isin == _ADDED_ISIN and evidence.sha256 == first.sha256
+        assert len(calls) == 2
+        isolated, _ = await adapter._quotes_for(other, "MUND", _AS_OF)
+        assert _ADDED_ISIN not in isolated.tracked_isins
+        adapter.set_pending_targets(workspace, frozenset())
+        adapter._cache.clear()
+        reduced, _ = await adapter._quotes_for(workspace, "MUND", _AS_OF)
+        assert _ADDED_ISIN not in reduced.tracked_isins
 
 
 @pytest.mark.asyncio

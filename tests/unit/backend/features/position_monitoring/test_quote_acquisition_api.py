@@ -21,7 +21,10 @@ from app.core.exceptions import register_exception_handlers
 from app.features.market_data.domain.enums import MarketDataProvider
 from app.features.market_data.persistence.models import WarrantQuoteObservationModel
 from app.features.market_data.persistence.quote_identity import read_quote_identity
-from app.features.market_data.service.quote_acquisition import QuoteAcquisitionRoute
+from app.features.market_data.service.quote_acquisition import (
+    QuoteAcquisitionResult,
+    QuoteAcquisitionRoute,
+)
 from app.features.market_data.service.quote_suitability import QuotePurpose, assess_display_quote
 from app.features.market_data.service.refresh import MarketDataRefreshRuntime
 from app.features.market_data.service.refresh_catalog import RefreshInstrument
@@ -246,6 +249,23 @@ async def test_exact_failed_scheduled_route_keeps_existing_next_run_time(context
     result = await fixture.service.acquire(fixture.plan.trade_id)
     assert result.status == "USABLE"
     c.provider.get_warrant_listing_quote.assert_awaited_once()
+
+
+@pytest.mark.asyncio
+async def test_passive_scheduled_closure_takes_precedence_over_runtime_backoff(context):
+    fixture = await setup_service(context)
+    reason = "GETTEX_SCHEDULED_CLOSURE_LAST_AVAILABLE_QUOTE"
+    result = QuoteAcquisitionResult(
+        "INDICATIVE_RULE", "UNSUITABLE", reason, datetime.now(UTC), 1, from_store=True
+    )
+    service = fixture.service
+    service._acquisition.inspect = AsyncMock(return_value=result)
+    service._retry_at = lambda *_: datetime.now(UTC) + timedelta(hours=1)
+    inspected = await service.inspect(fixture.plan.trade_id, purpose=QuotePurpose.INDICATIVE_RULE)
+    assert inspected.status == "UNSUITABLE" and inspected.reason == reason
+    assert inspected.from_store and not inspected.stored_bid_suitable
+    assert inspected.next_retry_at is None
+    context.provider.get_warrant_listing_quote.assert_not_awaited()
 
 
 @pytest.mark.asyncio
