@@ -36,6 +36,8 @@ class TradingSessionFreshnessPolicy:
         gettex_delayed: bool = False,
     ) -> QuoteFreshness:
         age_seconds = (retrieved_at - observed_at).total_seconds()
+        if age_seconds < 0:
+            return QuoteFreshness.STALE
         if age_seconds <= max_age_seconds:
             return QuoteFreshness.FRESH
         # gettex's delayed files do not report an original market status. The

@@ -172,6 +172,12 @@ function RouteEvidence({ route }: { route: Route }) {
             : `${route.reference_price} ${currency} · nur indikativ`}
         </p>
         <p>Handelsstatus: {route.trading_status ?? 'unbekannt'}</p>
+        {['SUSPENDED', 'HALTED', 'EXPIRED'].includes(route.trading_status ?? '') && (
+          <p>
+            {route.trading_status === 'EXPIRED' ? 'Produkt abgelaufen' : 'Handel unterbrochen'} –
+            keine Stop- oder Zielprüfung mit diesem Kurs.
+          </p>
+        )}
       </div>
       <div>
         <h6 className="font-semibold text-slate-300">Kursfrische und Zeitbasis</h6>
@@ -212,6 +218,20 @@ function RouteEvidence({ route }: { route: Route }) {
 }
 
 const refreshReasonLabels: Record<string, string> = {
+  ISSUER_PAGE_HTTP_401: 'Emittent verlangt eine Anmeldung (HTTP 401).',
+  ISSUER_PAGE_HTTP_403: 'Emittent verweigert den Zugriff (HTTP 403). Notierung bleibt ungeklärt.',
+  ISSUER_PAGE_HTTP_429: 'Emittent begrenzt die Abrufe (HTTP 429). Wartefrist läuft.',
+  ISSUER_PAGE_HTTP_503: 'Emittent vorübergehend nicht verfügbar (HTTP 503).',
+  ISSUER_DISCOVERY_COOLDOWN: 'Die Emittentensuche pausiert bis zum nächsten erlaubten Abruf.',
+  ISSUER_PAGE_TERMS_REQUIRED: 'Emittent verlangt die Bestätigung von Nutzungsbedingungen.',
+  ISSUER_PAGE_ACCESS_BLOCKED: 'Der Zugriff auf die Emittentenseite ist gesperrt.',
+  ISSUER_PRODUCT_IDENTITY_CONFLICT: 'Produktdaten widersprechen dem Emittentenbeleg.',
+  ISSUER_LISTING_MISSING: 'Für die Emittentensuche fehlt eine gespeicherte Notierung.',
+  ISSUER_NO_ACTIVE_EUR_LISTING: 'Keine aktive EUR-Notierung hinterlegt.',
+  ISSUER_MULTIPLE_ACTIVE_EUR_LISTINGS: 'Mehrere EUR-Notierungen kommen infrage.',
+  ISSUER_EXISTING_MAPPING_REQUIRES_REVIEW: 'Bestehende Zuordnung muss geprüft werden.',
+  ISSUER_PRODUCT_ROUTE_VERIFIED: 'Emittentenzuordnung bestätigt. Kurs separat prüfen.',
+  ISSUER_EXISTING_ROUTE_PRESERVED: 'Bestehende Emittentenzuordnung beibehalten.',
   GETTEX_ROUTE_SETUP_PENDING: 'Die Prüfung der gettex-Notierung steht aus.',
   GETTEX_ROUTE_SETUP_DISABLED: 'Die gettex-Quelle ist deaktiviert.',
   GETTEX_AUTOMATION_DISABLED: 'Die automatische Einrichtung ist ausgeschaltet.',
@@ -265,6 +285,16 @@ function SingleWarrantCoverage({ item, report }: { item?: Item; report: Report }
             : label(item.coverage)}
       </p>
       <p>Automatischer Kursabruf: {label(item.refresh_status)}</p>
+      {item.refresh_jobs?.map((job) => (
+        <div key={job.lane}>
+          <p>
+            {label(job.lane)}: {label(job.status)}
+          </p>
+          {job.reason && <p>{refreshReasonLabels[job.reason] ?? job.reason}</p>}
+          <p>Letzte Prüfung: {date(job.checked_at)}</p>
+          <p>Nächste Prüfung frühestens: {date(job.next_run_at)}</p>
+        </div>
+      ))}
       {item.discovery_reasons.map((reason) => (
         <p key={reason}>
           {refreshReasonLabels[reason] ??
@@ -566,7 +596,7 @@ export function QuoteCoveragePanel({ warrantId }: { warrantId?: string }) {
                               : 'Noch kein Abrufnachweis in dieser Laufzeit')}
                         </p>
                         {item.discovery_reasons.map((reason) => (
-                          <p key={reason}>{reason}</p>
+                          <p key={reason}>{refreshReasonLabels[reason] ?? reason}</p>
                         ))}
                       </details>
                     </td>

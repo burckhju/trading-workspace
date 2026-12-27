@@ -438,3 +438,21 @@ async def test_gettex_discovery_diagnosis_uses_effective_scheduler_setting(
     assert report.items[0].discovery_reasons == (
         "GETTEX_ROUTE_SETUP_PENDING" if expected else "GETTEX_AUTOMATION_DISABLED",
     )
+
+
+@pytest.mark.asyncio
+async def test_issuer_setup_cause_is_scoped_to_workspace_and_product():
+    workspace, _, record, reader, service, scheduler = context()
+    reader.products_for_coverage.return_value = (replace(record, issuer="JPMorgan", routes=()),)
+    scheduler["jobs"] = [
+        {
+            "job": f"ISSUER_MAPPING:JPMORGAN:{record.warrant_id}",
+            "reason": "ISSUER_DISCOVERY_COOLDOWN",
+            "cause_reason": "ISSUER_PAGE_HTTP_429",
+        },
+        {"job": f"ISSUER_MAPPING:JPMORGAN:{uuid4()}", "reason": "ISSUER_PAGE_HTTP_403"},
+    ]
+    item = (await service.report(workspace, scheduler, as_of=NOW)).items[0]
+    assert item.discovery_reasons == ("ISSUER_DISCOVERY_COOLDOWN", "ISSUER_PAGE_HTTP_429")
+    assert item.coverage == "NO_USABLE_ROUTE"
+    assert not (await service.report(uuid4(), scheduler, as_of=NOW)).items[0].discovery_reasons

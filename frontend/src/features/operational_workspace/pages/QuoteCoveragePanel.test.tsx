@@ -503,3 +503,30 @@ it('shows an ambiguous gettex match without sending the user to technical fields
   expect(screen.getByText(/an beiden gettex-Handelsplätzen gefunden/)).toBeVisible();
   expect(screen.queryByRole('textbox')).not.toBeInTheDocument();
 });
+
+it('explains issuer discovery failures and the next quote job for one product', async () => {
+  request.mockResolvedValue({
+    ...report,
+    items: [
+      {
+        ...item,
+        discovery_reasons: ['ISSUER_PAGE_HTTP_403'],
+        refresh_jobs: [
+          {
+            lane: 'ISSUER_QUOTES',
+            status: 'DEFERRED',
+            reason: 'ISSUER_PAGE_HTTP_429',
+            checked_at: null,
+            next_run_at: '2026-09-15T11:00:00Z',
+          },
+        ],
+      },
+    ],
+  });
+  render(<QuoteCoveragePanel warrantId="warrant" />);
+  fireEvent.click(screen.getByRole('button', { name: 'Kursversorgung lesen' }));
+  expect(await screen.findByText(/verweigert den Zugriff/)).toBeVisible();
+  expect(screen.getByText(/begrenzt die Abrufe/)).toBeVisible();
+  expect(screen.getByText(/Nächste Prüfung frühestens/)).toBeVisible();
+  expect(request).toHaveBeenCalledTimes(1);
+});

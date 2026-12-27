@@ -221,6 +221,12 @@ class QuoteCoverageService:
                 for prefix in ("FRANKFURT_MAPPING", "VONTOBEL_MAPPING")
                 if (code := _code(indexed.get(f"{prefix}:{product.warrant_id}", {}).get("reason")))
             )
+            for provider in ("JPMORGAN", "MORGAN_STANLEY"):
+                issuer_job = indexed.get(f"ISSUER_MAPPING:{provider}:{product.warrant_id}", {})
+                for field in ("reason", "cause_reason"):
+                    code = _code(issuer_job.get(field))
+                    if code and code not in discovery:
+                        discovery += (code,)
             if product.gettex_setup_pending:
                 job = indexed.get(f"GETTEX_MAPPING:{product.warrant_id}:{product.isin}", {})
                 if "GETTEX_DELAYED" not in configured:

@@ -15,6 +15,12 @@ def _classify(observed_at: datetime, retrieved_at: datetime, status: str | None)
     )
 
 
+def test_future_bid_is_never_fresh_or_a_previous_close():
+    future = datetime(2026, 9, 11, 20, tzinfo=UTC)
+    now = datetime(2026, 9, 11, 19, tzinfo=UTC)
+    assert _classify(future, now, "CLOSED") is QuoteFreshness.STALE
+
+
 def test_fresh_quote_remains_fresh_independent_of_session_status() -> None:
     observed = datetime(2026, 9, 11, 19, 59, tzinfo=UTC)
 

@@ -81,6 +81,7 @@ from app.providers.frankfurt_quotes.configure import (
 from app.providers.frankfurt_quotes.schema import FrankfurtSourceError
 from app.providers.issuer_pages import (
     DiscoveryDeferred,
+    IssuerHttpError,
     IssuerPageClient,
     provider_for_issuer,
 )
@@ -635,9 +636,15 @@ class MarketDataRefreshRuntime:
                     "reason": "GETTEX_DISCOVERY_RATE_LIMITED",
                     "retry_after_seconds": retry_delay,
                 }
-            elif isinstance(exc, RenderedPageError) and exc.retry_after_seconds is not None:
+            elif (
+                isinstance(exc, (IssuerHttpError, RenderedPageError))
+                and exc.retry_after_seconds is not None
+            ):
+                if isinstance(exc, IssuerHttpError):
+                    details["reason"] = exc.reason
+                    diagnostic_reason = exc.reason
                 # An actual failed request retains its ordinary retry policy,
-                # extended only when the renderer requires a longer cooldown.
+                # extended only when the provider or renderer requires a longer cooldown.
                 retry_delay = max(retry_delay, exc.retry_after_seconds)
                 details["retry_after_seconds"] = retry_delay
             if isinstance(exc, FrankfurtSourceError) and str(exc) == "FRANKFURT_REQUEST_THROTTLED":

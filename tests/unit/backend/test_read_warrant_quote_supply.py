@@ -281,6 +281,30 @@ def fake_read(responses, calls):
     return read
 
 
+def test_matrix_keeps_weekend_valuation_separate_from_rule_and_other_routes(responses):
+    position = responses[BASE + "/positions/quote-coverage"]["items"][0]
+    position.update(bid="1.20", ask="1.23", observed_at=OBSERVED, source_health="LAST_AVAILABLE")
+    routes = responses[BASE + "/warrants/quote-coverage"]["items"][0]["routes"]
+    routes.append(dict(routes[0], provider="FRANKFURT_QUOTES"))
+    responses[PURPOSE_PATH + "?purpose=INDICATIVE_RULE"] = {
+        **responses[PURPOSE_PATH],
+        "purpose": "INDICATIVE_RULE",
+        "status": "UNSUITABLE",
+        "stored_bid_suitable": False,
+        "reason": "WARRANT_QUOTE_STALE",
+    }
+    report = reader.collect(fake_read(responses, []), matrix=True)
+    assert report["open_positions"] == 1
+    row = report["matrix"][0]
+    assert row["valuation_evidence"] and row["rule_bid_suitable"] is False
+    assert row["observed_at"] == OBSERVED and row["bid"] == "1.20" and row["ask"] == "1.23"
+    assert row["usage_rights"] == "NOT_ASSESSED"
+    assert [r["provider"] for r in row["alternative_candidates"]] == ["FRANKFURT_QUOTES"]
+    del responses[PURPOSE_PATH + "?purpose=INDICATIVE_RULE"]
+    missing = reader.collect(fake_read(responses, []), matrix=True)["matrix"][0]
+    assert missing["rule_bid_suitable"] is None
+
+
 def test_reads_existing_positions_route_selection_and_backend_bid_assessment(responses):
     calls = []
     report = reader.collect(fake_read(responses, calls), workspace_id=UUID(WORKSPACE))

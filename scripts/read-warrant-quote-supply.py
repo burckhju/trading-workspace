@@ -686,13 +686,60 @@ def purpose_assessment(read: ReadJson, position: JsonObject, purpose: str | None
         }
 
 
+def matrix_row(
+    position: JsonObject, confirmed: list[JsonObject], assessment: JsonObject
+) -> JsonObject:
+    """Keep the bound valuation, candidate routes and passive rule check distinct."""
+    alternatives = [
+        route
+        for route in confirmed
+        if route["provider"] != position.get("selected_provider")
+        or route["listing_id"] != position.get("warrant_listing_id")
+    ]
+    return {
+        **fields(
+            position,
+            (
+                "position_id",
+                "isin",
+                "selected_provider",
+                "warrant_listing_id",
+                "mic",
+                "currency",
+                "source_verified",
+                "source_health",
+                "selection_reason",
+                "quote_type",
+                "bid",
+                "ask",
+                "reference_price",
+                "observed_at",
+                "quote_time_basis",
+                "age_seconds",
+                "trading_status",
+                "refresh_error",
+            ),
+        ),
+        "alternative_candidates": alternatives,
+        "usage_rights": "NOT_ASSESSED",
+        "valuation_evidence": position.get("monitoring_usable"),
+        "rule_bid_suitable": assessment.get("stored_bid_suitable"),
+        "rule_price_check": fields(
+            assessment, ("status", "reason", "selected_source", "observed_at", "assessed_at")
+        ),
+    }
+
+
 def collect(
     read: ReadJson,
     *,
     workspace_id: UUID | None = None,
     purpose: str | None = None,
     position_id: UUID | None = None,
+    matrix: bool = False,
 ) -> JsonObject:
+    if matrix:
+        purpose = "INDICATIVE_RULE"
     runtime = read("/market-data/refresh/status")
     actual_workspace = identifier(runtime.get("workspace_id"))
     if workspace_id is not None and actual_workspace != str(workspace_id):
@@ -731,6 +778,7 @@ def collect(
 
     monitoring = monitoring_runtime(read, positions)
     items = []
+    rows = []
     for position in positions:
         product_key = str(position["warrant_id"])
         if product_key not in products:
@@ -759,6 +807,11 @@ def collect(
             if (route := object_fields(value)).get("configured") is True
             and route.get("route_reason") == "ROUTE_IDENTITY_VERIFIED"
         ]
+        assessment = purpose_assessment(read, position, purpose)
+        if matrix:
+            row = matrix_row(position, confirmed, assessment)
+            row["discovery_reasons"] = product.get("discovery_reasons")
+            rows.append(row)
         items.append(
             {
                 **fields(position, ("position_id", "trade_id", "warrant_id", "name", "isin")),
@@ -779,7 +832,7 @@ def collect(
                 "product_coverage": product.get("coverage"),
                 "discovery_reasons": product.get("discovery_reasons"),
                 "refresh_jobs": refresh_jobs(runtime, position),
-                "purpose_assessment": purpose_assessment(read, position, purpose),
+                "purpose_assessment": assessment,
                 "indicative_review": indicative_review(read, position),
                 "product_deadline_review": product_deadline_review(
                     read, position, actual_workspace
@@ -790,6 +843,7 @@ def collect(
         "read_at": datetime.now(UTC).isoformat(),
         "read_only": True,
         "workspace_id": actual_workspace,
+        **({"matrix": rows, "open_positions": len(rows)} if matrix else {}),
         "requested_purpose": purpose or "CONFIGURED_MONITORING_POLICY",
         "position_coverage_assessed_at": position_report.get("assessed_at"),
         "product_coverage_assessed_at": product_report.get("assessed_at"),
@@ -814,7 +868,11 @@ def main(argv: list[str] | None = None) -> int:
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--base-url", type=api_base, default=api_base("http://localhost:8000"))
     parser.add_argument("--workspace-id", type=UUID, help="Erwarteten Runtime-Workspace prüfen.")
-    parser.add_argument("--purpose", choices=PURPOSES, help="Sonst aktive Monitoring-Policy lesen.")
+    mode = parser.add_mutually_exclusive_group()
+    mode.add_argument("--purpose", choices=PURPOSES, help="Sonst aktive Monitoring-Policy lesen.")
+    mode.add_argument(
+        "--matrix", action="store_true", help="Kursmatrix mit passiver Regelkursprüfung ergänzen."
+    )
     parser.add_argument(
         "--position-id", type=UUID, help="Nur eine bestehende offene Position lesen."
     )
@@ -825,6 +883,7 @@ def main(argv: list[str] | None = None) -> int:
             workspace_id=args.workspace_id,
             purpose=args.purpose,
             position_id=args.position_id,
+            matrix=args.matrix,
         )
     except ReadError as error:
         print(json.dumps({"read_only": True, "read_error": str(error)}), file=sys.stderr)
