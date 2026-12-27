@@ -138,13 +138,16 @@ def quote_evidence(
                 quote.max_quote_age_seconds if quote.max_quote_age_seconds is not None else 3600,
             ),
             trading_status=quote.trading_status,
+            gettex_delayed=source == "GETTEX_DELAYED" and quote.venue_mic in {"MUND", "MUNC"},
         )
         usable = freshness is not QuoteFreshness.STALE
         return {
             **evidence,
             "quote_status": freshness.value,
             "quote_usable": usable,
-            "qualified_success": usable and not evidence["retained_quote"],
+            "qualified_success": usable
+            and not evidence["retained_quote"]
+            and not (source == "GETTEX_DELAYED" and freshness is QuoteFreshness.LAST_AVAILABLE),
             "quality_reason": (
                 "WARRANT_QUOTE_RETAINED"
                 if evidence["retained_quote"]

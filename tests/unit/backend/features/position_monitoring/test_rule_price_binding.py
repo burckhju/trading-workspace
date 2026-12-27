@@ -1,5 +1,5 @@
 from dataclasses import replace
-from datetime import timedelta
+from datetime import UTC, datetime, timedelta
 from decimal import Decimal
 from unittest.mock import AsyncMock
 from uuid import uuid4
@@ -391,3 +391,65 @@ async def test_completed_daily_request_excludes_the_current_session():
     assert market.get_latest_completed_daily_price.call_args.args[
         0
     ].as_of_date == NOW.date() - timedelta(days=1)
+
+
+@pytest.mark.asyncio
+async def test_gettex_closed_day_defers_rules_without_creating_or_resolving_alerts():
+    now = datetime(2026, 12, 27, 9, tzinfo=UTC)
+    observed = datetime(2026, 12, 23, 20, 45, tzinfo=UTC)
+    subject = replace(
+        SUBJECT,
+        rules=(
+            RULE,
+            replace(RULE, rule_key="CURRENT_STOP", rule_type=MonitoringRuleType.STOP_REACHED),
+        ),
+    )
+    products, processor = AsyncMock(), AsyncMock()
+    products.for_trade.return_value = valuation(
+        selected_source="GETTEX_DELAYED",
+        source_selection_status="SELECTED",
+        quote_venue_mic="MUND",
+        trading_status="UNKNOWN",
+        status=ProductValuationStatus.LAST_AVAILABLE,
+        reason="GETTEX_SCHEDULED_CLOSURE_LAST_AVAILABLE_QUOTE",
+        quote_acquisition_usable=False,
+        quote_acquisition_reason="GETTEX_SCHEDULED_CLOSURE_LAST_AVAILABLE_QUOTE",
+        monitoring_usable=False,
+        quote_observed_at=observed,
+        quote_retrieved_at=observed + timedelta(minutes=15),
+        max_quote_age_seconds=3600,
+    )
+    result = await PositionMonitoringCycleService(
+        subjects=Subjects((MonitoringSubjectResolution(subject.position_id, subject),)),
+        market_data=None,
+        products=products,
+        processor=processor,
+        new_id=uuid4,
+        now=lambda: now,
+    ).run()
+    assert result.deferred_market_closed == 2
+    assert result.rules_evaluated == result.alerts_created == result.alerts_resolved == 0
+    assert result.missing_market_data == result.stale_market_data == result.market_data_errors == 0
+    assert all(check["status"] == "DEFERRED" for check in result.rule_checks)
+    processor.process.assert_not_awaited()
+    # The same old quote cannot be treated as a planned pause when trading resumes.
+    checked = await rule_price(
+        subject=subject,
+        rule=RULE,
+        market_data=None,
+        products=products,
+        now=datetime(2026, 12, 28, 9, tzinfo=UTC),
+        max_age_days=4,
+    )
+    assert checked.status == "STALE" and checked.observation is None
+    # An inconsistent identity is never disguised as a holiday.
+    products.for_trade.return_value = replace(products.for_trade.return_value, currency="USD")
+    invalid = await rule_price(
+        subject=subject,
+        rule=RULE,
+        market_data=None,
+        products=products,
+        now=now,
+        max_age_days=4,
+    )
+    assert invalid.status == "BLOCKED" and invalid.observation is None

@@ -28,6 +28,9 @@ function runtimeLabel(value: MonitoringRuntimeStatusResponse): string {
   ) {
     return 'Prüfung aktiv · Daten- oder Regelfehler im letzten Durchlauf';
   }
+  if ((value.last_result.deferred_market_closed ?? 0) > 0) {
+    return 'Prüfung aktiv · Kursregeln am handelsfreien Tag zurückgestellt';
+  }
   return 'Automatische Prüfung aktiv';
 }
 
@@ -118,6 +121,7 @@ const counts: [string, string][] = [
   ['subject_errors', 'Zuordnung oder Regeln fehlen'],
   ['missing_market_data', 'Kursdaten fehlen'],
   ['stale_market_data', 'Kursdaten zu alt'],
+  ['deferred_market_closed', 'Regeln zurückgestellt (handelsfreier Tag)'],
   ['market_data_errors', 'Kursdatenfehler'],
   ['position_errors', 'Fehler bei der Regelauswertung'],
   ['alerts_created', 'Neue Meldungen'],
@@ -311,7 +315,9 @@ export function MonitoringRuntimePanel({ tradeId }: { tradeId?: string }) {
                     Schwelle: {check.threshold} {check.currency} ·{' '}
                     {check.status === 'AVAILABLE' || check.status === 'INDICATIVE'
                       ? `Geprüft · Beobachtet: ${check.observed_value ?? '—'}`
-                      : 'Nicht geprüft'}
+                      : check.status === 'DEFERRED'
+                        ? 'Nicht geprüft · Handelsfreier Tag'
+                        : 'Nicht geprüft'}
                   </p>
                   <p className="text-xs text-slate-400">
                     {check.reason} · {check.provider ?? 'Quelle nicht verfügbar'} ·{' '}
@@ -332,12 +338,17 @@ export function MonitoringRuntimePanel({ tradeId }: { tradeId?: string }) {
                 Alle Positionen dieses Backend-Prozesses; Stand seit dem letzten Neustart.
               </p>
               <dl className="mt-2 grid gap-2 sm:grid-cols-2">
-                {counts.map(([key, label]) => (
-                  <div key={key}>
-                    <dt>{label}</dt>
-                    <dd>{value.last_result?.[key] ?? '—'}</dd>
-                  </div>
-                ))}
+                {counts
+                  .filter(
+                    ([key]) =>
+                      key !== 'deferred_market_closed' || value.last_result?.[key] !== undefined,
+                  )
+                  .map(([key, label]) => (
+                    <div key={key}>
+                      <dt>{label}</dt>
+                      <dd>{value.last_result?.[key] ?? '—'}</dd>
+                    </div>
+                  ))}
               </dl>
             </details>
           )}

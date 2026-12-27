@@ -13,6 +13,7 @@ from app.features.position_monitoring.api.dtos import ProductPositionValuationRe
 from app.features.position_monitoring.service.product_valuation import (
     ProductPositionValuation,
     matches_acquired_quote,
+    matches_closed_gettex_pause,
 )
 from app.features.position_monitoring.service.quote_sources import QuoteSourceAttempt
 
@@ -167,6 +168,10 @@ class BackendProductValuations:
                 else (
                     "WARRANT_QUOTE_ACQUISITION_CHANGED"
                     if acquisition.status == "USABLE"
+                    or (
+                        acquisition.reason == "GETTEX_SCHEDULED_CLOSURE_LAST_AVAILABLE_QUOTE"
+                        and not matches_closed_gettex_pause(result, acquisition)
+                    )
                     else acquisition.reason
                 )
             )

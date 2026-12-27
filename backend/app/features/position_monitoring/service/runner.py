@@ -89,6 +89,7 @@ class PositionMonitoringRunner:
                         "subject_errors",
                         "missing_market_data",
                         "stale_market_data",
+                        "deferred_market_closed",
                         "market_data_errors",
                         "position_errors",
                     )

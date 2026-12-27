@@ -1117,3 +1117,63 @@ async def test_mapped_recovery_does_not_expand_discovery_on_shared_file_cache(
             await quote()
             await discover()
         assert len(calls) == 1
+
+
+@pytest.mark.parametrize(
+    ("as_of", "first_file"),
+    [
+        (datetime(2026, 9, 27, 12, tzinfo=UTC), "pretrade.20260925.20.00.mund.csv.gz"),
+        (datetime(2026, 12, 27, 9, tzinfo=UTC), "pretrade.20261223.21.00.mund.csv.gz"),
+        (datetime(2027, 1, 2, 9, tzinfo=UTC), "pretrade.20261230.13.00.mund.csv.gz"),
+        (datetime(2027, 3, 29, 9, tzinfo=UTC), "pretrade.20270325.21.00.mund.csv.gz"),
+        (
+            datetime(2026, 12, 28, 8, 25, tzinfo=UTC),
+            "pretrade.20261228.08.15.mund.csv.gz",
+        ),
+        (datetime(2028, 1, 2, 12, tzinfo=UTC), "pretrade.20280102.12.00.mund.csv.gz"),
+    ],
+)
+def test_closed_day_candidate_windows_are_anchored_to_reviewed_last_session(as_of, first_file):
+    adapter = _adapter()
+    names = adapter._candidate_file_names(as_of, "MUND")
+    assert len(names) == 3
+    assert names[0] == first_file
+
+
+@pytest.mark.asyncio
+async def test_historical_file_recovery_preserves_original_price_clock_and_status(
+    monkeypatch,
+):
+    as_of = datetime(2026, 9, 27, 12, tzinfo=UTC)
+    observed = datetime(2026, 9, 25, 19, 59, 0, 1, tzinfo=UTC)
+    requests = []
+    payload = gzip.compress(b"DE000UN37224,19:59:00.000001,EUR,1.20,100,1.21,100\n")
+
+    def reply(request):
+        requests.append(str(request.url))
+        return httpx.Response(200, content=payload)
+
+    async with httpx.AsyncClient(transport=httpx.MockTransport(reply)) as client:
+        adapter = _adapter(client=client)
+        workspace, listing = uuid4(), uuid4()
+        identity = QuoteIdentity(
+            key="synthetic",
+            warrant_id=uuid4(),
+            warrant_listing_id=listing,
+            isin="DE000UN37224",
+            wkn=None,
+            currency="EUR",
+            mic="MUND",
+            exchange="MUND",
+        )
+        monkeypatch.setattr(adapter, "_resolve_identity", AsyncMock(return_value=identity))
+        monkeypatch.setattr(adapter, "_tracked_isins", AsyncMock(return_value={identity.isin}))
+        request = WarrantQuoteRequest(workspace, listing, uuid4(), as_of)
+        result = await adapter.get_warrant_listing_quote(request)
+        cached = await adapter.get_warrant_listing_quote(request)
+    assert len(requests) == 1 and requests[0].endswith("pretrade.20260925.20.00.mund.csv.gz")
+    assert result.data is not None and cached.data is not None
+    assert result.data.observed_at == cached.data.observed_at == observed
+    assert result.retrieved_at == cached.retrieved_at
+    assert result.data.trading_status == "UNKNOWN"
+    assert result.data.bid == Decimal("1.20")

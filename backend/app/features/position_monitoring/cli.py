@@ -72,6 +72,7 @@ def summarize(result: PositionMonitoringRuntimeResult) -> dict[str, int]:
         "alerts_resolved": int(cycle["alerts_resolved"]),
         "missing_market_data": int(cycle["missing_market_data"]),
         "stale_market_data": int(cycle["stale_market_data"]),
+        "deferred_market_closed": int(cycle["deferred_market_closed"]),
         "market_data_errors": int(cycle["market_data_errors"]),
         "position_errors": int(cycle["position_errors"]),
         "notifications_created": result.notifications_created,

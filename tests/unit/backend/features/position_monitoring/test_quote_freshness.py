@@ -54,3 +54,45 @@ def test_exchange_holiday_delays_the_next_expected_quote_session() -> None:
 
     assert _classify(thursday_close, easter_monday, "CLOSED") is (QuoteFreshness.LAST_AVAILABLE)
     assert _classify(thursday_close, tuesday_after_grace, "CLOSED") is QuoteFreshness.STALE
+
+
+def test_gettex_christmas_calendar_marks_only_latest_session_bid_as_last_available():
+    policy = TradingSessionFreshnessPolicy()
+    sunday = datetime(2026, 12, 27, 9, tzinfo=UTC)
+    close_bid = datetime(2026, 12, 23, 20, 45, tzinfo=UTC)
+    for observed_at, now, status, gettex, expected in (
+        (close_bid, sunday, "UNKNOWN", True, QuoteFreshness.LAST_AVAILABLE),
+        (close_bid, sunday, "UNKNOWN", False, QuoteFreshness.STALE),
+        (close_bid, sunday, "SUSPENDED", True, QuoteFreshness.STALE),
+        (
+            datetime(2026, 12, 22, 20, 45, tzinfo=UTC),
+            sunday,
+            "UNKNOWN",
+            True,
+            QuoteFreshness.STALE,
+        ),
+        (
+            datetime(2026, 12, 23, 15, 0, tzinfo=UTC),
+            sunday,
+            "UNKNOWN",
+            True,
+            QuoteFreshness.STALE,
+        ),
+        (
+            close_bid,
+            datetime(2026, 12, 28, 8, tzinfo=UTC),
+            "UNKNOWN",
+            True,
+            QuoteFreshness.STALE,
+        ),
+    ):
+        assert (
+            policy.classify(
+                observed_at=observed_at,
+                retrieved_at=now,
+                max_age_seconds=3600,
+                trading_status=status,
+                gettex_delayed=gettex,
+            )
+            is expected
+        )

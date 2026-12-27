@@ -254,3 +254,53 @@ async def test_same_stored_quote_can_pass_display_and_fail_stricter_purpose():
     assert (await service.inspect(**display_args)).status == "USABLE"
     assert (await service.inspect(**arguments((FIRST,)))).status == "UNSUITABLE"
     assert active.calls == []
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize(
+    "reason,expected_fetch",
+    [("WARRANT_QUOTE_STALE", False), ("PRODUCT_REVIEW_UNIT_UNPROVEN", True)],
+)
+async def test_closed_day_pause_requires_purpose_preflight_to_find_only_age_problem(
+    reason, expected_fetch
+):
+    now = datetime(2026, 12, 27, 9, tzinfo=UTC)
+    observed = datetime(2026, 12, 23, 20, 45, tzinfo=UTC)
+    old = quote()
+    old = replace(
+        old,
+        retrieved_at=observed + timedelta(minutes=15),
+        data=replace(
+            old.data,
+            observed_at=observed,
+            trading_status="UNKNOWN",
+            venue_mic="MUND",
+            max_quote_age_seconds=3600,
+        ),
+    )
+    stored, active = Resolver({FIRST.provider: old}), Resolver()
+
+    async def assess(route, result, at):
+        return Assessment(
+            False,
+            (reason,),
+            observed,
+            result.retrieved_at,
+            bid=old.data.bid,
+            currency="EUR",
+        )
+
+    result = await TargetedQuoteAcquisition(
+        stored=stored, active=active, clock=lambda: now
+    ).acquire(
+        workspace_id=WORKSPACE,
+        purpose="INDICATIVE_RULE",
+        routes=(FIRST,),
+        qualify=assess,
+    )
+    assert bool(active.calls) is expected_fetch
+    assert result.status != "USABLE" and not result.execution_usable
+    assert not result.stored_bid_suitable
+    if not expected_fetch:
+        assert result.reason == "GETTEX_SCHEDULED_CLOSURE_LAST_AVAILABLE_QUOTE"
+        assert result.attempts[0].observed_at == observed and result.from_store

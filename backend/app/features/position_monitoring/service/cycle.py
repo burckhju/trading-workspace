@@ -68,6 +68,7 @@ class MonitoringCycleResult:
     alerts: tuple[Alert, ...]
     created_alerts: tuple[CreatedPositionAlert, ...]
     blocked_rules: int = 0
+    deferred_market_closed: int = 0
     rule_checks: tuple[dict[str, str | None], ...] = ()
 
 
@@ -128,6 +129,7 @@ class PositionMonitoringCycleService:
             market_data_errors=sum(result.market_data_errors for result in ordered),
             position_errors=sum(result.position_errors for result in ordered),
             blocked_rules=sum(result.blocked_rules for result in ordered),
+            deferred_market_closed=sum(result.deferred_market_closed for result in ordered),
             alerts=tuple(item for result in ordered for item in result.alerts),
             created_alerts=tuple(item for result in ordered for item in result.created_alerts),
             rule_checks=tuple(item for result in ordered for item in result.rule_checks),
@@ -145,7 +147,7 @@ class PositionMonitoringCycleService:
         now = self._now()
 
         checks: list[dict[str, str | None]] = []
-        blocked = 0
+        blocked = deferred = 0
         products = CycleProductValuations(self._products) if self._products else None
         for resolution in resolutions:
             subject = resolution.subject
@@ -190,6 +192,8 @@ class PositionMonitoringCycleService:
                         missing += 1
                     elif result.status == "STALE":
                         stale += 1
+                    elif result.status == "DEFERRED":
+                        deferred += 1
                     else:
                         data_errors += 1
                     continue
@@ -265,6 +269,7 @@ class PositionMonitoringCycleService:
             alerts=tuple(alerts),
             created_alerts=tuple(created_alerts),
             blocked_rules=blocked,
+            deferred_market_closed=deferred,
             rule_checks=tuple(checks),
         )
 

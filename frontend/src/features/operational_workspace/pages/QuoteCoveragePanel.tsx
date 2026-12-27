@@ -218,6 +218,13 @@ const refreshReasonLabels: Record<string, string> = {
   GETTEX_DISCOVERY_DISABLED: 'Die gettex-Quelle ist deaktiviert.',
   GETTEX_DISCOVERY_INVALID_ISIN: 'Für die Prüfung fehlt eine gültige ISIN.',
   GETTEX_DISCOVERY_RATE_LIMITED: 'gettex drosselt die Abrufe. Die nächste Prüfung wartet.',
+  GETTEX_DISCOVERY_LAST_SESSION_NO_MATCH:
+    'Kein Treffer im letzten Handelsfenster. Erneute Suche folgt; die Quelle ist nicht widerlegt.',
+  GETTEX_DELAYED_LAST_SESSION_FILE_NOT_AVAILABLE:
+    'Datei der letzten Handelssitzung nicht mehr verfügbar. Erneute Prüfung zurückgestellt.',
+  GETTEX_MARKET_CLOSED_LAST_AVAILABLE:
+    'Handelsfreier Tag: letzter belegter Kurs bleibt zur Bewertung verfügbar.',
+  GETTEX_MARKET_CLOSED_WAITING: 'Handelsfreier Tag: Kursaktualisierung zurückgestellt.',
   ISSUER_REFRESH_NOT_HELD: 'Emittentenkurse werden ohne offene Position nicht laufend abgerufen.',
   SAVED_FRESH_BID_REUSED: 'Ein ausreichend frischer gespeicherter Geldkurs wurde verwendet.',
   GETTEX_DISCOVERY_SOURCE_ERROR: 'Die gettex-Datei konnte nicht geprüft werden.',

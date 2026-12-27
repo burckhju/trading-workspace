@@ -398,3 +398,74 @@ async def test_catalog_issuer_needs_holding_and_reuses_fresh_saved_bid(context, 
         assert c.provider.get_warrant_listing_quote.await_count == 2
     finally:
         await value.container.quote_flights.close()
+
+
+@pytest.mark.asyncio
+async def test_gettex_saved_closing_bid_is_used_without_refresh_until_trading_resumes(
+    context, clock
+):
+    from app.features.market.persistence.models import TradingVenueModel
+
+    c = context
+    provider = MarketDataProvider.GETTEX_DELAYED
+    with Session(c.database.engine) as session:
+        mapping = session.get(WarrantProviderMappingModel, c.mapping)
+        mapping.provider = provider
+        mapping.provider_exchange_code = "MUND"
+        session.get(TradingVenueModel, c.venue).mic = "MUND"
+        session.commit()
+    container = ApplicationContainer(
+        settings=Settings(
+            _env_file=None,
+            environment="test",
+            market_data={
+                "refresh": {
+                    "enabled": True,
+                    "workspace_id": c.request.workspace_id,
+                    "auto_configure": False,
+                },
+                "gettex_delayed": {"enabled": True, "private_use_confirmed": True},
+            },
+        ),
+        database=c.database,
+        gettex=c.provider,
+    )
+    value = MarketDataRefreshRuntime(container, timer=lambda: clock.tick)
+    container.quote_flights.set_pacing(provider, AsyncMock())
+    item = RefreshInstrument(c.warrant, "Synthetic", retained_tests.ISIN, held=True)
+    clock.at = datetime(2026, 12, 23, 20, 59, tzinfo=UTC)
+
+    def supplied(at):
+        raw = fresh_result(c, at)
+        return replace(
+            raw,
+            provider=provider,
+            data=replace(
+                raw.data,
+                provider_exchange_code="MUND",
+                venue_mic="MUND",
+                trading_status="UNKNOWN",
+                source_mode="OFFICIAL_DELAYED_PRETRADE",
+                max_quote_age_seconds=3600,
+            ),
+        )
+
+    c.provider.get_warrant_listing_quote.return_value = supplied(clock.at)
+    try:
+        first = await value._warrant(item)
+        assert first["status"] == "AVAILABLE"
+        clock.at = datetime(2026, 12, 27, 9, tzinfo=UTC)
+        paused = await value._warrant(item)
+        assert paused["status"] == "DEFERRED"
+        assert paused["attempted_route_count"] == 0 and paused["closed_deferred_route_count"] == 1
+        assert paused["source_attempts"][0]["reason"] == "GETTEX_MARKET_CLOSED_LAST_AVAILABLE"
+        assert paused["quotes"][0]["observed_at"] == first["quotes"][0]["observed_at"]
+        assert paused["quotes"][0]["retrieved_at"] == first["quotes"][0]["retrieved_at"]
+        c.provider.get_warrant_listing_quote.assert_awaited_once()
+        clock.at = datetime(2026, 12, 28, 9, tzinfo=UTC)
+        c.provider.get_warrant_listing_quote.return_value = supplied(clock.at)
+        reopened = await value._warrant(item)
+        assert reopened["status"] == "AVAILABLE" and reopened["attempted_route_count"] == 1
+        assert c.provider.get_warrant_listing_quote.await_count == 2
+    finally:
+        await container.quote_flights.close()

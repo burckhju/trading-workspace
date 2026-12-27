@@ -21,6 +21,10 @@ from app.features.market.persistence.chart_watchlist import ChartWatchlistMember
 from app.features.market.persistence.models import TradingVenueModel
 from app.features.market.service.types import Actor
 from app.features.market_data.domain.enums import MappingStatus, MarketDataProvider
+from app.features.market_data.domain.gettex_sessions import (
+    gettex_closed_day_last_session_close,
+    gettex_last_session_bid,
+)
 from app.features.market_data.persistence.instruments import MarketDataInstrumentModel
 from app.features.market_data.persistence.models import (
     DailyPriceModel,
@@ -586,6 +590,15 @@ class MarketDataRefreshRuntime:
                 if cooldown < interval:
                     retry_delay = cooldown
                     details["retry_after_seconds"] = cooldown
+            if status == "DEFERRED" and details.get("reason") in {
+                "GETTEX_MARKET_CLOSED_WAITING",
+                "GETTEX_DELAYED_LAST_SESSION_FILE_NOT_AVAILABLE",
+                "GETTEX_DISCOVERY_LAST_SESSION_NO_MATCH",
+            }:
+                # No repeated probes of the same closing files during a full
+                # closed day. Other source lanes and master-data jobs continue.
+                retry_delay = max(retry_delay, 3600)
+                details["retry_after_seconds"] = retry_delay
             success_at = (
                 datetime.now(UTC) if status == "AVAILABLE" else previous.get("last_success_at")
             )
@@ -822,6 +835,7 @@ class MarketDataRefreshRuntime:
         attempted_routes = 0
         reused_routes = 0
         idle_issuer_routes = 0
+        deferred_closed_routes = 0
         for listing in listings:
             # No delay or network probing for an unmapped/inactive route. The
             # retained provider still performs full identity validation itself.
@@ -851,6 +865,13 @@ class MarketDataRefreshRuntime:
                 identity = await self._quote_identity(request, provider)
                 resolution = None
                 reused = False
+                closed_gettex = (
+                    provider is MarketDataProvider.GETTEX_DELAYED
+                    and identity is not None
+                    and identity.mic in {"MUND", "MUNC"}
+                    and gettex_closed_day_last_session_close(request.as_of) is not None
+                )
+                historical_reuse = False
                 if identity is not None and provider in _REUSABLE_QUOTE_SOURCES:
                     saved = await self._stored_resolver.resolve_selected(provider.value, request)
                     observed_now = datetime.now(UTC)
@@ -860,7 +881,32 @@ class MarketDataRefreshRuntime:
                     monitoring_interval = (
                         self.container.settings.position_monitoring.interval_seconds
                     )
+                    saved_quote = saved.result.data if saved.result is not None else None
                     if (
+                        closed_gettex
+                        and saved_quote is not None
+                        and saved_quote.bid is not None
+                        and saved_quote.observed_at is not None
+                        and saved_quote.trading_status in {None, "UNKNOWN"}
+                        and not saved_quote.refresh_error
+                        and not saved_quote.retained
+                        and gettex_last_session_bid(
+                            observed_at=saved_quote.observed_at,
+                            as_of=observed_now,
+                            max_age_seconds=min(
+                                DEFAULT_MAX_PRODUCT_QUOTE_AGE_SECONDS,
+                                (
+                                    saved_quote.max_quote_age_seconds
+                                    if saved_quote.max_quote_age_seconds is not None
+                                    else DEFAULT_MAX_PRODUCT_QUOTE_AGE_SECONDS
+                                ),
+                            ),
+                        )
+                    ):
+                        resolution = saved
+                        reused = historical_reuse = True
+                        reused_routes += 1
+                    elif (
                         saved.result is not None
                         and (observed_now - saved.result.retrieved_at).total_seconds()
                         < monitoring_interval
@@ -909,23 +955,50 @@ class MarketDataRefreshRuntime:
                     "identity_changed": identity != current_identity,
                     "attempt_started_at": (
                         resolution.result.retrieved_at
-                        if reused and resolution.result is not None
+                        if reused and not historical_reuse and resolution.result is not None
                         else request.as_of
                     ),
                     "attempt_completed_at": (
                         resolution.result.retrieved_at
-                        if reused and resolution.result is not None
+                        if reused and not historical_reuse and resolution.result is not None
                         else datetime.now(UTC)
                     ),
                 }
-                observations.extend(
-                    {
-                        **asdict(attempt),
-                        **({"reason": "SAVED_FRESH_BID_REUSED"} if reused else {}),
-                        **identity_details,
-                    }
-                    for attempt in resolution.attempts
-                )
+                for attempt in resolution.attempts:
+                    observation = {**asdict(attempt), **identity_details}
+                    if (
+                        closed_gettex
+                        and identity == current_identity
+                        and (
+                            historical_reuse
+                            or attempt.reason == "GETTEX_DELAYED_LAST_SESSION_FILE_NOT_AVAILABLE"
+                            or attempt.refresh_error
+                            == "GETTEX_DELAYED_LAST_SESSION_FILE_NOT_AVAILABLE"
+                            or (
+                                attempt.status == "AVAILABLE"
+                                and not attempt.refresh_error
+                                and resolution.result is not None
+                                and resolution.result.data is not None
+                            )
+                        )
+                    ):
+                        # Waiting is not a successful fresh quote or a failure.
+                        # Preserve the returned quote and any original error.
+                        observation.update(
+                            status="DEFERRED",
+                            reason=(
+                                "GETTEX_DELAYED_LAST_SESSION_FILE_NOT_AVAILABLE"
+                                if attempt.reason
+                                == "GETTEX_DELAYED_LAST_SESSION_FILE_NOT_AVAILABLE"
+                                or attempt.refresh_error
+                                == "GETTEX_DELAYED_LAST_SESSION_FILE_NOT_AVAILABLE"
+                                else "GETTEX_MARKET_CLOSED_LAST_AVAILABLE"
+                            ),
+                        )
+                        deferred_closed_routes += 1
+                    elif reused:
+                        observation["reason"] = "SAVED_FRESH_BID_REUSED"
+                    observations.append(observation)
                 if resolution.result is not None and resolution.result.data is not None:
                     quotes.append(
                         {
@@ -939,12 +1012,23 @@ class MarketDataRefreshRuntime:
                     )
         available = any(row["status"] == "AVAILABLE" for row in observations)
         idle = idle_issuer_routes > 0 and not observations
+        closed_wait = deferred_closed_routes > 0 and all(
+            row["status"] == "DEFERRED" for row in observations
+        )
         return {
-            "status": "AVAILABLE" if available else "DEFERRED" if idle else "MISSING",
+            "status": (
+                "AVAILABLE" if available else "DEFERRED" if idle or closed_wait else "MISSING"
+            ),
             "reason": (
                 "QUOTE_OBSERVATIONS_AVAILABLE"
                 if available
-                else "ISSUER_REFRESH_NOT_HELD" if idle else "NO_USABLE_WARRANT_QUOTE"
+                else (
+                    "ISSUER_REFRESH_NOT_HELD"
+                    if idle
+                    else (
+                        "GETTEX_MARKET_CLOSED_WAITING" if closed_wait else "NO_USABLE_WARRANT_QUOTE"
+                    )
+                )
             ),
             "source_attempts": observations,
             "quotes": quotes,
@@ -960,6 +1044,7 @@ class MarketDataRefreshRuntime:
             "attempted_route_count": attempted_routes,
             "reused_saved_route_count": reused_routes,
             "idle_issuer_route_count": idle_issuer_routes,
+            "closed_deferred_route_count": deferred_closed_routes,
             "source_selection": selection,
         }
 
