@@ -116,7 +116,7 @@ function healthExplanation(health: PositionMonitoringHealthResponse): string {
     return 'Die Basiswertdaten sind aktuell genug. Eine Regel wird nur mit ausdrücklich bestätigtem Kursbezug geprüft.';
   }
   if (health.status === 'STALE') {
-    return 'Der letzte belegte Tageskurs bleibt zur Orientierung sichtbar, ist aber für eine aktuelle Regelprüfung zu alt. Optionsschein-Regeln nutzen ihre eigene Kursquelle.';
+    return 'Der letzte belegte Tageskurs bleibt zur Orientierung sichtbar, ist aber für eine aktuelle Regelprüfung zu alt. Optionsschein-Regeln verwenden ihre eigene Kursquelle.';
   }
   if (health.status === 'MISSING') {
     return 'Abgeschlossene Tagesdaten des Basiswerts fehlen. Optionsschein-Regeln verwenden ihre eigene Kursquelle.';
