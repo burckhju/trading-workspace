@@ -1,5 +1,11 @@
 # Alt-PR-Konsolidierung — belegter Main-Abgleich vom 27.11.2026
 
+> **Erneut geprüft am 27.12.2026:** Die [aktuelle Fortschreibung](#fortschreibung-20261227)
+> vergleicht die sieben verbliebenen Alt-PRs mit v1.5.76 und begründet sechs
+> Schließungen nach gezielter Anforderungssicherung. #197 bleibt ausdrücklich
+> offene Forschung. Die früheren Prüfstände unten bleiben historische Nachweise;
+> Aufgabenstatusowner bleibt der [Product Backlog](../planning/PRODUCT_BACKLOG.md#pr-abgleich).
+
 > **Lesestand 29.11.2026:** Die Abschnitte 1–10 einschließlich ihrer damaligen
 > Ergebnisse, Draftstände, CI-Läufe und nächsten Schritte bleiben unverändert
 > als historischer Snapshot vom 27.11. erhalten. Die spätere Integration,
@@ -762,3 +768,185 @@ fortgeschriebene Dokumentationsfassung von [#378](https://github.com/burckhju/tr
 nach erfolgreicher eigener Head-/Testmerge-CI zur gesonderten Mergeentscheidung
 vorlegen. Dieser Fortschreibungsauftrag führt keinen Merge, keine Schließung,
 keinen Release und keinen produktiven Datenvorgang aus.
+
+<a id="fortschreibung-20261227"></a>
+## 12. Erneuter Abgleich und Bereinigungsentscheidung — 27.12.2026
+
+### 12.1 Ausgangsstand und Prüfung
+
+Der erneute GitHub-Abruf bestätigt Main
+[`e97b0b12825c98d44fd566e070205df55ea8cf24`](https://github.com/burckhju/trading-workspace/commit/e97b0b12825c98d44fd566e070205df55ea8cf24),
+Tree `d5e157771e17e4cbbad7b73fe2d1cf8e93b6e002`, sowie den separat gelesenen
+direkten Tag `v1.5.76` auf demselben Commit. Seine Mainläufe
+[Backend](https://github.com/burckhju/trading-workspace/actions/runs/51992498494),
+[Frontend](https://github.com/burckhju/trading-workspace/actions/runs/51992498455)
+und [End-to-End](https://github.com/burckhju/trading-workspace/actions/runs/51992498668)
+sind erfolgreich abgeschlossen. Diese Läufe qualifizieren die Ausgangsbasis,
+nicht den anschließend erzeugten Dokumentationshead.
+Die installierte PC-Version ist die Betreiberangabe im aktuellen Auftrag;
+ein neuer PC-Readback gehört nicht zu diesem Audit.
+
+Offen sind beim Ausgangsabruf genau die sieben PRs unten. Geprüft wurden
+jeweils PR-Beschreibung und ursprünglicher Auftrag, sämtliche Kommentare,
+Reviews und Reviewthreads, der vollständige eigene Diff ab Merge-base,
+abhängige und ersetzende Integrationen sowie der heutige Code und seine
+Testverträge. Ein vollständiger Git-Clone erlaubt zusätzlich Inhalts- und
+Abstammungsvergleiche. Früher beschriebene lokale Dateien oder private
+Forschungsartefakte wurden nicht aus anderen Gesprächen beschafft.
+
+| PR | Unveränderter veröffentlichter Head | Tatsächlicher eigener Diff | Entscheidung |
+|---|---|---|---|
+| [#384](https://github.com/burckhju/trading-workspace/pull/384) | `561afd6c8d7907f7d6a77c23673367a5b6f623fc` | 1 Backlogdatei, +71/−1 | Durch spätere Nachweise ersetzt; kleine Verhaltenserklärung sichern, dann ohne Originalmerge schließen. |
+| [#342](https://github.com/burckhju/trading-workspace/pull/342) | `5d3f017d8f65a51b26ad8aeab3ca1364eff1796c` | 5 Koordinationsdokumente, +390/−5 | Überholten Snapshot ohne Originalmerge schließen; heutige UX-Reste bewahren. |
+| [#220](https://github.com/burckhju/trading-workspace/pull/220) | `40da0f23dea50cf6c70f1232f61ffd83f825dd19` | 3 Quellendokumente, +296/−4 | Datierten Forschungsrest sichern; überholten Adapterauftrag ohne Originalmerge schließen. |
+| [#207](https://github.com/burckhju/trading-workspace/pull/207) | `85921b9a6db30028a25b9c69a3e9a97a50482c10` | Nur `.github/workflows/hebeltrader-baseline.yml`, +40 | Überholten Hilfsworkflow ohne Merge schließen; vollständige Baseline bleibt offen. |
+| [#205](https://github.com/burckhju/trading-workspace/pull/205) | `ba7f442a027c55fd3bb15ed6f77271690c8a9055` | Architekturtext und 2 Hilfsworkflows, +352 | Ersetzten Architekturvorschlag ohne Originalmerge schließen; Daten-/UX-Reste bleiben gesichert. |
+| [#197](https://github.com/burckhju/trading-workspace/pull/197) | `08d2a5c9abe91ef518eb2c940eff9bbeceb073f8` | 7 Collector-/Repair-/Test-/Dokumentations-/Workflowdateien, +682 | Tatsächlich offene, extern und fachlich blockierte Forschung; klar beschriebenen Draft offen lassen. |
+| [#187](https://github.com/burckhju/trading-workspace/pull/187) | `bad00a420f56994216ad1def6a580b00b0f5772f` | 16 veröffentlichte Regel-/API-/UI-/Test-/Dokumentationsdateien, +3237 | Technisch überholte Implementierungsform nach Sicherung des begrenzten Ersatzvertrags ohne Originalmerge schließen. |
+
+Die Entscheidungen beziehen sich auf die alten Integrationsformen. Keine
+Schließung behauptet die Fertigstellung eines weiterhin offenen Fachumfangs.
+Die ursprünglichen Branches und Commits bleiben erhalten. Die tatsächlichen
+Schließungen erfolgen erst nach Integration der fehlenden Sicherungen und
+werden mit Begründung und konkretem Ersatzlink in den jeweiligen PRs bestätigt.
+
+### 12.2 Dokumentation und heutige Implementierungen
+
+**#384:** Die historische Abendbewertung steht bereits unter
+[P01-Anlaufread](../planning/PRODUCT_BACKLOG.md#p01-anlaufread-20261202);
+die spätere Wiederaufnahme und die drei früheren direkt gelesenen Erfolge
+haben eigene datierte Nachweise. Der Domain-Qualifier
+[`qualify_review_quote`](../../backend/app/features/position_monitoring/domain/indicative_entry.py)
+ist gegenüber dem alten Head bytegleich. Die relevanten Sitzungszweige in
+[`indicative_entry_inputs.py`](../../backend/app/features/position_monitoring/service/indicative_entry_inputs.py)
+und die Fehlerfortgeltung in
+[`indicative_entry.py`](../../backend/app/features/position_monitoring/service/indicative_entry.py)
+sind semantisch erhalten. Der neue Backlogabsatz erklärt Altersablehnung,
+leeren Modus und Evaluationsstichtag gemeinsam sowie den zusätzlichen
+Beschaffungsfehler getrennt. Er ändert weder Frischegrenze noch Nachbörsen-
+oder Quellenqualifikation. Vorhandene V2-/Input-/Restartregressionen bleiben
+die ausführbaren Verträge; ein historischer passiver Read ist kein Beweis
+eines konkreten Parserfehlers oder instrumentbezogenen CLOSED-Status.
+
+**#342:** Fachstruktur A aus [#372](https://github.com/burckhju/trading-workspace/pull/372)
+ersetzt den alten Fünf-Dokumente-Snapshot; #378 sichert dessen konkrete Reste.
+M06/#374 und TP06/#376 sind implementiert. Inzwischen sind auch
+[#380](https://github.com/burckhju/trading-workspace/pull/380) und
+[#381](https://github.com/burckhju/trading-workspace/pull/381) über
+[#382](https://github.com/burckhju/trading-workspace/pull/382), Mainmerge
+`1f90b3515b8ffe028e2c71a074095a11e877655c`, integriert.
+`ClosedTradeStatistics.tsx` ist bytegleich zum #380-Head `eb092814…`,
+`PositionRiskPanel.tsx` zum #381-Head `7d070965…`.
+Der D2/F8-Host ist damit umgesetzt; C3/M11-A betrifft nur Read, History
+und Preview. Configure-/Evaluate-Receipts, unklarer Writeausgang und
+fehlgeschlagener Readback nach bestätigtem Write bleiben offen. Direkt am
+heutigen Code bestätigt sind außerdem M02 (`health=null` nach Healthfehler)
+und die nur textuellen historischen Analysequellen in `TradeSourcesView`.
+Historische Links, Selection→Run-Vertrag, Coverage-Host und menschliche
+Abnahmen bleiben beim bestehenden Owner.
+
+**#205:** #302 (`e8703a65…`), #306 (`2534d7c5…`) und #322 (`3397399e…`)
+sind Vorfahren der Prüfbasis. Der heutige
+[Market-Data-Reader](../../backend/app/features/market_data/service/warrant_price_history.py),
+[Positionsservice](../../backend/app/features/trade_position/service/price_history.py),
+[lesende GET](../../backend/app/features/trade_position/api/price_history.py)
+und die eingebettete `PositionPriceHistory` erfüllen wesentliche Architekturziele.
+Originalzeit, Identität, BID/ASK/LAST/CLOSE, Währungen und Handelsplätze bleiben
+getrennt; der GET startet keine Beschaffung. Unit-, native PostgreSQL- und
+Browserverträge sind vorhanden. „Seit Kauf“, ein integrierter Basiswertumschalter,
+historische Maßstabsdimension und zulässiger Backfill bleiben gesicherte Reste.
+Die beiden alten Exportworkflows gehören nicht zur Featureimplementierung.
+
+**#220:** Die vorhandenen
+[Morgan-Stanley-](../../backend/app/providers/morganstanley/adapter.py),
+[JPMorgan-](../../backend/app/providers/jpmorgan/adapter.py) und
+[gettex-Adapter](../../backend/app/providers/gettex_delayed/adapter.py)
+sowie der gebundene `quote_runtime` und die Retention ersetzen den alten
+Neubauauftrag. Unbekannte Originalzeit/-zeitzone und Status werden weiterhin
+nicht aus Empfangszeit oder erreichbarer Website erfunden. Die
+[gezielte Archivsicherung](../issuer-quote-coverage.md#legacy-pr-220-research)
+erhält die September-Proben und die damaligen Anbieterkandidaten, ohne neue
+private Produktlisten oder Rohkurse zu übernehmen. Der prozesslokale gettex-
+Cache ist kein dauerhafter Dateicheckpoint; aktuelle Abdeckung und Rechte
+bleiben einzeln zu qualifizieren. Es wurde keine neue Anbieterabfrage gestartet.
+
+### 12.3 Forschung, veröffentlichter Code und Regelqualifikation
+
+**#207:** Die PR-Historie bestätigt, dass der im Text beschriebene lokale
+62-Dateien-Baum nicht veröffentlicht wurde. Die historischen fünf grünen
+Checks gehören ausschließlich zum 40-Zeilen-Helper und seiner damaligen Basis.
+Der vollständige Anforderungskatalog ist durch #309 im bestehenden
+[Integrationsvertrag](../features/HEBELTRADER_MONITORING_INTEGRATION_CONTRACT.md)
+gesichert; #344–#353 sind als Vorfahren von e97b0b1 geprüft und liefern heute
+Quellen-/Positions-/Ziel-/Sitzungs-/BID-/Skalen-/Status-/Verlust-/Fristbausteine.
+`QUALIFIED_B58_PATHS = ()` bleibt unverändert. B06/Schutz, vollständiges
+B05/B20, eine reale strenge B58-Quelle und vollständiges F207-5 einschließlich
+Reaktions-/Versions-/Betriebsabnahme bleiben offen. V2 ersetzt diese Grenzen nicht.
+
+**#187:** Anders als #207 veröffentlicht dieser PR tatsächlich Code.
+Sein alter Quellenrouter liest fremde Learning-ORM-Modelle direkt und erfüllt
+die heutigen Produkt-/ACCEPTED-/VALID-/Versions-/Datei-/Batch-/Hashgrenzen des
+[Learning-Readers](../../backend/app/features/learning/application/hebeltrader_source_reader.py)
+nicht. Eigener Kalender und Managementrechner überlagern heutige Owner.
+Der alte `target1_completed_on`-Vertrag koppelt nachgelagerte Schutzregeln
+an einen extern bestätigten Halbverkauf oder dokumentierten Späteinstieg;
+ein bloßer T1-Kurstreffer verlangt ausdrücklich eine Ausführungsbestätigung.
+Dies ersetzt nicht den heute getrennten Z1-Treffer-/Bekanntgabe-/SELL-Vertrag.
+Der aktuelle BSM-Grundkern ist vorhanden, aber gleichwährungsgebunden; der
+frühere FX-Szenariowunsch ist damit nicht erledigt. Die historische
+Quellenansicht und das Quellen-CRV fehlen weiterhin auf Main.
+
+Der [erhaltene Vorschauvertrag](../features/FT-007_TRADEPLAN.md#historical-hebeltrader-source-preview)
+grenzt deshalb nur eine bestätigte historische Quellenprojektion und ihre
+ursprüngliche Rechenbedeutung ab. Er enthält konkrete Negativ-/Abnahmekriterien,
+ohne aktuelle Einstiegsfreigabe, Plananlage, Kalender oder Parallelmodell.
+Aktuelle Ask-Vorschau/B07, Zielhistorie, fundamentaler Review, Planerzeugung,
+FX-Szenarien und Management bleiben eigene Umfänge; B08 bleibt aus der
+bestätigten Positionsbaseline ausgeschlossen. Die alte Implementierungsform
+kann damit geschlossen werden, ohne diese Funktionen als umgesetzt zu bezeichnen.
+
+**#197:** Keiner der sieben Collectorpfade ist durch #375 ersetzt.
+Der [historische Research-Run](https://github.com/burckhju/trading-workspace/actions/runs/34752894596)
+am exakten Head `08d2a5c9…` und seine Collector-, Repair-, Test- und
+Uploadschritte sind weiterhin als `success` lesbar. Die Artefaktliste ist
+heute leer, das Joblog liefert HTTP 410. Die damaligen 113/113 Antworten
+plus ECB sowie 41 Stundenraster bleiben Aussagen des
+[zeitgenössischen Kommentars](https://github.com/burckhju/trading-workspace/pull/197#issuecomment-5652890853)
+und des früheren Prüfberichts; Rohdatenbytes und private Folgeauswertung
+wurden heute nicht erneut gelesen oder qualifiziert.
+
+Die 23 vorhandenen Tests aus exakt diesem Head wurden am 27.12.2026 in
+einer isolierten lokalen Kopie mit gesperrten Netzwerkverbindungen erneut
+ausgeführt: **23 bestanden**. Dies belegt die geprüften Offlinefunktionen,
+keine aktuelle Main-Integration oder Studienabdeckung. Der Repair verarbeitet
+vorhandene Nullzeilen, erkennt aber nicht automatisch vollständig fehlende
+Kalendertage. Stundenraster sind Rekonstruktionsinputs, keine zertifizierten
+Tages-Schlusskurse. Quellenrechte, genaue Listing-/Währungs-/Einheitenbindung,
+Kapitalmaßnahmen, private Originalpakete und ein versionierter Studien- und
+Ausführungsvertrag bleiben erforderlich. Der
+[neue Statuskommentar](https://github.com/burckhju/trading-workspace/pull/197#issuecomment-8117146980)
+macht diese Restarbeit und die Offenhaltung als Draft eindeutig.
+
+### 12.4 Qualifikation dieses Dokumentationsschnitts
+
+Der neue Diff verändert ausschließlich Backlog, diesen datierten Prüfbericht,
+das bestehende Quellenpapier und den FT-007-Vorschauvertrag. Runtime, Tests,
+Workflows, Konfiguration, Migrationen und Versionsdateien bleiben unverändert.
+Die laufende Wochenend-Kursversorgung und andere Branches werden nicht übernommen.
+
+Die aktive Main-Regel verlangt strikt aktuelle Backend-/Frontend-/Smokechecks
+und aufgelöste Reviewthreads. Vor Merge werden darüber hinaus alle neun
+regulären PR-Prüfjobs des finalen Heads abgeschlossen: drei Backendjobs,
+Frontend, vier E2E-Jobs und Version/Publication-Guards. Der bedingte Tagjob
+wird im PR regulär übersprungen. Checkout-SHA, Testmerge-Eltern und Tree
+werden gegen den finalen Head und die tatsächliche Main-Basis geprüft;
+historische grüne Alt-PR-Läufe zählen dafür nicht.
+
+Nach Merge werden Main-SHA, Eltern und Tree, der reine Dokumentationsdiff,
+Dokumentverweise sowie tatsächliche Runs/Checks separat zurückgelesen.
+Die unveränderten Main-Pushfilter schließen diese vier Markdownpfade aus;
+deshalb ist das Ausbleiben neuer Anwendungs-Pushläufe kein grüner Main-Lauf.
+Der Codebaum muss dem geprüften Stand entsprechen. Es wird keine neue
+Programmversion erzeugt; der bestehende v1.5.76-Tag bleibt auf e97b0b1.
+Finale Run-/Mergebelege werden im neuen Sicherungs-PR festgehalten und nicht
+vor ihrem tatsächlichen Abschluss als erfolgreich ausgegeben.

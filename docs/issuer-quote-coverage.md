@@ -52,6 +52,7 @@ Zugang bestellt und es wurde keine Nachricht an Anbieter versendet.
 Dies sind Kennungen aus der übergebenen Diagnose. Die Tabelle weist die tatsächlich
 geprüften Beispiele aus; vollständige Feed-Abdeckung aller 19 Produkte ist noch nicht belegt.
 
+<a id="legacy-pr-220-research"></a>
 ## Archivierte Ergänzung aus PR #220 — abgeglichen am 27.12.2026
 
 Die [erweiterte Recherche vom 14.09.2026](https://github.com/burckhju/trading-workspace/blob/40da0f23dea50cf6c70f1232f61ffd83f825dd19/docs/issuer-quote-research-expanded.md)
