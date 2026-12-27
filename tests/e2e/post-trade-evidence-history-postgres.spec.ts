@@ -4,6 +4,10 @@ import { expect, test, type Page, type Request } from "@playwright/test";
 import type { PostTradeReviewContextResponse } from "../../frontend/src/features/post_trade/types/reviewContext";
 import { prepareLearningQualification } from "./support/journal-evidence";
 import { localLearningRequest } from "./support/journal-request-guard.mjs";
+import {
+  captureOwnerRequestCompletions,
+  requireCompletedOverview,
+} from "./support/owner-request-readback.mjs";
 
 async function showLearningArea(
   page: Page,
@@ -50,69 +54,21 @@ test("real PostgreSQL: FT011 history survives correction and opens the exact Les
   const verifyOwnerReadbacks = async (
     tradeId: string,
     ownerRequests: Request[],
+    completions: ReturnType<typeof captureOwnerRequestCompletions>,
   ) => {
     const contextUrl = `${api}/post-trade/trades/${tradeId}/review-context`;
     const ownerReadbacks = await Promise.all(
       ownerRequests.map(async (sent, requestOrder) => {
-        const response = await sent.response();
-        const identity = {
-          request_order: requestOrder,
-          url: sent.url(),
-          started_at_ms: sent.timing().startTime,
-        };
-        if (response === null) {
-          // Only the passive overview cancels superseded read generations.
-          // Every other missing owner response, and every other failure, fails.
-          expect(sent.url(), "Only overview supersession may abort").toBe(
-            contextUrl,
-          );
-          expect(sent.failure()).toEqual({ errorText: "net::ERR_ABORTED" });
-          return {
-            ...identity,
-            status: null,
-            failure: sent.failure(),
-            body: null,
-          };
-        }
-        expect(await response.finished()).toBeNull();
-        expect(response.status(), await response.text()).toBe(200);
-        const body = await response.json();
-        if (sent.url() === contextUrl)
-          expect(body).toMatchObject({ trade_id: tradeId });
-        return { ...identity, status: response.status(), failure: null, body };
+        const readback = await completions.read(sent, requestOrder, contextUrl);
+        if (readback.status === 200 && sent.url() === contextUrl)
+          expect(readback.body).toMatchObject({ trade_id: tradeId });
+        return readback;
       }),
     );
-    const contextReads = ownerReadbacks.filter(
-      (readback) => readback.url === contextUrl,
+    const { latestContextRead, supersessions } = requireCompletedOverview(
+      ownerReadbacks,
+      contextUrl,
     );
-    expect(
-      contextReads.length,
-      "Overview must refresh with its owner",
-    ).toBeGreaterThan(0);
-    const latestContextRead = contextReads.at(-1)!;
-    expect(latestContextRead.status, "The latest overview must finish").toBe(
-      200,
-    );
-    const supersessions = contextReads
-      .filter((readback) => readback.status === null)
-      .map((aborted) => {
-        const successor = contextReads.find(
-          (readback) =>
-            readback.request_order > aborted.request_order &&
-            readback.status === 200,
-        );
-        expect(
-          successor,
-          `Aborted overview has no later completed successor: ${aborted.request_order}`,
-        ).toBeDefined();
-        expect(successor!.started_at_ms).toBeGreaterThanOrEqual(
-          aborted.started_at_ms,
-        );
-        return {
-          aborted_request_order: aborted.request_order,
-          successor_request_order: successor!.request_order,
-        };
-      });
     const context = latestContextRead.body as PostTradeReviewContextResponse;
     expect(context).toMatchObject({ trade_id: tradeId });
     expect(context.result.basis.id).toBeTruthy();
@@ -166,6 +122,7 @@ test("real PostgreSQL: FT011 history survives correction and opens the exact Les
   const finalizeAndReadBack = async (tradeId: string, version: number) => {
     const reviewUrl = `${api}/post-trade/trades/${tradeId}/exit-review`;
     const ownerRequests: Request[] = [];
+    const completions = captureOwnerRequestCompletions(page);
     const recordOwnerRequest = (request: Request) => {
       if (
         request.method() === "GET" &&
@@ -173,8 +130,10 @@ test("real PostgreSQL: FT011 history survives correction and opens the exact Les
           `${api}/post-trade/trades/${tradeId}/`,
           `${api}/learning/trades/${tradeId}/`,
         ].some((prefix) => request.url().startsWith(prefix))
-      )
+      ) {
+        completions.track(request);
         ownerRequests.push(request);
+      }
     };
     page.on("request", recordOwnerRequest);
     try {
@@ -232,6 +191,7 @@ test("real PostgreSQL: FT011 history survives correction and opens the exact Les
       const { ownerReadbacks, overview } = await verifyOwnerReadbacks(
         tradeId,
         ownerRequests,
+        completions,
       );
       expect(ownerRequests).toHaveLength(ownerReadbacks.length);
       await expect(
@@ -251,6 +211,7 @@ test("real PostgreSQL: FT011 history survives correction and opens the exact Les
       return review;
     } finally {
       page.off("request", recordOwnerRequest);
+      completions.dispose();
     }
   };
   const transitionReviewAndReadBack = async (
@@ -280,6 +241,7 @@ test("real PostgreSQL: FT011 history survives correction and opens the exact Les
           };
     const commands: Request[] = [];
     const ownerRequests: Request[] = [];
+    const completions = captureOwnerRequestCompletions(page);
     const recordOwnerRequest = (sent: Request) => {
       if (sent.method() === "POST" && sent.url() === commandUrl)
         commands.push(sent);
@@ -290,8 +252,10 @@ test("real PostgreSQL: FT011 history survives correction and opens the exact Les
           `${api}/post-trade/trades/${tradeId}/`,
           `${api}/learning/trades/${tradeId}/`,
         ].some((prefix) => sent.url().startsWith(prefix))
-      )
+      ) {
+        completions.track(sent);
         ownerRequests.push(sent);
+      }
     };
     page.on("request", recordOwnerRequest);
     try {
@@ -351,6 +315,7 @@ test("real PostgreSQL: FT011 history survives correction and opens the exact Les
       const { ownerReadbacks, overview } = await verifyOwnerReadbacks(
         tradeId,
         ownerRequests,
+        completions,
       );
       expect(commands).toHaveLength(1);
       expect(readbacks).toHaveLength(2);
@@ -377,6 +342,7 @@ test("real PostgreSQL: FT011 history survives correction and opens the exact Les
       return review;
     } finally {
       page.off("request", recordOwnerRequest);
+      completions.dispose();
     }
   };
   const materializeOnce = async (
