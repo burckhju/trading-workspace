@@ -2,6 +2,7 @@ import { useState } from 'react';
 
 import { environment } from '../../../services/environment';
 import { requestJson } from '../../market/services/http';
+import { quoteSourceReason } from '../services/quoteSourceReasons';
 import { QuoteCoveragePanel } from './QuoteCoveragePanel';
 
 type RefreshCheck = {
@@ -286,6 +287,7 @@ function RefreshDiagnostics({
               </p>
               <p>Diagnosekategorie: {check.category ?? 'Nicht geliefert'}</p>
               {check.reason && <p>Diagnosecode: {check.reason}</p>}
+              {quoteSourceReason(check.reason) && <p>{quoteSourceReason(check.reason)}</p>}
               {check.kind === 'SOURCE' && (
                 <>
                   <h5 className="mt-3 font-semibold text-slate-200">Providerantwort und Kurs</h5>
@@ -446,7 +448,7 @@ function discoveryReason(reason: string): string | null {
     PRODUCT_EXPIRED_SETTLEMENT_REVIEW_REQUIRED:
       'Für dieses Produkt ist eine Prüfung der Fälligkeit und Abwicklung erforderlich.',
   };
-  return messages[reason] ?? null;
+  return quoteSourceReason(reason) ?? messages[reason] ?? null;
 }
 
 function taskLabel(job: string): string {

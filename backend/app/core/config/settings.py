@@ -201,7 +201,7 @@ class MarketDataRefreshSettings(BaseModel):
 
     enabled: bool = False
     workspace_id: UUID = UUID("00000000-0000-4000-8000-000000000001")
-    warrants_interval_seconds: Annotated[int, Field(ge=60, le=86_400)] = 300
+    warrants_interval_seconds: Annotated[int, Field(ge=60, le=86_400)] = 900
     underlyings_interval_seconds: Annotated[int, Field(ge=300, le=604_800)] = 3600
     discovery_interval_seconds: Annotated[int, Field(ge=300, le=604_800)] = 3600
     request_spacing_seconds: Annotated[float, Field(ge=1, le=60)] = 15.0

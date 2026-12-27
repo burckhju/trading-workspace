@@ -4,7 +4,7 @@ import { beforeEach, describe, expect, it, vi } from 'vitest';
 import { MarketApiError, MarketTransportError } from '../../market/services/http';
 import { warrantOnboardingClient } from '../services/onboarding';
 import { onboardingField, onboardingPreview } from '../test/onboardingFixture';
-import type { OnboardingResult } from '../types/onboarding';
+import type { OnboardingField, OnboardingResult } from '../types/onboarding';
 import { WarrantProposalForm } from './WarrantProposalForm';
 
 vi.mock('../services/onboarding', () => ({
@@ -31,6 +31,24 @@ async function prepareIsin() {
   });
   fireEvent.click(screen.getByRole('button', { name: 'Daten zur ISIN vorbereiten' }));
   await screen.findByRole('heading', { name: 'Vorschau der Produktdaten' });
+}
+
+function underlyingIsinField(overrides: Partial<OnboardingField> = {}): OnboardingField {
+  const value = overrides.proposed_value ?? 'DE000SYN9998';
+  return onboardingField({
+    key: 'underlying_isin',
+    label: 'ISIN des Basiswerts',
+    proposed_value: value,
+    required: false,
+    sources: [
+      {
+        ...onboardingField().sources[0],
+        key: 'underlying_isin',
+        value,
+      },
+    ],
+    ...overrides,
+  });
 }
 
 describe('shared exact-ISIN product proposal', () => {
@@ -405,6 +423,83 @@ describe('shared exact-ISIN product proposal', () => {
     expect(screen.getByRole('button', { name: 'Geprüften Vorschlag übernehmen' })).toBeEnabled();
   });
 
+  it.each([
+    {
+      label: 'a single exact identity with a valid checksum',
+      fields: [underlyingIsinField()],
+      expected: '/underlyings?query=DE000SYN9998',
+    },
+    { label: 'missing identity evidence', fields: [], expected: '/underlyings' },
+    {
+      label: 'an invalid checksum',
+      fields: [underlyingIsinField({ proposed_value: 'DE000SYN9999' })],
+      expected: '/underlyings',
+    },
+    {
+      label: 'a noncanonical identity',
+      fields: [underlyingIsinField({ proposed_value: 'de000syn9998' })],
+      expected: '/underlyings',
+    },
+    {
+      label: 'an unresolved conflict',
+      fields: [underlyingIsinField({ status: 'CONFLICT' })],
+      expected: '/underlyings',
+    },
+    {
+      label: 'contradictory original identities despite a proposed value',
+      fields: [
+        underlyingIsinField({
+          sources: [
+            ...underlyingIsinField().sources,
+            ...underlyingIsinField({ proposed_value: 'DE000SYN9980' }).sources,
+          ],
+        }),
+      ],
+      expected: '/underlyings',
+    },
+    {
+      label: 'a proposed identity without sources',
+      fields: [underlyingIsinField({ sources: [] })],
+      expected: '/underlyings',
+    },
+    {
+      label: 'a manually decided identity',
+      fields: [underlyingIsinField({ status: 'DECIDED' })],
+      expected: '/underlyings',
+    },
+  ])('links reference management safely with $label', async ({ fields, expected }) => {
+    client.prepare.mockResolvedValue(
+      onboardingPreview({
+        fields: [
+          onboardingField({
+            key: 'underlying_id',
+            label: 'Basiswert',
+            status: 'MISSING',
+            input_kind: 'choice',
+            proposed_value: null,
+            sources: [],
+          }),
+          ...fields,
+        ],
+        missing_required: ['underlying_id'],
+        can_confirm: false,
+      }),
+    );
+    render(
+      <MemoryRouter>
+        <WarrantProposalForm />
+      </MemoryRouter>,
+    );
+    await prepareIsin();
+    expect(screen.getByRole('link', { name: 'Basiswerte verwalten (neuer Tab)' })).toHaveAttribute(
+      'href',
+      expected,
+    );
+    expect(client.prepare).toHaveBeenCalledTimes(1);
+    expect(client.review).not.toHaveBeenCalled();
+    expect(client.confirm).not.toHaveBeenCalled();
+  });
+
   it('uses existing reference management without UUID inputs and keeps other decisions on refresh', async () => {
     const underlying = onboardingField({
       key: 'underlying_id',
@@ -425,7 +520,7 @@ describe('shared exact-ISIN product proposal', () => {
     });
     client.prepare.mockResolvedValue(
       onboardingPreview({
-        fields: [underlying, ratio],
+        fields: [underlying, underlyingIsinField(), ratio],
         missing_required: ['underlying_id', 'ratio'],
         can_confirm: false,
       }),
@@ -457,7 +552,7 @@ describe('shared exact-ISIN product proposal', () => {
     expect(screen.queryByRole('textbox', { name: 'Basiswert' })).not.toBeInTheDocument();
     expect(screen.getByRole('link', { name: 'Basiswerte verwalten (neuer Tab)' })).toHaveAttribute(
       'href',
-      '/underlyings',
+      '/underlyings?query=DE000SYN9998',
     );
     fireEvent.change(screen.getByRole('textbox', { name: 'Bezugsverhältnis' }), {
       target: { value: '0,1' },

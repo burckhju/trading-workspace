@@ -11,6 +11,7 @@ from app.core.config.settings import VontobelMarketsSettings
 from app.features.market_data.domain.enums import MarketDataProvider
 from app.features.market_data.service.errors import (
     MarketDataConfigurationError,
+    MarketDataError,
     MarketDataInvalidResponseError,
 )
 from app.features.market_data.service.types import WarrantQuoteRequest
@@ -226,7 +227,8 @@ async def test_classic_failure_does_not_try_discount(error_status: int) -> None:
             settings=VontobelMarketsSettings(enabled=True),
             client=client,
         )
-        with pytest.raises(httpx.HTTPStatusError):
+        expected = httpx.HTTPStatusError if error_status == 302 else MarketDataError
+        with pytest.raises(expected):
             await adapter._download(_identity())
     assert requested == ["/de-de/produkte/hebel/optionsscheine/DE000VH2LU21"]
 

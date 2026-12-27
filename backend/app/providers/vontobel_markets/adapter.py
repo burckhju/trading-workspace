@@ -6,10 +6,9 @@ import asyncio
 import json
 from collections import OrderedDict
 from dataclasses import dataclass, replace
-from datetime import UTC, datetime
+from datetime import UTC, datetime, timedelta
 from decimal import Decimal, InvalidOperation
 from html.parser import HTMLParser
-from time import monotonic
 from typing import Any
 from uuid import UUID
 
@@ -28,14 +27,28 @@ from app.features.market_data.domain.enums import (
 from app.features.market_data.domain.models import WarrantQuoteSnapshot
 from app.features.market_data.persistence.models import WarrantProviderMappingModel
 from app.features.market_data.service.errors import (
+    MarketDataAuthenticationError,
+    MarketDataAuthorizationError,
     MarketDataConfigurationError,
+    MarketDataError,
     MarketDataInvalidResponseError,
     MarketDataMappingError,
     MarketDataNotFoundError,
+    MarketDataRateLimitError,
+    MarketDataUnavailableError,
 )
 from app.features.market_data.service.types import MarketDataResult, WarrantQuoteRequest
 from app.features.product.domain.models import WarrantLifecycle
 from app.features.product.persistence.models import WarrantListingModel, WarrantModel
+from app.providers.shared.clock import Clock, SystemClock
+from app.providers.shared.http_cooldown import retry_after_seconds
+
+_HTTP_ERRORS: dict[int, type[MarketDataError]] = {
+    401: MarketDataAuthenticationError,
+    403: MarketDataAuthorizationError,
+    429: MarketDataRateLimitError,
+    503: MarketDataUnavailableError,
+}
 
 
 class _NextDataParser(HTMLParser):
@@ -80,11 +93,14 @@ class VontobelMarketsWarrantQuoteAdapter:
         settings: VontobelMarketsSettings,
         client: httpx.AsyncClient | None = None,
         cache_seconds: int = 0,
+        clock: Clock | None = None,
     ) -> None:
         self._database = database
         self._settings = settings
         self._client = client
         self._cache_seconds = cache_seconds
+        self._clock = clock or SystemClock()
+        self._retry_deadline = 0.0
         self._cache: OrderedDict[
             VontobelIdentity, tuple[WarrantQuoteSnapshot | None, datetime, float]
         ] = OrderedDict()
@@ -102,7 +118,7 @@ class VontobelMarketsWarrantQuoteAdapter:
         identity = await self._resolve_identity(request)
         quote, retrieved_at, hit = await self.probe(identity)
         if quote is not None:
-            quote = replace(quote, assessed_at=datetime.now(UTC))
+            quote = replace(quote, assessed_at=self._clock.utcnow())
         return MarketDataResult(
             data=quote,
             provider=MarketDataProvider.VONTOBEL_MARKETS,
@@ -126,20 +142,61 @@ class VontobelMarketsWarrantQuoteAdapter:
         if not self._settings.enabled:
             raise MarketDataConfigurationError("Vontobel Markets quote provider is disabled")
         async with self._lock:
+            self._raise_if_waiting()
             cached = self._cache.get(identity)
-            if cached is not None and monotonic() < cached[2]:
+            if cached is not None and self._clock.monotonic() < cached[2]:
                 return cached[0], cached[1], True
             quote, retrieved_at = await self._download(identity)
             if self._cache_seconds:
-                self._cache[identity] = (quote, retrieved_at, monotonic() + self._cache_seconds)
+                self._cache[identity] = (
+                    quote,
+                    retrieved_at,
+                    self._clock.monotonic() + self._cache_seconds,
+                )
                 self._cache.move_to_end(identity)
                 if len(self._cache) > 256:
                     self._cache.popitem(last=False)
             return quote, retrieved_at, False
 
+    def _raise_if_waiting(self) -> None:
+        remaining = self._retry_deadline - self._clock.monotonic()
+        if remaining > 0:
+            # A local read of the deadline is not another failed HTTP request.
+            raise MarketDataUnavailableError(
+                "VONTOBEL_REQUEST_THROTTLED",
+                provider=MarketDataProvider.VONTOBEL_MARKETS,
+                capability=MarketDataCapability.WARRANT_LISTING_QUOTE,
+                retryable=True,
+                retry_after=timedelta(seconds=remaining),
+            ) from None
+
+    def _pause(self, seconds: float) -> None:
+        self._retry_deadline = max(self._retry_deadline, self._clock.monotonic() + seconds)
+
+    def _check_http(self, response: httpx.Response) -> None:
+        error = _HTTP_ERRORS.get(response.status_code)
+        if 500 <= response.status_code < 600:
+            error = MarketDataUnavailableError
+        if error is not None:
+            seconds = retry_after_seconds(
+                response.headers.get("retry-after"),
+                now=self._clock.utcnow(),
+                minimum=300.0 if response.status_code >= 500 else 3600.0,
+            )
+            self._pause(seconds)
+            raise error(
+                f"VONTOBEL_HTTP_{response.status_code}",
+                provider=MarketDataProvider.VONTOBEL_MARKETS,
+                capability=MarketDataCapability.WARRANT_LISTING_QUOTE,
+                retryable=response.status_code == 429 or response.status_code >= 500,
+                retry_after=timedelta(seconds=seconds),
+            ) from None
+        response.raise_for_status()
+
     async def _download(
         self, identity: VontobelIdentity
     ) -> tuple[WarrantQuoteSnapshot | None, datetime]:
+        self._raise_if_waiting()
         base = f"{self._settings.base_url}/{self._settings.culture}/produkte/hebel"
         owns_client = self._client is None
         client = self._client or httpx.AsyncClient(
@@ -157,14 +214,23 @@ class VontobelMarketsWarrantQuoteAdapter:
                 response = await client.get(
                     url, headers={"Accept": "text/html"}, follow_redirects=False
                 )
-            response.raise_for_status()
+            self._check_http(response)
             if str(response.url) != url:
                 raise self._invalid("Vontobel product request changed identity through a redirect")
             quote = self._parse(response.text, identity)
+        except httpx.TransportError:
+            self._pause(300.0)
+            raise MarketDataUnavailableError(
+                "VONTOBEL_TRANSPORT_ERROR",
+                provider=MarketDataProvider.VONTOBEL_MARKETS,
+                capability=MarketDataCapability.WARRANT_LISTING_QUOTE,
+                retryable=True,
+                retry_after=timedelta(seconds=300),
+            ) from None
         finally:
             if owns_client:
                 await client.aclose()
-        return quote, datetime.now(UTC)
+        return quote, self._clock.utcnow()
 
     async def _resolve_identity(self, request: WarrantQuoteRequest) -> _Identity:
         async with self._database.session_context() as session:

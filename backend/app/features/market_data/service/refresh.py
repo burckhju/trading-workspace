@@ -35,7 +35,7 @@ from app.features.market_data.persistence.quote_identity import (
     QuoteIdentity,
     read_quote_identity,
 )
-from app.features.market_data.service.errors import MarketDataRateLimitError
+from app.features.market_data.service.errors import MarketDataError, MarketDataRateLimitError
 from app.features.market_data.service.gettex_discovery import discover_gettex_route
 from app.features.market_data.service.issuer_discovery import discover_issuer_route
 from app.features.market_data.service.quote_suitability import (
@@ -647,6 +647,27 @@ class MarketDataRefreshRuntime:
                 # extended only when the provider or renderer requires a longer cooldown.
                 retry_delay = max(retry_delay, exc.retry_after_seconds)
                 details["retry_after_seconds"] = retry_delay
+            elif isinstance(exc, MarketDataError):
+                # Provider-wide transport pauses also apply to initial discovery.
+                # A local cooldown is not another failed HTTP request and must
+                # not restart an hourly failure window for each product.
+                provider_wait = exc.retry_after.total_seconds() if exc.retry_after else 0.0
+                # Preserve the existing generic error label for unsafe messages,
+                # while exposing bounded provider codes such as HTTP_403.
+                details["reason"] = safe_reason(str(exc)) or details["reason"]
+                if diagnostic_reason in {
+                    "VONTOBEL_REQUEST_THROTTLED",
+                    "STUTTGART_REQUEST_THROTTLED",
+                }:
+                    status = "DEFERRED"
+                    retry_delay = max(self.settings.request_spacing_seconds, provider_wait)
+                    cause = safe_reason(getattr(exc, "cause_reason", None))
+                    if cause is not None:
+                        details["cause_reason"] = cause
+                else:
+                    retry_delay = max(retry_delay, provider_wait)
+                if provider_wait > 0:
+                    details["retry_after_seconds"] = retry_delay
             if isinstance(exc, FrankfurtSourceError) and str(exc) == "FRANKFURT_REQUEST_THROTTLED":
                 # A competing API request may consume the slot after _pace().
                 # No provider request failed: retry after the shared cooldown,

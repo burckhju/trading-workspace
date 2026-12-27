@@ -153,6 +153,43 @@ def test_specific_provider_codes_and_safe_reason_boundaries():
     assert safe_reason(None, "unsafe fallback") is None
 
 
+@pytest.mark.parametrize("prefix", ["VONTOBEL", "STUTTGART"])
+@pytest.mark.parametrize(
+    "http_status,category",
+    [
+        (401, "CONFIGURATION"),
+        (403, "CONFIGURATION"),
+        (429, "PROVIDER_ERROR"),
+        (503, "PROVIDER_ERROR"),
+    ],
+)
+def test_provider_http_failure_is_distinct_from_local_pause(prefix, http_status, category):
+    provider = "VONTOBEL_MARKETS" if prefix == "VONTOBEL" else "BOERSE_STUTTGART_DELAYED"
+    reason = f"{prefix}_HTTP_{http_status}"
+    first = job_diagnostics(
+        None, "ERROR", {"source_attempts": [source_attempt(provider, reason=reason)]}, NOW
+    )
+    failed = source_checks(first)[0]
+    assert failed["category"] == category
+    assert failed["provider_reachable"] is True
+    assert failed["response_valid"] is False
+    assert failed["qualified_success"] is False
+    later = job_diagnostics(
+        first,
+        "ERROR",
+        {"source_attempts": [source_attempt(provider, reason=f"{prefix}_REQUEST_THROTTLED")]},
+        NOW + timedelta(minutes=5),
+    )
+    waiting = source_checks(later)[0]
+    assert waiting["waiting"] is True
+    assert waiting["provider_reachable"] is None
+    assert waiting["category"] is None
+    assert waiting["consecutive_failures"] == 1
+    assert waiting["last_failure_at"] == NOW
+    assert waiting["last_failure_reason"] == reason
+    assert waiting["recovered_at"] is None
+
+
 def test_retries_waiting_recovery_and_new_failure_episode_preserve_their_times():
     first = job_diagnostics(None, "ERROR", {"reason": "RuntimeError"}, NOW)
     snapshot = deepcopy(first)

@@ -179,3 +179,104 @@ test("issuer and exchange refresh evidence stays readable on mobile", async ({
     ),
   ).toBe(true);
 });
+
+test("provider pause keeps the original bid and recovery requires a new observation", async ({
+  page,
+}) => {
+  // Synthetic UI contract, not a live provider or entitlement test.
+  let state = 0;
+  const observed = [
+    "2026-10-13T10:00:00Z",
+    "2026-10-13T10:00:00Z",
+    "2026-10-13T12:05:00Z",
+  ];
+  const writes: string[] = [];
+  page.on("request", (request) => {
+    if (request.method() !== "GET") writes.push(request.url());
+  });
+  await page.route("**/api/v1/market-data/warrants/quote-coverage", (route) =>
+    route.fulfill({
+      json: {
+        assessed_at: "2026-10-13T12:06:00Z",
+        scheduler_enabled: true,
+        scheduler_leader: true,
+        source_order: ["BOERSE_STUTTGART_DELAYED"],
+        configured_sources: ["BOERSE_STUTTGART_DELAYED"],
+        items: [
+          {
+            warrant_id: "synthetic-provider-pause",
+            name: "Synthetic provider pause",
+            isin: null,
+            wkn: null,
+            issuer: "Synthetic issuer",
+            coverage:
+              state === 2 ? "BID_WITHIN_AGE_BUDGET" : "HISTORICAL_BID_ONLY",
+            refresh_status: state === 2 ? "AVAILABLE" : "ERROR",
+            discovery_reasons: [],
+            routes: [
+              {
+                provider: "BOERSE_STUTTGART_DELAYED",
+                listing_id: "synthetic-listing",
+                mic: "XSTU",
+                currency: "EUR",
+                configured: true,
+                route_reason: "ROUTE_IDENTITY_VERIFIED",
+                observation_status:
+                  state === 2 ? "BID_WITHIN_AGE_BUDGET" : "OLDER_BID",
+                bid: state === 2 ? "1.25" : "1.20",
+                ask: "1.30",
+                observed_at: observed[state],
+                retrieved_at: observed[state],
+                age_seconds: state === 2 ? 60 : 7560,
+                refresh_error: [
+                  "STUTTGART_HTTP_403",
+                  "STUTTGART_REQUEST_THROTTLED",
+                  null,
+                ][state],
+              },
+            ],
+          },
+        ],
+      },
+    }),
+  );
+  await page.goto("/data-sources");
+  await page.getByText("Automatischer Kursabruf", { exact: true }).click();
+  const panel = page.getByRole("region", {
+    name: "Kursquellen im Depot",
+    exact: true,
+  });
+  const reload = panel.getByRole("button", {
+    name: "Kursquellen im Depot prüfen",
+    exact: true,
+  });
+  for (state = 0; state < 3; state++) {
+    await reload.click();
+    await panel.getByText("Kurswege (1)", { exact: true }).click();
+    const time = panel.getByText(/^Kurszeit:/).locator("time");
+    await expect(time).toHaveAttribute("datetime", observed[state]);
+    if (state < 2) {
+      await expect(
+        panel.getByText("Geld: 1.20 EUR", { exact: true }),
+      ).toBeVisible();
+      await expect(
+        panel.getByText(/aktueller Providererfolg nicht bestätigt/),
+      ).toBeVisible();
+      await expect(
+        panel.getByText(
+          state === 0
+            ? /Stuttgart verweigert den Zugriff/
+            : /kein neuer HTTP-Abruf/,
+        ),
+      ).toBeVisible();
+    } else {
+      await expect(
+        panel.getByText("Geld: 1.25 EUR", { exact: true }),
+      ).toBeVisible();
+      await expect(
+        panel.getByText(/aktueller Providererfolg nicht bestätigt/),
+      ).toHaveCount(0);
+    }
+  }
+  expect(writes).toEqual([]);
+});

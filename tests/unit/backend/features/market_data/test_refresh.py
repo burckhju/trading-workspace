@@ -34,7 +34,10 @@ from app.providers.vontobel_markets.adapter import VontobelMarketsWarrantQuoteAd
 
 
 def runtime(**settings):
-    config = Settings(environment="test", market_data={"refresh": {"enabled": True, **settings}})
+    config = Settings(
+        environment="test",
+        market_data={"refresh": {"enabled": True, "warrants_interval_seconds": 300, **settings}},
+    )
     result = MarketDataRefreshRuntime(ApplicationContainer.build(config), timer=lambda: 1000)
     result._pace = AsyncMock()
     result._pace_underlying = AsyncMock()
@@ -310,6 +313,8 @@ async def test_frankfurt_cache_preserves_retrieval_time_and_global_budget():
 @pytest.mark.asyncio
 async def test_no_secret_or_provider_enabling_from_scheduler_settings():
     assert MarketDataRefreshSettings().auto_configure is False
+    assert MarketDataRefreshSettings().warrants_interval_seconds == 900
+    assert MarketDataRefreshSettings(warrants_interval_seconds=300).warrants_interval_seconds == 300
     with pytest.raises(ValidationError):
         MarketDataRefreshSettings(warrants_interval_seconds=0)
     value = runtime()
