@@ -7,11 +7,48 @@ from uuid import uuid4
 import pytest
 from tests.unit.backend.features.market_data.test_refresh import runtime
 
+from app.features.market_data.service.errors import (
+    MarketDataRateLimitError,
+    MarketDataUnavailableError,
+)
 from app.features.market_data.service.refresh_catalog import RefreshInstrument
 from app.providers.issuer_pages import DiscoveryDeferred
 from app.providers.issuer_rendered import RenderedPageError
 
 pytestmark = pytest.mark.asyncio
+
+
+@pytest.mark.parametrize("prefix", ["VONTOBEL", "STUTTGART"])
+async def test_http_failure_and_local_provider_pause_keep_deadline_and_failure_evidence(prefix):
+    value = runtime()
+    item = RefreshInstrument(uuid4(), "Synthetic provider pause", None)
+    key = f"VONTOBEL_MAPPING:{item.id}"
+    error = MarketDataRateLimitError(f"{prefix}_HTTP_429", retry_after=timedelta(seconds=7200))
+    await value._job(key, item, 3600, AsyncMock(side_effect=error))
+    first = value.jobs[key]
+    assert first["reason"] == f"{prefix}_HTTP_429"
+    assert first["status"] == "ERROR"
+    assert value._due[key] == 8200
+    assert first["next_run_at"] - first["checked_at"] == timedelta(seconds=7200)
+    # A new product encounters the remaining provider pause without another HTTP call.
+    second = RefreshInstrument(uuid4(), "Synthetic second paused product", None)
+    second_key = f"VONTOBEL_MAPPING:{second.id}"
+    value.timer = lambda: 1300
+    pause = MarketDataUnavailableError(
+        f"{prefix}_REQUEST_THROTTLED", retry_after=timedelta(seconds=6900)
+    )
+    await value._job(second_key, second, 3600, AsyncMock(side_effect=pause))
+    waiting = value.jobs[second_key]
+    assert waiting["status"] == "DEFERRED"
+    assert value._due[second_key] == 8200
+    check = waiting["diagnostics"]["checks"][0]
+    assert check["waiting"] is True
+    assert check["consecutive_failures"] == 0
+    assert check["qualified_success"] is False
+    value.timer = lambda: 8200
+    await value._job(second_key, second, 3600, AsyncMock(return_value={"status": "AVAILABLE"}))
+    assert value.jobs[second_key]["status"] == "AVAILABLE"
+    assert "retry_after_seconds" not in value.jobs[second_key]
 
 
 @pytest.mark.parametrize("interval", [60, 3600])

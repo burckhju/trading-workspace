@@ -703,7 +703,11 @@ def matrix_row(
                 "position_id",
                 "isin",
                 "selected_provider",
+                "selection_status",
                 "warrant_listing_id",
+                "mapping_id",
+                "mapping_version",
+                "provider_exchange_code",
                 "mic",
                 "currency",
                 "source_verified",
@@ -714,6 +718,8 @@ def matrix_row(
                 "ask",
                 "reference_price",
                 "observed_at",
+                "retrieved_at",
+                "quote_time_text",
                 "quote_time_basis",
                 "age_seconds",
                 "trading_status",
@@ -724,8 +730,23 @@ def matrix_row(
         "usage_rights": "NOT_ASSESSED",
         "valuation_evidence": position.get("monitoring_usable"),
         "rule_bid_suitable": assessment.get("stored_bid_suitable"),
+        "rule_prerequisite_reasons": assessment.get("prerequisite_reasons"),
         "rule_price_check": fields(
-            assessment, ("status", "reason", "selected_source", "observed_at", "assessed_at")
+            assessment,
+            (
+                "status",
+                "reason",
+                "purpose",
+                "selected_source",
+                "listing_id",
+                "currency",
+                "bid",
+                "observed_at",
+                "retrieved_at",
+                "time_basis",
+                "assessed_at",
+                "read_error",
+            ),
         ),
     }
 
@@ -797,9 +818,21 @@ def collect(
                     "listing_id",
                     "mic",
                     "currency",
+                    "provider_identity",
+                    "provider_exchange_code",
+                    "mapping_id",
+                    "validated_at",
                     "observation_status",
+                    "bid",
+                    "ask",
+                    "reference_price",
+                    "reference_price_type",
                     "observed_at",
                     "retrieved_at",
+                    "quote_time_text",
+                    "quote_time_basis",
+                    "age_seconds",
+                    "trading_status",
                     "refresh_error",
                 ),
             )
@@ -843,7 +876,28 @@ def collect(
         "read_at": datetime.now(UTC).isoformat(),
         "read_only": True,
         "workspace_id": actual_workspace,
-        **({"matrix": rows, "open_positions": len(rows)} if matrix else {}),
+        **(
+            {
+                "matrix": rows,
+                "open_positions": len(rows),
+                "matrix_summary": {
+                    "assessment_scope": COVERAGE_SCOPE,
+                    "open_positions": len(rows),
+                    "bound_source_verified": sum(row["source_verified"] is True for row in rows),
+                    "valuation_evidence_available": sum(
+                        row["valuation_evidence"] is True for row in rows
+                    ),
+                    "rule_bid_suitable": sum(row["rule_bid_suitable"] is True for row in rows),
+                    "rule_assessment_unknown": sum(
+                        row["rule_bid_suitable"] is None for row in rows
+                    ),
+                    "live_product_routes_verified": None,
+                    "usage_rights": "NOT_ASSESSED",
+                },
+            }
+            if matrix
+            else {}
+        ),
         "requested_purpose": purpose or "CONFIGURED_MONITORING_POLICY",
         "position_coverage_assessed_at": position_report.get("assessed_at"),
         "product_coverage_assessed_at": product_report.get("assessed_at"),

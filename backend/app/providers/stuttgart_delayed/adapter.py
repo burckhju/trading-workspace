@@ -7,7 +7,7 @@ import gzip
 import json
 import re
 from dataclasses import dataclass, replace
-from datetime import UTC, datetime
+from datetime import UTC, datetime, timedelta
 from decimal import Decimal, InvalidOperation
 from pathlib import Path
 from time import monotonic
@@ -28,14 +28,21 @@ from app.features.market_data.domain.enums import (
 )
 from app.features.market_data.domain.models import WarrantQuoteSnapshot
 from app.features.market_data.service.errors import (
+    MarketDataAuthenticationError,
+    MarketDataAuthorizationError,
     MarketDataConfigurationError,
+    MarketDataError,
     MarketDataInvalidResponseError,
     MarketDataMappingError,
     MarketDataNotFoundError,
+    MarketDataRateLimitError,
+    MarketDataTimeoutError,
+    MarketDataUnavailableError,
 )
 from app.features.market_data.service.types import MarketDataResult, WarrantQuoteRequest
 from app.features.product.domain.models import WarrantLifecycle
 from app.features.product.persistence.models import WarrantListingModel, WarrantModel
+from app.providers.shared.http_cooldown import retry_after_seconds
 
 _DOWNLOAD_LINK = re.compile(
     r'href=["\'](?P<href>[^"\']*ddl\.service\.boerse-stuttgart\.de[^"\']*)["\']',
@@ -51,6 +58,20 @@ class _ListingIdentity:
     currency: str
     isin: str
     mic: str
+
+
+class _StuttgartRequestThrottled(MarketDataUnavailableError):
+    """A local deferral retains its cause without reporting another upstream failure."""
+
+    def __init__(self, *, cause_reason: str, retry_after: timedelta) -> None:
+        super().__init__(
+            "STUTTGART_REQUEST_THROTTLED",
+            provider=MarketDataProvider.BOERSE_STUTTGART_DELAYED,
+            capability=MarketDataCapability.WARRANT_LISTING_QUOTE,
+            retryable=True,
+            retry_after=retry_after,
+        )
+        self.cause_reason = cause_reason
 
 
 class StuttgartDelayedWarrantQuoteAdapter:
@@ -70,6 +91,9 @@ class StuttgartDelayedWarrantQuoteAdapter:
         self._cache_seconds = cache_seconds
         self._payload_cache: tuple[Any, datetime, float] | None = None
         self._payload_lock = asyncio.Lock()
+        self._request_lock = asyncio.Lock()
+        self._paused_until = 0.0
+        self._pause_reason: str | None = None
 
     async def get_warrant_listing_quote(
         self, request: WarrantQuoteRequest
@@ -213,11 +237,9 @@ class StuttgartDelayedWarrantQuoteAdapter:
         owns_client = self._client is None
         client = self._client or httpx.AsyncClient(timeout=self._settings.timeout_seconds)
         try:
-            index_response = await client.get(self._settings.index_url)
-            index_response.raise_for_status()
+            index_response = await self._request(client, self._settings.index_url)
             download_url = self._extract_official_download_url(index_response.text)
-            response = await client.get(download_url)
-            response.raise_for_status()
+            response = await self._request(client, download_url)
             return self._decode_payload(response.content)
         finally:
             if owns_client:
@@ -227,12 +249,97 @@ class StuttgartDelayedWarrantQuoteAdapter:
         owns_client = self._client is None
         client = self._client or httpx.AsyncClient(timeout=self._settings.timeout_seconds)
         try:
-            response = await client.get(url)
-            response.raise_for_status()
+            response = await self._request(client, url)
             return self._decode_payload(response.content)
         finally:
             if owns_client:
                 await client.aclose()
+
+    def _pause(
+        self,
+        error_type: type[MarketDataError],
+        reason: str,
+        *,
+        retry_after: str | None = None,
+        minimum_seconds: float = 3600.0,
+        retryable: bool = True,
+    ) -> MarketDataError:
+        """Start a provider pause only after a real failed HTTP operation."""
+        delay = retry_after_seconds(retry_after, now=datetime.now(UTC), minimum=minimum_seconds)
+        self._paused_until = monotonic() + delay
+        self._pause_reason = reason
+        return error_type(
+            reason,
+            provider=MarketDataProvider.BOERSE_STUTTGART_DELAYED,
+            capability=MarketDataCapability.WARRANT_LISTING_QUOTE,
+            retryable=retryable,
+            retry_after=timedelta(seconds=delay),
+        )
+
+    async def _request(self, client: httpx.AsyncClient, url: str) -> httpx.Response:
+        # The same lane protects index and download calls for every listing. Checking
+        # inside the lock prevents concurrent callers from escaping a newly set pause.
+        async with self._request_lock:
+            remaining = self._paused_until - monotonic()
+            if remaining > 0 and self._pause_reason is not None:
+                raise _StuttgartRequestThrottled(
+                    cause_reason=self._pause_reason,
+                    retry_after=timedelta(seconds=remaining),
+                )
+            try:
+                response = await client.get(url)
+            except httpx.TimeoutException:
+                raise self._pause(
+                    MarketDataTimeoutError,
+                    "STUTTGART_TRANSPORT_ERROR",
+                    minimum_seconds=300.0,
+                ) from None
+            except httpx.RequestError:
+                raise self._pause(
+                    MarketDataUnavailableError,
+                    "STUTTGART_TRANSPORT_ERROR",
+                    minimum_seconds=300.0,
+                ) from None
+
+            status = response.status_code
+            reason = f"STUTTGART_HTTP_{status}"
+            retry_after = response.headers.get("Retry-After")
+            if status in (401, 403, 429):
+                error_type: type[MarketDataError] = {
+                    401: MarketDataAuthenticationError,
+                    403: MarketDataAuthorizationError,
+                    429: MarketDataRateLimitError,
+                }[status]
+                raise self._pause(
+                    error_type,
+                    reason,
+                    retry_after=retry_after,
+                    retryable=status == 429,
+                )
+            if status >= 500:
+                raise self._pause(
+                    MarketDataUnavailableError,
+                    reason,
+                    retry_after=retry_after,
+                    minimum_seconds=300.0,
+                )
+            if status == 404:
+                # This is a missing feed resource, not a missing listing identity.
+                # Keep the retained original quote available while the URL recovers.
+                raise MarketDataUnavailableError(
+                    reason,
+                    provider=MarketDataProvider.BOERSE_STUTTGART_DELAYED,
+                    capability=MarketDataCapability.WARRANT_LISTING_QUOTE,
+                )
+            if not response.is_success:
+                raise MarketDataInvalidResponseError(
+                    reason,
+                    provider=MarketDataProvider.BOERSE_STUTTGART_DELAYED,
+                    capability=MarketDataCapability.WARRANT_LISTING_QUOTE,
+                )
+            self._paused_until = 0.0
+            self._pause_reason = None
+            return response
 
     @staticmethod
     def _decode_payload(content: bytes) -> Any:

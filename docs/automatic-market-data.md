@@ -23,7 +23,7 @@ Add or update these values in `docker/.env` (backend-only installations use
 
 ```dotenv
 TRADING_WORKSPACE_MARKET_DATA__REFRESH__ENABLED=true
-TRADING_WORKSPACE_MARKET_DATA__REFRESH__WARRANTS_INTERVAL_SECONDS=300
+TRADING_WORKSPACE_MARKET_DATA__REFRESH__WARRANTS_INTERVAL_SECONDS=900
 TRADING_WORKSPACE_MARKET_DATA__REFRESH__UNDERLYINGS_INTERVAL_SECONDS=3600
 TRADING_WORKSPACE_MARKET_DATA__REFRESH__DISCOVERY_INTERVAL_SECONDS=3600
 TRADING_WORKSPACE_MARKET_DATA__REFRESH__REQUEST_SPACING_SECONDS=15
@@ -124,6 +124,18 @@ individual warrant, open its product detail and choose **Kursversorgung lesen**.
 - Workspace cards display available indicative reference valuations as well as
   normal bid valuations, with warnings and source/time information. The existing
   execution restrictions remain in effect.
+
+The default warrant interval is 15 minutes (900 seconds) from v1.5.79. Explicit
+existing environment values are preserved. This interval is a minimum pause
+after a job finishes; provider limits may require a longer wait.
+
+Vontobel and Stuttgart HTTP failures are now paused across identities. HTTP
+401/403/429 require at least one hour, HTTP 5xx and transport failures at least
+five minutes; a longer `Retry-After` takes precedence. Concurrent requests share
+the same pause. `VONTOBEL_REQUEST_THROTTLED` and `STUTTGART_REQUEST_THROTTLED`
+are local deferrals, not another upstream error or evidence of recovery.
+See the [current source-access review](reviews/WARRANT_SOURCE_ACCESS_2026-12-27.md)
+for the separate licensing and exact-coverage limits.
 
 Intervals are minimum pauses after a job finishes. Provider pacing, retries and
 large catalogs can delay a subsequent run. The global Frankfurt request budget

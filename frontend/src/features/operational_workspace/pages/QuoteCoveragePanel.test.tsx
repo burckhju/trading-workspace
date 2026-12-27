@@ -54,6 +54,23 @@ const report = {
 };
 beforeEach(() => vi.resetAllMocks());
 
+it('explains access denial without claiming delisting or replacing the stored quote time', async () => {
+  request.mockResolvedValue({
+    ...report,
+    items: [{ ...item, routes: [{ ...item.routes[0], refresh_error: 'VONTOBEL_HTTP_403' }] }],
+  });
+  render(<QuoteCoveragePanel />);
+  fireEvent.click(screen.getByRole('button', { name: 'Kursquellen im Depot prüfen' }));
+  fireEvent.click(await screen.findByText('Kurswege (1)'));
+  expect(screen.getByText(/Vontobel verweigert den Zugriff/)).toHaveTextContent('Datenvertrag');
+  expect(screen.getByText(/^Kurszeit:/).querySelector('time')).toHaveAttribute(
+    'datetime',
+    '2026-09-14T10:00:00Z',
+  );
+  expect(screen.getByText(/aktueller Providererfolg nicht bestätigt/)).toBeInTheDocument();
+  expect(request).toHaveBeenCalledTimes(1);
+});
+
 it('loads stored coverage only on request and preserves original time and quote kind', async () => {
   request.mockResolvedValue(report);
   render(<QuoteCoveragePanel />);

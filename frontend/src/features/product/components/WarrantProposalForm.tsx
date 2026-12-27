@@ -78,6 +78,32 @@ function missingReference(field: OnboardingField): boolean {
   );
 }
 
+function underlyingManagementUrl(preview: OnboardingPreview | null): string {
+  const fallback = '/underlyings';
+  const fields = preview?.fields.filter((field) => field.key === 'underlying_isin') ?? [];
+  if (fields.length !== 1 || preview?.conflicts.includes('underlying_isin')) return fallback;
+  const field = fields[0];
+  const isin = field.proposed_value;
+  if (
+    !['FOUND', 'UNCHANGED'].includes(field.status) ||
+    !isin ||
+    !/^[A-Z]{2}[A-Z0-9]{9}[0-9]$/.test(isin) ||
+    (field.current_value !== null && field.current_value !== isin) ||
+    field.sources.length === 0 ||
+    field.sources.some((fact) => fact.key !== 'underlying_isin' || fact.value !== isin)
+  ) {
+    return fallback;
+  }
+  // Carry only the exact, checksum-valid identity from the saved evidence, not a name guess.
+  const digits = isin.replace(/[A-Z]/g, (letter) => String(letter.charCodeAt(0) - 55));
+  let sum = 0;
+  for (let index = digits.length - 1; index >= 0; index -= 1) {
+    const digit = Number(digits[index]) * ((digits.length - 1 - index) % 2 === 1 ? 2 : 1);
+    sum += Math.floor(digit / 10) + (digit % 10);
+  }
+  return sum % 10 === 0 ? `${fallback}?${new URLSearchParams({ query: isin })}` : fallback;
+}
+
 function displayValue(field: OnboardingField, value: string | null): string {
   if (value === null) return 'Offen';
   return field.options.find((option) => option.value === value)?.label ?? value;
@@ -512,7 +538,11 @@ export function WarrantProposalForm({
                     bleiben erhalten.
                   </p>
                   <Link
-                    to={field.key === 'underlying_id' ? '/underlyings' : '/issuers-admin'}
+                    to={
+                      field.key === 'underlying_id'
+                        ? underlyingManagementUrl(preview)
+                        : '/issuers-admin'
+                    }
                     target="_blank"
                     rel="noreferrer"
                     className="text-sky-300 underline"

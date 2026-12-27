@@ -2,6 +2,7 @@ import { useEffect, useRef, useState } from 'react';
 
 import { environment } from '../../../services/environment';
 import { requestJson } from '../../market/services/http';
+import { quoteSourceReason } from '../services/quoteSourceReasons';
 
 type Route = {
   provider: string;
@@ -208,6 +209,9 @@ function RouteEvidence({ route }: { route: Route }) {
       {route.refresh_error && (
         <div className="text-amber-300">
           <p>Abrufhinweis: {route.refresh_error}</p>
+          {quoteSourceReason(route.refresh_error) && (
+            <p>{quoteSourceReason(route.refresh_error)}</p>
+          )}
           {(route.bid != null || route.ask != null || route.reference_price != null) && (
             <p>Gespeicherter Ersatzkurs · aktueller Providererfolg nicht bestätigt.</p>
           )}
@@ -290,14 +294,17 @@ function SingleWarrantCoverage({ item, report }: { item?: Item; report: Report }
           <p>
             {label(job.lane)}: {label(job.status)}
           </p>
-          {job.reason && <p>{refreshReasonLabels[job.reason] ?? job.reason}</p>}
+          {job.reason && (
+            <p>{quoteSourceReason(job.reason) ?? refreshReasonLabels[job.reason] ?? job.reason}</p>
+          )}
           <p>Letzte Prüfung: {date(job.checked_at)}</p>
           <p>Nächste Prüfung frühestens: {date(job.next_run_at)}</p>
         </div>
       ))}
       {item.discovery_reasons.map((reason) => (
         <p key={reason}>
-          {refreshReasonLabels[reason] ??
+          {quoteSourceReason(reason) ??
+            refreshReasonLabels[reason] ??
             (reason.startsWith('GETTEX_ROW_')
               ? 'Die geprüfte gettex-Kurszeile ist ungültig.'
               : reason)}
@@ -576,7 +583,9 @@ export function QuoteCoveragePanel({ warrantId }: { warrantId?: string }) {
                             <p>Nächste Prüfung frühestens: {date(job.next_run_at)}</p>
                             {job.reason && (
                               <p className="text-xs">
-                                {refreshReasonLabels[job.reason] ?? job.reason}
+                                {quoteSourceReason(job.reason) ??
+                                  refreshReasonLabels[job.reason] ??
+                                  job.reason}
                               </p>
                             )}
                           </div>
@@ -596,7 +605,9 @@ export function QuoteCoveragePanel({ warrantId }: { warrantId?: string }) {
                               : 'Noch kein Abrufnachweis in dieser Laufzeit')}
                         </p>
                         {item.discovery_reasons.map((reason) => (
-                          <p key={reason}>{refreshReasonLabels[reason] ?? reason}</p>
+                          <p key={reason}>
+                            {quoteSourceReason(reason) ?? refreshReasonLabels[reason] ?? reason}
+                          </p>
                         ))}
                       </details>
                     </td>

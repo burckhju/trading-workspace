@@ -12,6 +12,7 @@ from app.features.market_data.service.refresh_quality import evidence_time, quot
 from app.providers.frankfurt_quotes.schema import FrankfurtSourceError
 
 _CODE = re.compile(r"(?:[A-Z][A-Z0-9_]{0,139}|[A-Z][A-Za-z0-9]{0,134}Error)")
+_HTTP_REASON = re.compile(r"(?:FRANKFURT|ISSUER_PAGE|VONTOBEL|STUTTGART)_HTTP_([0-9]{3})")
 _ERROR_CATEGORIES = {
     errors.MarketDataError: "PROVIDER_ERROR",
     errors.MarketDataConfigurationError: "CONFIGURATION",
@@ -59,6 +60,8 @@ _REASON_CATEGORIES = {
     "ACTIVE_UNAMBIGUOUS_QUOTE_CURRENCY_REQUIRED": "CONFIGURATION",
     "ISSUER_NOT_SUPPORTED_BY_VONTOBEL": "CONFIGURATION",
     "VONTOBEL_VERIFIED_BID_REQUIRED": "DATA_QUALITY",
+    "VONTOBEL_TRANSPORT_ERROR": "PROVIDER_ERROR",
+    "STUTTGART_TRANSPORT_ERROR": "PROVIDER_ERROR",
     "ISSUER_RENDERER_UNAVAILABLE": "PROVIDER_ERROR",
     "ISSUER_RENDER_TIMEOUT": "PROVIDER_ERROR",
     "ISSUER_PAGE_TRANSPORT_ERROR": "PROVIDER_ERROR",
@@ -117,6 +120,8 @@ _LOCAL_DEFERRALS = {
     "ISSUER_RENDERER_BUSY",
     "ISSUER_RENDERER_THROTTLED",
     "GETTEX_DELAYED_REQUEST_THROTTLED",
+    "VONTOBEL_REQUEST_THROTTLED",
+    "STUTTGART_REQUEST_THROTTLED",
 }
 
 
@@ -151,7 +156,7 @@ def _category(kind: str, status: str, reason: str | None, refresh_failed: bool) 
     if reason and re.fullmatch(r"GETTEX_DELAYED_UNEXPECTED_HTTP_[0-9]{3}", reason):
         return "DATA_QUALITY"
     # These existing adapters emit status-specific codes, never raw HTTP bodies.
-    if reason and (http := re.fullmatch(r"(?:FRANKFURT|ISSUER_PAGE)_HTTP_([0-9]{3})", reason)):
+    if reason and (http := _HTTP_REASON.fullmatch(reason)):
         if http[1] in {"401", "403"}:
             return "CONFIGURATION"
         return "NO_QUOTE" if http[1] == "404" else "PROVIDER_ERROR"
@@ -220,9 +225,11 @@ def _observation(
             "FRANKFURT_TRANSPORT_ERROR",
             "MARKET_DATA_TIMEOUT_ERROR",
             "ISSUER_PAGE_TRANSPORT_ERROR",
+            "VONTOBEL_TRANSPORT_ERROR",
+            "STUTTGART_TRANSPORT_ERROR",
         }:
             observation["provider_reachable"] = False
-        elif reason and re.fullmatch(r"(?:FRANKFURT|ISSUER_PAGE)_HTTP_[0-9]{3}", reason):
+        elif reason and _HTTP_REASON.fullmatch(reason):
             observation["provider_reachable"] = True
             observation["response_valid"] = False
         elif reason == errors.MarketDataInvalidResponseError.code:

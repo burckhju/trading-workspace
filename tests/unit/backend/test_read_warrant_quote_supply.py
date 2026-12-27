@@ -283,7 +283,14 @@ def fake_read(responses, calls):
 
 def test_matrix_keeps_weekend_valuation_separate_from_rule_and_other_routes(responses):
     position = responses[BASE + "/positions/quote-coverage"]["items"][0]
-    position.update(bid="1.20", ask="1.23", observed_at=OBSERVED, source_health="LAST_AVAILABLE")
+    position.update(
+        bid="1.20",
+        ask="1.23",
+        observed_at=OBSERVED,
+        retrieved_at=RECEIVED,
+        source_health="LAST_AVAILABLE",
+        source_verified=True,
+    )
     routes = responses[BASE + "/warrants/quote-coverage"]["items"][0]["routes"]
     routes.append(dict(routes[0], provider="FRANKFURT_QUOTES"))
     responses[PURPOSE_PATH + "?purpose=INDICATIVE_RULE"] = {
@@ -299,10 +306,46 @@ def test_matrix_keeps_weekend_valuation_separate_from_rule_and_other_routes(resp
     assert row["valuation_evidence"] and row["rule_bid_suitable"] is False
     assert row["observed_at"] == OBSERVED and row["bid"] == "1.20" and row["ask"] == "1.23"
     assert row["usage_rights"] == "NOT_ASSESSED"
+    assert row["retrieved_at"] == RECEIVED
     assert [r["provider"] for r in row["alternative_candidates"]] == ["FRANKFURT_QUOTES"]
+    alternative = row["alternative_candidates"][0]
+    assert alternative["bid"] == "1.20"
+    assert alternative["observed_at"] == OBSERVED
+    assert alternative["retrieved_at"] == RECEIVED
+    assert report["matrix_summary"] == {
+        "assessment_scope": reader.COVERAGE_SCOPE,
+        "open_positions": 1,
+        "bound_source_verified": 1,
+        "valuation_evidence_available": 1,
+        "rule_bid_suitable": 0,
+        "rule_assessment_unknown": 0,
+        "live_product_routes_verified": None,
+        "usage_rights": "NOT_ASSESSED",
+    }
     del responses[PURPOSE_PATH + "?purpose=INDICATIVE_RULE"]
-    missing = reader.collect(fake_read(responses, []), matrix=True)["matrix"][0]
-    assert missing["rule_bid_suitable"] is None
+    missing = reader.collect(fake_read(responses, []), matrix=True)
+    assert missing["matrix"][0]["rule_bid_suitable"] is None
+    assert missing["matrix_summary"]["rule_assessment_unknown"] == 1
+    assert missing["matrix_summary"]["live_product_routes_verified"] is None
+
+
+def test_matrix_keeps_rule_prerequisites_separate_from_quote_supply(responses):
+    responses[PURPOSE_PATH + "?purpose=INDICATIVE_RULE"] = {
+        **responses[PURPOSE_PATH],
+        "purpose": "INDICATIVE_RULE",
+        "status": "BLOCKED",
+        "stored_bid_suitable": False,
+        "reason": "RULE_PRICE_BASIS_UNCONFIRMED",
+        "prerequisite_reasons": ["RULE_PRICE_BASIS_UNCONFIRMED"],
+    }
+    report = reader.collect(fake_read(responses, []), matrix=True)
+    row = report["matrix"][0]
+    assert row["valuation_evidence"] is True
+    assert row["rule_prerequisite_reasons"] == ["RULE_PRICE_BASIS_UNCONFIRMED"]
+    assert row["rule_price_check"]["reason"] == "RULE_PRICE_BASIS_UNCONFIRMED"
+    assert row["rule_price_check"]["purpose"] == "INDICATIVE_RULE"
+    assert row["selected_provider"] == "GETTEX_DELAYED"
+    assert report["items"][0]["confirmed_route_present"] is True
 
 
 def test_reads_existing_positions_route_selection_and_backend_bid_assessment(responses):
