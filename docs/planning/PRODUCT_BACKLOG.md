@@ -1,5 +1,15 @@
 # Product Backlog
 
+## Alt-PR-Bereinigung · 27.12.2026
+
+Der aktuelle Auftrag erlaubt die eigenständige Prüfung, gezielte Sicherung,
+Schließung überholter PRs und Merge neuer kleiner Änderungen bei vollständig
+grünen Prüfungen. Die [Entscheidung je Alt-PR](#pr-abgleich) ist gegen
+`e97b0b12825c98d44fd566e070205df55ea8cf24` / v1.5.76 geprüft. Sie ersetzt die
+älteren offenen PR-Listen nur für diesen Bereinigungsumfang. Die datierten
+Liefer- und Betriebsnachweise unten behalten ihren historischen Geltungsbereich.
+Der laufende Auftrag zur Wochenend-Kursversorgung wird nicht neu priorisiert.
+
 ## #391 und #396 · freigegebene gemeinsame PC-Lieferung v1.5.68 · 13.12.2026
 
 Der Nutzer hat beide offenen PRs ausdrücklich zur fachlichen Prüfung, zum
@@ -2470,7 +2480,94 @@ unveränderter Gesamt-, P02- oder Kandidatenexport und keine erneute KID-Freigab
 | 24.11.2026, P01-Original gespeichert 21:07:13 Uhr MEZ | [Freigegebene KID-Prüfung](../reviews/DEPOT_SOURCE_COVERAGE_READBACK_2026-11-24.md#p01-originaleinheit): HTTP 200, drei Seiten, bytegleich zur PC-Revision, Einheit fehlt im Original; offizielle gettex-Konvention als ergänzender Belegweg gelesen | Eindeutige Ursachenklärung; kein Parserfix, kein neuer PC-Entscheid. Zusätzlicher aktueller Listing-Einheitenbeleg ist noch nicht integriert. |
 
 <a id="pr-abgleich"></a>
-### Alt-PR-Abgleich — Fortschreibung vom 29.11.2026
+### Alt-PR-Abgleich — Bereinigungsentscheidung vom 27.12.2026
+
+Beim aktuellen GitHub-Abruf waren genau #384, #342, #220, #207, #205, #197
+und #187 offen. Main und der separat gelesene Tag `v1.5.76` zeigen auf
+`e97b0b12825c98d44fd566e070205df55ea8cf24`; die PC-Installation dieses Stands
+ist die Betreiberangabe des aktuellen Auftrags, kein neuer PC-Readback.
+Tatsächliche Diffs, vollständige Kommentare/Reviews, ursprüngliche Aufträge,
+Abhängigkeiten und heutiger Code wurden erneut verglichen. Der
+[datierte technische Nachtrag](../reviews/LEGACY_PR_CONSOLIDATION_2026-11-27.md#fortschreibung-20261227)
+bindet die exakten Heads und Belege. Die bereits integrierte Sicherung aus
+#378 bleibt Grundlage, wurde aber nicht ungeprüft als heutiger Ist-Stand übernommen.
+
+| Alt-PR | Einordnung des ursprünglichen Umfangs | Abschlussentscheidung und weiterhin offener Fachumfang |
+|---|---|---|
+| [#384](https://github.com/burckhju/trading-workspace/pull/384) | Spätere P01-Nachweise ersetzen den alten Backlogsnapshot; ein Erklärungsrest bleibt sinnvoll. | Nach Sicherung der unten erläuterten Folgefelder ohne Originalmerge schließen. Keine neue Versorgungs- oder Regelabnahme. |
+| [#342](https://github.com/burckhju/trading-workspace/pull/342) | Technisch überholter Koordinationsstand. | Ohne Originalmerge schließen. Fachstruktur #372, M06/#374, TP06/#376, D2/#380 und M11-A/#381 ersetzen konkrete Teile; historische Quellenwege, M02, restliche Write-/Readbackgrenzen, Coverage-Host und menschliche Abnahmen bleiben erhalten. |
+| [#220](https://github.com/burckhju/trading-workspace/pull/220) | Adapterauftrag überholt, datierte Quellenforschung noch wertvoll. | Nach [gezielter Archivsicherung](../issuer-quote-coverage.md#legacy-pr-220-research) ohne Originalmerge schließen. Aktuelle Abdeckung, Quellenrechte, Zeit-/Statusqualifikation und dauerhafter Dateicheckpoint bleiben beim Providerowner. |
+| [#207](https://github.com/burckhju/trading-workspace/pull/207) | Veröffentlichter Diff ist nur ein überholter 40-Zeilen-Exporthelper. | Ohne Merge schließen. Der behauptete lokale 62-Dateien-Baum ist kein veröffentlichter Regelcode; [Regelüberwachung](#monitoring-rules) und [Restabnahme](#monitoring-restabnahme) bleiben eigenständig offen. |
+| [#205](https://github.com/burckhju/trading-workspace/pull/205) | Architekturvorschlag durch #302/#306/#322 weitgehend ersetzt; zwei zusätzliche Hilfsworkflows sind überholt. | Ohne Originalmerge schließen. [Historie](#pb-017-history), „Seit Kauf“-/Basiswertumschalter als Vorschläge, Quellen-/Backfillrechte und historische Preismaßstäbe bleiben erhalten. |
+| [#187](https://github.com/burckhju/trading-workspace/pull/187) | Tatsächlich veröffentlichter Regel-/UI-Code, dessen Parallelarchitektur überholt ist. | Nach Sicherung des [begrenzten Quellen-/CRV-Vertrags](../features/FT-007_TRADEPLAN.md#historical-hebeltrader-source-preview) ohne Originalmerge schließen. Diese lesende Vorschau ist noch nicht implementiert; aktuelle Einstiegsvorschau, B07, Planerzeugung, FX-Szenarien und Management bleiben getrennt offen. |
+| [#197](https://github.com/burckhju/trading-workspace/pull/197) | Eigenständige veröffentlichte Collector-/Repair-Forschung; extern und fachlich blockiert. | **Offen und Draft lassen.** Sieben Dateien sind nicht durch #375 ersetzt. Privater Collectorvertrag, aktuelle Quellenrechte, Originalpakete, Daten-/Sitzungs-/Kapitalmaßnahmenqualifikation und versionierter Studienvertrag fehlen. |
+
+Die sechs Schließungsentscheidungen beenden alte Integrationsformen und
+Koordinationssnapshots; sie erklären die gesicherten Fachreste nicht für erledigt.
+Die noch fehlenden Sicherungen werden in diesem kleinen Dokumentationsschnitt
+integriert, bevor die jeweiligen PRs geschlossen werden. Der tatsächlich
+ausgeführte GitHub-Status und sein Abschlusskommentar bleiben am verlinkten PR
+nachlesbar. Branches und Commit-Historien werden nicht gelöscht.
+
+Für #197 sind der historische erfolgreiche Research-Run und die heute erneut
+bestandenen 23 isolierten Offline-Tests am unveränderten Head getrennte Belege.
+Die ursprünglichen Rohdatenartefakte sind heute nicht mehr abrufbar; ihre
+Vollständigkeit wurde nicht erneut geprüft. Der [aktuelle Statuskommentar](https://github.com/burckhju/trading-workspace/pull/197#issuecomment-8117146980)
+benennt den nächsten begrenzten Schnitt und die konkreten Blocker. Der bestehende
+[Forschungsowner](#pb-019-performance-evaluations) bleibt zuständig; der alte
+Auto-Akquisitionsworkflow wird weder übernommen noch erneut gestartet.
+
+Der Vorschauvertrag aus #187 erhält ausschließlich die historische
+Quellenansicht, Originalmarken und Rechenbedeutung. Er ersetzt keine aktuelle
+Einstiegsfreigabe. Für #207 bleiben insbesondere B06/Schutz, vollständiges
+B05/B20, die weiterhin leere qualifizierte B58-Quellenregistry und F207-5
+offen. Die bestehenden PB-/FT-/M-Kennungen und Fachowner gelten weiter.
+
+### Erhaltene Einordnung aus #384
+
+Der Dokumentationsdiff aus [#384](https://github.com/burckhju/trading-workspace/pull/384)
+ist durch die späteren datierten P01-Nachweise weitgehend überholt. Die damalige
+Abendbewertung steht bereits unter [Anlaufread vom 02.12.](#p01-anlaufread-20261202),
+die anschließend erfolgreiche Wiederaufnahme hat ihren [eigenen Nachweis](#p01-wiederanlauf-erfolg-20261202).
+Die früheren [drei direkt belegten Erfolge](#p01-erfolgs-fehlerread-20261130)
+bleiben erhalten.
+
+Als allgemeine Erklärung des bestehenden Ablehnungspfads bleibt festgehalten:
+Der [Quote-Qualifier](../../backend/app/features/position_monitoring/domain/indicative_entry.py)
+beginnt mit leerem Bewertungsmodus und Evaluationszeit als Sitzungsstichtag.
+Erst eine qualifizierte verzögerte Quote setzt `DELAYED_SOURCE_BID` und ihren
+Quellenstichtag. Der [Input-Reader](../../backend/app/features/position_monitoring/service/indicative_entry_inputs.py)
+zählt die preisbezogenen Sitzungen nur bei qualifiziertem Quellenmodus zusätzlich
+am Quellenereignis. Altersablehnung, leerer Modus und auf Evaluation bezogene
+Sitzungszählung sind daher zusammenhängende Folgen dieses Pfads. Sie belegen
+keinen qualifizierten Preisentscheid oder eine Sitzungszahl zur älteren Quellenzeit.
+
+Die [Fortgeltung eines tatsächlichen Beschaffungsfehlers](../../backend/app/features/position_monitoring/service/indicative_entry.py)
+ist davon getrennt: Bei gleicher Provider-/Identitäts-/Empfangsgrundlage bleibt
+`REVIEW_QUOTE_REFRESH_FAILED` erhalten. Eine Änderung der Altersgrenze allein
+beseitigte diese zusätzliche Sperre nicht. Der historische passive Read beweist
+weder einen konkreten Transport-/Parserauslöser noch einen instrumentbezogenen
+CLOSED-Status. Frischegrenze, Quellenqualifikation und historische Assessments
+werden hierdurch nicht geändert; ein Nachbörsenmodus wird nicht freigegeben.
+
+### Fortschreibung der gesicherten #342-Reste
+
+Der alte Fünf-Dokumente-Snapshot wird durch die aktuelle Fachstruktur und den
+[Alt-PR-Abgleich](#pr-abgleich) ersetzt. Zusätzlich zu M06/[#374](https://github.com/burckhju/trading-workspace/pull/374)
+und TP06/[#376](https://github.com/burckhju/trading-workspace/pull/376) ist inzwischen
+der konkrete D2/F8-Schnitt in `ClosedTradeStatistics` durch
+[#380](https://github.com/burckhju/trading-workspace/pull/380) integriert:
+eine gemeinsame belegte Ursache pro Reportbasis, weiterhin unbekannte Werte
+und separat erhaltener Profit-Faktor-Grund. Dieser Schnitt ist keine offene
+Neuimplementierung mehr. [#381](https://github.com/burckhju/trading-workspace/pull/381)
+schließt im `PositionRiskPanel` nur die C3/M11-A-Read-/History-/Previewdarstellung.
+Unklarer Configure-/Evaluate-Ausgang, geeigneter Receipt und bestätigter Write
+mit fehlgeschlagenem Readback bleiben offen. Beide Teilschnitte sind über
+[#382](https://github.com/burckhju/trading-workspace/pull/382) in Main integriert.
+M02, genaue historische Hin-/Rückwege, Selection→Run-Source-Readvertrag,
+Coverage-Host und menschliche Abnahmen bleiben beim bestehenden Backlogowner.
+
+### Historischer Alt-PR-Abgleich — Fortschreibung vom 29.11.2026
 
 **Integrationsstand am 30.11.2026:** Der unten noch als nächster Schritt
 beschriebene Dokumentations-PR [#378](https://github.com/burckhju/trading-workspace/pull/378)
