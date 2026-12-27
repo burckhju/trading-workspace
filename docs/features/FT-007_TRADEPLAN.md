@@ -425,3 +425,120 @@ V1 benötigt mindestens:
 - ADR-S6-006 Product Neutrality;
 - ADR-S6-007 Provenance / Snapshot Policy;
 - ADR-S6-008 LONG-only Scope.
+
+<a id="historical-hebeltrader-source-preview"></a>
+## Historische Hebeltrader-Quellenansicht — erhaltener Vorschauvertrag aus #187
+
+**Stand 27.12.2026; noch nicht implementierter Restumfang.** Der alte
+Implementierungsbranch `feat/hebeltrader-rules-v1` bei
+`bad00a420f56994216ad1def6a580b00b0f5772f` bleibt als historische Quelle
+erhalten. Seine Quellen-/Kalender-/Modellparallelpfade werden nicht übernommen.
+Dieser Vertrag begrenzt die nächste sinnvolle Wiederverwendung des bestehenden
+Learning-Owners; er erklärt weder die Vorschau noch eine Handelsregel für fertig.
+
+**Benutzerergebnis und Owner:** Der Nutzer wählt eine bereits bestätigte
+Hebeltrader-Ausgabe zum vorhandenen Basiswert. Die Ansicht zeigt die
+unveränderten veröffentlichten Marken und deren Herkunft getrennt für
+Basiswert und Optionsschein. Learning verantwortet Auswahl, exakte
+Quellenversion und strukturierte Projektion; Trade Plan konsumiert einen
+öffentlichen Readvertrag. Es gibt keinen direkten Learning-ORM-Zugriff aus
+einem Trade-Plan-Router und keine zweite Import- oder Quellenablage.
+
+Der heutige
+[`HebeltraderSourceReader`](../../backend/app/features/learning/application/hebeltrader_source_reader.py)
+prüft bereits Workspace, genaue Version, Produkt-/Basiswertidentität,
+ACCEPTED/VALID-Import, angenommene Version, Datei-/Batch-/Hashbindung und
+Übereinstimmung der strukturierten Originalherkunft. Seine bestehenden
+Schutzbedingungen bleiben maßgeblich. Eine auswählbare Quellenliste und
+eine Darstellung unvollständiger Originalfelder sind zusätzliche
+Learning-Projektionen; sie dürfen nicht durch Abschwächen der bestehenden
+Monitoring-Eignungsprüfung entstehen.
+
+**Erhaltener Quellenvertrag:**
+
+- Auswahl anhand vorhandener verständlicher Ausgaben-/Instrumentdaten;
+  technische IDs, B, Puffer, Tickgröße, IV, Zins, FX, Kalenderlisten und
+  erfundene Ersatzwerte werden nicht beim Nutzer abgefragt.
+- Der Read bindet exakte Quellenversion, Workspace und Instrumente. Eine
+  historisch explizit gewählte Version wird nicht durch `latest` ersetzt;
+  ihre inzwischen erfolgte Ablösung bleibt sichtbar. Eine normale
+  Auswahlliste darf nur tatsächlich bestätigte, entsprechend bezeichnete
+  Quellen anbieten.
+- Ausgabedatum und seine Datumspräzision, Versionsbezug, Dateiname,
+  Dateiprüfwert und vorhandene Importherkunft bleiben nachvollziehbar.
+  `DATE_ONLY` wird nicht zur erfundenen Intraday-Veröffentlichungszeit.
+- Einstieg/Referenz, Stopps, Ziele, vorhandene GD50/GD200 und Währungen werden
+  als Originalwerte auf getrennten Preisachsen gezeigt. Für GD-Werte braucht
+  der Learning-Read eine additive, herkunftsgeprüfte Projektion; der heutige
+  `SourcePriceMarks`-Vertrag liefert diese Werte noch nicht.
+- Fehlende, nicht endliche oder widersprüchliche Werte erhalten einen
+  konkreten Nichtverfügbarkeitsgrund. Eine unvollständige Quellenansicht
+  erhält dadurch keine Monitoring-Eignung. Keine Marktpreis-, Tick-,
+  Split-, FX- oder Kalenderannahme repariert die Originalquelle.
+- Die Antwort enthält ausschließlich benötigte strukturierte Marken und
+  Herkunft, keine Artikelvolltexte, PDFs, Brokerbelege oder privaten
+  Rohdatenarchive. Ein Quellenfehler, Lesefehler, fehlende Berechtigung und
+  eine tatsächlich leere Auswahl bleiben unterscheidbar.
+
+**Erhaltene historische Rechenbedeutung:** Das alte
+[`Levels.reward_risk`](https://github.com/burckhju/trading-workspace/blob/bad00a420f56994216ad1def6a580b00b0f5772f/backend/app/features/trade_plan/domain/hebeltrader.py)
+definiert je belegter Preisachse das Quellen-CRV als
+`(((T1 + T2) / 2) - E) / (E - S)`, mit den Originalwerten
+`0 < S < E < T1 < T2`. Das ist ein 50/50-Bruttoszenario vor Kosten und
+Slippage. `E` ist der veröffentlichte Referenzwert, kein aktueller
+ausführbarer Ask. Es ist weder Erwartungswert noch Erfolgswahrscheinlichkeit
+und bestätigt keine tatsächlich erfolgte Teilveräußerung.
+
+Die bereits vorgeschlagene Diagnose `2*T1-T2` gegenüber GD200 bleibt
+ausdrücklich eine getrennte Quellen-/Banddiagnose. Die alte relative
+Abweichung `abs((2*T1-T2)-GD200)/GD200` und ihre damalige
+Mehr-als-2-%-Kennzeichnung sind keine rekonstruierte Verlagsformel,
+kein Zielkorrekturauftrag und nicht die B07-Einstiegsprüfung.
+Fehlender GD200 sperrt nur diese Diagnose, nicht ein aus vollständig belegten
+Originalmarken berechenbares Quellen-CRV. Originaleinheiten und
+Umrechnungshinweise bleiben erhalten; eine mathematische Einheitsumrechnung
+belegt keine historische Split- oder Produktskalenqualifikation.
+
+**Abnahme des späteren kleinen Implementierungsschnitts:**
+
+1. Zwei Quellen-/Instrumentachsen mit unterschiedlichen Währungen bleiben
+   getrennt; die Berechnung verwendet ausschließlich die ausgewählte,
+   bestätigte Version und geordnete endliche Originalmarken derselben Achse.
+2. Fremder Workspace, falsches Produkt/Basiswert, unbestätigter Import,
+   abweichende angenommene Version, veränderte Rohmarken und falsche
+   Datei-/Batch-/Hashbindung geben weder fremde Daten noch ein nutzbares
+   Quellen-CRV frei. Ein unbekannter Versionsbezug führt zu keinem
+   automatischen Wechsel auf eine jüngere Empfehlung.
+3. Fehlender GD200 lässt ein ansonsten berechenbares Quellen-CRV erhalten;
+   fehlender Stop, ungeklärte Einheit, nicht endliche Zahl oder
+   widersprüchliche Marken ergeben keine erfundene Zahl. Artikeltext wird
+   auch in Fehlerantworten nicht ausgegeben.
+4. Eine inzwischen abgelöste ausdrücklich gewählte historische Version
+   bleibt mit ihrer Herkunft und Ablösung erkennbar. Ausgabedatum und
+   Importzeit werden nicht als aktuelle Kurszeit ausgegeben.
+5. Leere Auswahl, Readfehler, Seitenwechsel, Wechsel des Basiswerts oder der
+   Ausgabe sowie verspätete Antworten zeigen keinen fremden oder veralteten
+   Auswahlzustand. Die vorhandenen UI-Hinweis-/Readverträge werden verwendet.
+6. Der Aufruf löst keine Providerabfrage, Persistenz-/Importänderung,
+   Plananlage, Freigabe, Ausführung oder Meldung aus. Er gibt kein aktuelles
+   `eligible`-Signal und keine Allokations-/Managementempfehlung aus.
+   Der spätere Code benötigt eigene aktuelle Backend-/Frontend-/API- und
+   gegebenenfalls Browsernachweise sowie die regulären CI-Gates seines Heads.
+
+**Gesondert erhaltene Restanforderungen:** Aktuelle 50/50-Ask-CRV-/
+Einstiegsvorschau, die separate B07-Grenzfallprüfung unter/bei/über 2 %,
+belegte Zielhistorie, fundamentaler Review und explizite Planerzeugung
+bleiben bei den vorhandenen Plan-/Learning-/Marktdatenownern offen.
+Auch theoretische Call-Szenarien einschließlich des früheren FX-Umfangs
+sind nicht durch diesen Read oder das vorhandene gleichwährungsgebundene
+BSM-Modell erledigt. Die späte 0,5-Allokation des rekonstruierten Entwurfs
+wird nicht in die bestätigte Positionsbaseline übernommen; B08 bleibt
+ausgeschlossen. Beim Management bleiben Zieltreffer, Meldungsbekanntgabe
+und tatsächlicher SELL verschiedene Tatsachen. Kalender, Schutzboden/B06
+und vollständiger Meldungslebenszyklus folgen dem bestehenden
+[Integrationsvertrag](HEBELTRADER_MONITORING_INTEGRATION_CONTRACT.md).
+
+Der alte PR kann nach dauerhafter Integration dieser Anforderungssicherung
+als technisch überholte Implementierungsform geschlossen werden. Der
+Aufgabenstatus bleibt im [Product Backlog](../planning/PRODUCT_BACKLOG.md#pr-abgleich); eine Schließung ist kein
+Implementierungs-, Quellenqualifikations-, Aktivierungs- oder Betriebsnachweis.
