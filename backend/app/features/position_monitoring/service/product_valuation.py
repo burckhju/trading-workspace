@@ -122,6 +122,31 @@ class ProductPositionValuation:
     quote_acquisition_reason: str | None = None
 
 
+def matches_closed_gettex_pause(
+    value: ProductPositionValuation, outcome: QuoteAcquisitionResult
+) -> bool:
+    """The active preflight and subsequent passive read must show the same old BID."""
+    stored = outcome.attempts[0] if len(outcome.attempts) == 1 else None
+    return bool(
+        outcome.status == "UNSUITABLE"
+        and outcome.purpose == "INDICATIVE_RULE"
+        and outcome.reason == "GETTEX_SCHEDULED_CLOSURE_LAST_AVAILABLE_QUOTE"
+        and value.status is ProductValuationStatus.LAST_AVAILABLE
+        and value.reason == outcome.reason
+        and value.source_selection_status == "SELECTED"
+        and stored is not None
+        and stored.phase == "STORED"
+        and value.trade_id == outcome.trade_id
+        and value.position_id == outcome.position_id
+        and value.selected_source == stored.source == "GETTEX_DELAYED"
+        and value.quote_listing_id == stored.listing_id
+        and (value.quote_original_bid_at or value.quote_observed_at) == stored.observed_at
+        and value.quote_retrieved_at == stored.retrieved_at
+        and value.bid == stored.bid
+        and value.currency == stored.currency
+    )
+
+
 def matches_acquired_quote(
     value: ProductPositionValuation, outcome: QuoteAcquisitionResult
 ) -> bool:
@@ -896,8 +921,19 @@ class ProductPositionValuationService:
             retrieved_at=assessed_at,
             max_age_seconds=max_age,
             trading_status=quote.trading_status,
+            gettex_delayed=selected_result.provider is MarketDataProvider.GETTEX_DELAYED
+            and quote.venue_mic in {"MUND", "MUNC"},
         )
-        value = replace(value, freshness_policy=self._freshness_policy.policy_version)
+        value = replace(
+            value,
+            freshness_policy=(
+                "GETTEX_WARRANT_CLOSED_DAY_2026_2027_V1"
+                if freshness is QuoteFreshness.LAST_AVAILABLE
+                and selected_result.provider is MarketDataProvider.GETTEX_DELAYED
+                and quote.trading_status in {None, "UNKNOWN"}
+                else self._freshness_policy.policy_version
+            ),
+        )
         if freshness is QuoteFreshness.STALE:
             return replace(
                 value,
@@ -909,7 +945,12 @@ class ProductPositionValuationService:
             return replace(
                 value,
                 status=ProductValuationStatus.LAST_AVAILABLE,
-                reason="MARKET_CLOSED_LAST_AVAILABLE_QUOTE",
+                reason=(
+                    "GETTEX_SCHEDULED_CLOSURE_LAST_AVAILABLE_QUOTE"
+                    if selected_result.provider is MarketDataProvider.GETTEX_DELAYED
+                    and quote.trading_status in {None, "UNKNOWN"}
+                    else "MARKET_CLOSED_LAST_AVAILABLE_QUOTE"
+                ),
                 valuation_usable=True,
                 market_value=market_value,
                 analysis_warning="OUTDATED_QUOTE_INDICATIVE_ANALYSIS_ONLY",

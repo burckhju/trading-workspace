@@ -569,3 +569,30 @@ async def test_gettex_discovery_rate_limit_waits_without_claiming_no_match():
     assert value.jobs[key]["reason"] == "GETTEX_DISCOVERY_RATE_LIMITED"
     assert value.jobs[key]["retry_after_seconds"] == 7150
     assert (value.jobs[key]["next_run_at"] - value.jobs[key]["checked_at"]).total_seconds() == 7150
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize(
+    "reason",
+    ["GETTEX_DELAYED_LAST_SESSION_FILE_NOT_AVAILABLE", "GETTEX_DISCOVERY_LAST_SESSION_NO_MATCH"],
+)
+async def test_gettex_closed_day_discovery_stays_pending_with_bounded_retry(monkeypatch, reason):
+    value = runtime()
+    item = RefreshInstrument(uuid4(), "Synthetic", "DE000SYN0013")
+    key = f"GETTEX_MAPPING:{item.id}:{item.isin}"
+    isins = frozenset({item.isin})
+    discovery = AsyncMock(return_value={"status": "DEFERRED", "reason": reason})
+    monkeypatch.setattr(module, "discover_gettex_route", discovery)
+    # The pending request must not be deleted or acknowledged as a mapping.
+    value.container = SimpleNamespace(database=None, settings=value.container.settings)
+
+    async def operation():
+        return await value._configure_gettex(item, isins)
+
+    await value._job(key, item, 300, operation)
+    await value._job(key, item, 300, operation)
+    discovery.assert_awaited_once()
+    assert value.jobs[key]["status"] == "DEFERRED"
+    assert value.jobs[key]["reason"] == reason
+    assert value.jobs[key]["retry_after_seconds"] == 3600
+    assert value._due[key] == 4600

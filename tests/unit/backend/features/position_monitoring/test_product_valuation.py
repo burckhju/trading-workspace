@@ -630,3 +630,35 @@ async def test_changed_bound_mapping_fails_closed_before_quote_read() -> None:
     assert result.reason == "POSITION_QUOTE_SOURCE_MAPPING_CHANGED"
     assert result.selected_source == "EODHD"
     assert provider.calls == 0
+
+
+@pytest.mark.asyncio
+async def test_gettex_last_session_value_over_christmas_does_not_invent_closed_status():
+    trade, position, evaluation, listing = _context()
+    observed = datetime(2026, 12, 23, 20, 45, tzinfo=UTC)
+    assessed = datetime(2026, 12, 27, 9, tzinfo=UTC)
+    raw = _quote_result(
+        listing_id=listing.id,
+        observed_at=observed,
+        retrieved_at=assessed,
+        trading_status="UNKNOWN",
+    )
+    raw = replace(
+        raw,
+        provider=MarketDataProvider.GETTEX_DELAYED,
+        data=replace(raw.data, venue_mic="MUND"),
+    )
+    service = ProductPositionValuationService(
+        database=_Database(
+            _Session(trade=trade, position=position, evaluation=evaluation, listing=listing)
+        ),
+        quote_provider=_Provider(raw),
+    )
+    value = await service.for_trade(trade.id)
+    assert value.status is ProductValuationStatus.LAST_AVAILABLE
+    assert value.reason == "GETTEX_SCHEDULED_CLOSURE_LAST_AVAILABLE_QUOTE"
+    assert value.quote_observed_at == observed and value.trading_status == "UNKNOWN"
+    assert value.analysis_market_value == Decimal(
+        "25.00"
+    ) and value.analysis_unrealized_gross_pnl == Decimal("5.00")
+    assert value.execution_usable is False

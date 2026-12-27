@@ -7,6 +7,8 @@ from datetime import date, datetime, time, timedelta
 from enum import StrEnum
 from zoneinfo import ZoneInfo
 
+from app.features.market_data.domain.gettex_sessions import gettex_last_session_bid
+
 
 class QuoteFreshness(StrEnum):
     FRESH = "FRESH"
@@ -31,10 +33,24 @@ class TradingSessionFreshnessPolicy:
         retrieved_at: datetime,
         max_age_seconds: int,
         trading_status: str | None,
+        gettex_delayed: bool = False,
     ) -> QuoteFreshness:
         age_seconds = (retrieved_at - observed_at).total_seconds()
         if age_seconds <= max_age_seconds:
             return QuoteFreshness.FRESH
+        # gettex's delayed files do not report an original market status. The
+        # dated venue calendar is enough for display qualification, not evidence
+        # of an instrument's trading status or an executable/usable rule BID.
+        if (
+            gettex_delayed
+            and trading_status in {None, "UNKNOWN"}
+            and gettex_last_session_bid(
+                observed_at=observed_at,
+                as_of=retrieved_at,
+                max_age_seconds=max_age_seconds,
+            )
+        ):
+            return QuoteFreshness.LAST_AVAILABLE
         if trading_status != "CLOSED":
             return QuoteFreshness.STALE
 

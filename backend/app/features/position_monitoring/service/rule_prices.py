@@ -7,6 +7,7 @@ from typing import Protocol
 from uuid import UUID, uuid4
 
 from app.features.market_data.domain.enums import QualityStatus
+from app.features.market_data.domain.gettex_sessions import gettex_last_session_bid
 from app.features.market_data.service.contracts import LatestCompletedDailyPriceProvider
 from app.features.market_data.service.types import LatestDailyPriceRequest
 from app.features.position_monitoring.domain.models import (
@@ -55,7 +56,22 @@ async def rule_price(
         if products is None:
             return RulePriceResult("MISSING", "WARRANT_QUOTE_PROVIDER_UNAVAILABLE")
         value = await products.for_trade(subject.trade_id)
-        if value is None or not value.monitoring_usable or value.reference_price is None:
+        expected_pause = (
+            value is not None
+            and value.status is ProductValuationStatus.LAST_AVAILABLE
+            and value.reason == "GETTEX_SCHEDULED_CLOSURE_LAST_AVAILABLE_QUOTE"
+            and value.quote_acquisition_usable is False
+            and value.quote_acquisition_reason == value.reason
+            and value.source_selection_status == "SELECTED"
+            and value.selected_source == "GETTEX_DELAYED"
+            and value.quote_venue_mic in {"MUND", "MUNC"}
+            and value.trading_status in {None, "UNKNOWN"}
+        )
+        if (
+            value is None
+            or (not value.monitoring_usable and not expected_pause)
+            or value.reference_price is None
+        ):
             return RulePriceResult("MISSING", value.reason if value else "NO_USABLE_WARRANT_QUOTE")
         if (
             value.trade_id != subject.trade_id
@@ -94,6 +110,14 @@ async def rule_price(
             return RulePriceResult("ERROR", "INVALID_QUOTE_TIMESTAMP")
         if value.max_quote_age_seconds is None or value.max_quote_age_seconds < 0:
             return RulePriceResult("BLOCKED", "WARRANT_RULE_AGE_LIMIT_REQUIRED")
+        if expected_pause and gettex_last_session_bid(
+            observed_at=observed_at,
+            as_of=assessment_at,
+            max_age_seconds=value.max_quote_age_seconds,
+        ):
+            # Expected pause, not a successful rule observation. All ordinary
+            # identity, BID and original-clock requirements above still apply.
+            return RulePriceResult("DEFERRED", value.reason)
         if (
             value.status in {ProductValuationStatus.STALE, ProductValuationStatus.LAST_AVAILABLE}
             or (assessment_at - observed_at).total_seconds() > value.max_quote_age_seconds

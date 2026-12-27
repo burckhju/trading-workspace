@@ -11,8 +11,12 @@ import httpx
 import pytest
 from sqlalchemy import select
 from sqlalchemy.orm import Session
-from tests.unit.backend.features.market_data import test_retained_quotes as retained_fixtures
-from tests.unit.backend.features.position_monitoring import test_product_valuation as pv_test
+from tests.unit.backend.features.market_data import (
+    test_retained_quotes as retained_fixtures,
+)
+from tests.unit.backend.features.position_monitoring import (
+    test_product_valuation as pv_test,
+)
 
 from app.core.config.gettex import GettexDelayedSettings
 from app.features.market.persistence.models import TradingVenueModel
@@ -22,6 +26,7 @@ from app.features.market_data.persistence.models import (
     WarrantQuoteObservationModel,
 )
 from app.features.market_data.service.errors import (
+    MarketDataAuthorizationError,
     MarketDataNotFoundError,
     MarketDataUnavailableError,
 )
@@ -43,6 +48,7 @@ context = retained_fixtures.context
 PROVIDER = MarketDataProvider.GETTEX_DELAYED
 ERROR = "GETTEX_DELAYED_RECENT_FILE_NOT_AVAILABLE"
 FRIDAY = datetime(2026, 9, 25, 19, 14, tzinfo=UTC)
+MONDAY = datetime(2026, 9, 28, 19, 15, tzinfo=UTC)
 SUNDAY = datetime(2026, 9, 27, 19, 15, tzinfo=UTC)
 
 
@@ -76,7 +82,7 @@ def gettex_context(context):
         ),
     )
     c.provider.get_warrant_listing_quote.return_value = c.result
-    c.request = replace(c.request, as_of=SUNDAY)
+    c.request = replace(c.request, as_of=MONDAY)
     return c
 
 
@@ -151,6 +157,13 @@ async def test_selected_gettex_retains_history_across_restart_and_reports_error(
             "read_quote_identity",
             AsyncMock(return_value=SimpleNamespace(key="verified-gettex")),
         )
+
+        class MondayClock(datetime):
+            @classmethod
+            def now(cls, tz=None):
+                return MONDAY.astimezone(tz) if tz else MONDAY.replace(tzinfo=None)
+
+        monkeypatch.setattr(pv_test.valuation_module, "datetime", MondayClock)
         value = await ProductPositionValuationService(
             database=pv_test._Database(
                 pv_test._Session(
@@ -467,7 +480,7 @@ async def test_selected_gettex_deferred_refresh_preserves_history_then_recovers(
         assert recovered.selected_source == PROVIDER.value
         assert recovered.result.data.bid == Decimal("0.04")
         assert recovered.result.data.ask == Decimal("0.15")
-        assert recovered.result.data.observed_at == SUNDAY - timedelta(minutes=5) + timedelta(
+        assert recovered.result.data.observed_at == MONDAY - timedelta(minutes=5) + timedelta(
             microseconds=1
         )
         assert recovered.result.data.isin == c.result.data.isin
@@ -480,3 +493,47 @@ async def test_selected_gettex_deferred_refresh_preserves_history_then_recovers(
             assert saved["data"]["bid"] == "0.04"
             assert saved["data"]["refresh_error"] is None
     fallback.get_warrant_listing_quote.assert_not_awaited()
+
+
+@pytest.mark.asyncio
+async def test_weekend_missing_closing_files_are_bounded_and_distinct(gettex_context, monkeypatch):
+    c = gettex_context
+    requests = []
+    clock = [1000.0]
+    monkeypatch.setattr(gettex_module, "monotonic", lambda: clock[0])
+
+    def reply(request):
+        requests.append(str(request.url))
+        return httpx.Response(404)
+
+    async with httpx.AsyncClient(transport=httpx.MockTransport(reply)) as client:
+        adapter = missing_files_adapter(c, client, monkeypatch)
+        for elapsed in (0, 300, 1800):
+            clock[0] = 1000 + elapsed
+            with pytest.raises(
+                MarketDataUnavailableError,
+                match="GETTEX_DELAYED_LAST_SESSION_FILE_NOT_AVAILABLE",
+            ):
+                await adapter.get_warrant_listing_quote(replace(c.request, as_of=SUNDAY))
+        assert len(requests) == 3
+        assert requests[0].endswith("pretrade.20260925.20.00.mund.csv.gz")
+        # The next trading day is not blocked by historical file misses.
+        with pytest.raises(MarketDataUnavailableError, match=ERROR):
+            await adapter.get_warrant_listing_quote(c.request)
+        assert len(requests) == 6
+
+
+@pytest.mark.asyncio
+async def test_weekend_forbidden_is_not_an_expected_closure(gettex_context, monkeypatch):
+    c = gettex_context
+    requests = []
+
+    def reply(request):
+        requests.append(request)
+        return httpx.Response(403)
+
+    async with httpx.AsyncClient(transport=httpx.MockTransport(reply)) as client:
+        adapter = missing_files_adapter(c, client, monkeypatch)
+        with pytest.raises(MarketDataAuthorizationError, match="GETTEX_DELAYED_ACCESS_FORBIDDEN"):
+            await adapter.get_warrant_listing_quote(replace(c.request, as_of=SUNDAY))
+    assert len(requests) == 1

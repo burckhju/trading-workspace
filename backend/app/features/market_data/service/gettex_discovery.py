@@ -13,8 +13,12 @@ from sqlalchemy.ext.asyncio import AsyncSession
 from app.features.market.contracts import is_canonical_isin
 from app.features.market.persistence.models import CurrencyModel, IssuerModel, TradingVenueModel
 from app.features.market_data.domain.enums import MappingStatus, MarketDataProvider
+from app.features.market_data.domain.gettex_sessions import (
+    gettex_closed_day_last_session_close,
+)
 from app.features.market_data.persistence.models import WarrantProviderMappingModel
 from app.features.market_data.persistence.quote_identity import read_quote_identity
+from app.features.market_data.service.errors import MarketDataUnavailableError
 from app.features.market_data.service.types import WarrantQuoteRequest
 from app.features.product.domain.models import ProductFamily, WarrantLifecycle
 from app.features.product.persistence.models import WarrantListingModel, WarrantModel
@@ -173,13 +177,25 @@ async def discover_gettex_route(
             return before
         isin = before.isin
     assert isin is not None
-    evidence = await container.gettex.discover_route(
-        workspace_id,
-        isin,
-        as_of=datetime.now(UTC),
-        discovery_isins=discovery_isins,
-    )
+    as_of = datetime.now(UTC)
+    closed = gettex_closed_day_last_session_close(as_of) is not None
+    try:
+        evidence = await container.gettex.discover_route(
+            workspace_id,
+            isin,
+            as_of=as_of,
+            discovery_isins=discovery_isins,
+        )
+    except MarketDataUnavailableError as exc:
+        if closed and str(exc) == "GETTEX_DELAYED_LAST_SESSION_FILE_NOT_AVAILABLE":
+            return {"status": "DEFERRED", "reason": str(exc)}
+        raise
     if isinstance(evidence, str):
+        if closed and evidence == "GETTEX_DISCOVERY_NO_MATCH":
+            return {
+                "status": "DEFERRED",
+                "reason": "GETTEX_DISCOVERY_LAST_SESSION_NO_MATCH",
+            }
         return _skipped(evidence)
     if evidence.isin != isin or evidence.mic not in {"MUND", "MUNC"}:
         return _skipped("GETTEX_DISCOVERY_EVIDENCE_MISMATCH")

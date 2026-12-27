@@ -64,6 +64,8 @@ function reasonText(reason: string): string {
       return 'Auswertung und Überwachung verwenden den verfügbaren Handels- oder Schlusskurs. Dieser Referenzkurs ist kein aktuelles Kauf- oder Verkaufsangebot. Stop und Target werden auf der für die jeweilige Regel festgelegten Instrument- und Währungsbasis geprüft.';
     case 'WARRANT_QUOTE_STALE':
       return 'Der letzte Produktkurs ist zu alt für eine belastbare aktuelle Depotbewertung. Eine indikative Analyse zum letzten verfügbaren Kurs bleibt möglich.';
+    case 'GETTEX_SCHEDULED_CLOSURE_LAST_AVAILABLE_QUOTE':
+      return 'Laut gettex-Handelskalender ist heute kein Handel vorgesehen. Angezeigt wird der letzte belegte Geldkurs aus der vorigen Sitzung, nur zur Depotbewertung. Der Instrumentmarktstatus bleibt unbekannt.';
     case 'MARKET_CLOSED_LAST_AVAILABLE_QUOTE':
       return 'Der Handel ist geschlossen. Angezeigt wird der letzte plausible Kurs der vorherigen Handelssitzung; die Bewertung ist indikativ.';
     case 'WARRANT_QUOTE_TIME_INCONSISTENT':

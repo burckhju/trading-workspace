@@ -24,6 +24,7 @@ from app.features.position_monitoring.service.product_valuation import (
     ProductPositionValuation,
     ProductPositionValuationService,
     matches_acquired_quote,
+    matches_closed_gettex_pause,
 )
 from app.features.position_monitoring.service.quote_preflight import PositionQuotePreflightReader
 from app.features.position_monitoring.service.quote_runtime import build_warrant_quote_resolver
@@ -234,6 +235,12 @@ class AcquiringProductValuations:
             value is not None
             and outcome.status == "USABLE"
             and not matches_acquired_quote(value, outcome)
+        ):
+            outcome = replace(outcome, status="BLOCKED", reason="WARRANT_QUOTE_ACQUISITION_CHANGED")
+        if (
+            value is not None
+            and outcome.reason == "GETTEX_SCHEDULED_CLOSURE_LAST_AVAILABLE_QUOTE"
+            and not matches_closed_gettex_pause(value, outcome)
         ):
             outcome = replace(outcome, status="BLOCKED", reason="WARRANT_QUOTE_ACQUISITION_CHANGED")
         if value is not None:

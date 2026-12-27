@@ -70,6 +70,37 @@ describe('MonitoringRuntimePanel', () => {
     expect(screen.queryByText(/Beobachtet: 0.5/)).not.toBeInTheDocument();
   });
 
+  it('shows scheduled closure as a paused rule, not a checked price or data failure', async () => {
+    vi.mocked(alertApiClient.monitoringRuntime).mockResolvedValue({
+      ...value,
+      last_result: {
+        positions_seen: 1,
+        positions_checked: 0,
+        rules_evaluated: 0,
+        deferred_market_closed: 1,
+      },
+      last_rule_checks: [
+        {
+          trade_id: 'target-trade',
+          rule_key: 'CURRENT_STOP',
+          basis: 'WARRANT',
+          threshold: '1',
+          currency: 'EUR',
+          status: 'DEFERRED',
+          reason: 'GETTEX_SCHEDULED_CLOSURE_LAST_AVAILABLE_QUOTE',
+        },
+      ],
+    });
+    render(<MonitoringRuntimePanel tradeId="target-trade" />);
+    expect(
+      await screen.findByText('Prüfung aktiv · Kursregeln am handelsfreien Tag zurückgestellt'),
+    ).toBeVisible();
+    expect(screen.getByText(/Nicht geprüft · Handelsfreier Tag/)).toBeVisible();
+    expect(
+      screen.queryByText(/Daten- oder Regelfehler im letzten Durchlauf/),
+    ).not.toBeInTheDocument();
+  });
+
   it('updates the saved monitoring result without a click or an activation command', async () => {
     vi.useFakeTimers();
     vi.mocked(alertApiClient.monitoringRuntime)

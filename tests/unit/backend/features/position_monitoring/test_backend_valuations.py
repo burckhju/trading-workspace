@@ -1,7 +1,7 @@
 import json
 from copy import deepcopy
 from dataclasses import asdict, replace
-from datetime import timedelta
+from datetime import UTC, datetime, timedelta
 from decimal import Decimal
 from types import SimpleNamespace
 from unittest.mock import AsyncMock
@@ -25,6 +25,7 @@ from app.features.position_monitoring.backend_valuations import (
     BackendProductValuations,
     backend_origin,
 )
+from app.features.position_monitoring.service.product_valuation import ProductValuationStatus
 from app.features.position_monitoring.service.rule_prices import (
     CycleProductValuations,
     rule_price,
@@ -658,3 +659,53 @@ def test_cli_detail_output_marks_cache_context_and_exposes_missing_reasons(monke
     assert output["subject_errors"] == 0
     assert output["product_valuations"][0]["reason"] == "FRANKFURT_REQUEST_THROTTLED"
     assert output["rule_checks"] == []
+
+
+@pytest.mark.parametrize("changed", [False, True])
+async def test_remote_closed_day_pause_requires_same_stored_observation(changed):
+    reason = "GETTEX_SCHEDULED_CLOSURE_LAST_AVAILABLE_QUOTE"
+    observed = datetime(2026, 12, 23, 20, 45, tzinfo=UTC)
+    retrieved = observed + timedelta(minutes=15)
+    data = qualified_payload(
+        selected_source="GETTEX_DELAYED",
+        quote_provider=MarketDataProvider.GETTEX_DELAYED,
+        quote_venue_mic="MUND",
+        trading_status="UNKNOWN",
+        source_selection_status="SELECTED",
+        status=ProductValuationStatus.LAST_AVAILABLE,
+        reason=reason,
+        quote_observed_at=observed,
+        quote_original_bid_at=None,
+        quote_retrieved_at=retrieved,
+    )
+    acquired = acquisition_payload(
+        data,
+        purpose=QuotePurpose.INDICATIVE_RULE,
+        status="UNSUITABLE",
+        reason=reason,
+        selected_source=None,
+        listing_id=None,
+        stored_bid_suitable=False,
+        attempts=[
+            {
+                "source": "GETTEX_DELAYED",
+                "listing_id": data["quote_listing_id"],
+                "phase": "STORED",
+                "status": "UNSUITABLE",
+                "reasons": ["WARRANT_QUOTE_STALE"],
+                "observed_at": data["quote_observed_at"],
+                "retrieved_at": data["quote_retrieved_at"],
+                "bid": data["bid"],
+                "currency": data["currency"],
+            }
+        ],
+    )
+    if changed:
+        data["bid"] = "0.25"
+    calls = []
+    async with command_client(acquired, data, calls) as client:
+        value = await BackendProductValuations(
+            client, purpose=QuotePurpose.INDICATIVE_RULE
+        ).for_trade(SUBJECT.trade_id)
+    assert value.monitoring_usable is False and value.quote_acquisition_usable is False
+    assert value.reason == ("WARRANT_QUOTE_ACQUISITION_CHANGED" if changed else reason)

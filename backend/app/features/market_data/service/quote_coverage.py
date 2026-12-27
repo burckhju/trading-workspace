@@ -283,6 +283,20 @@ class QuoteCoverageService:
         now: datetime,
         attempt: dict[str, Any],
     ) -> RouteCoverage:
+        # A deferred retrieval on a known non-trading day is not an outage.
+        # Prior failure history remains in job diagnostics. A missing original
+        # observation still stays missing, not qualified by the waiting state.
+        expected_closure = (
+            row.provider == "GETTEX_DELAYED"
+            and attempt.get("status") == "DEFERRED"
+            and attempt.get("refresh_error")
+            in {None, "GETTEX_DELAYED_LAST_SESSION_FILE_NOT_AVAILABLE"}
+            and attempt.get("reason")
+            in {
+                "GETTEX_MARKET_CLOSED_LAST_AVAILABLE",
+                "GETTEX_DELAYED_LAST_SESSION_FILE_NOT_AVAILABLE",
+            }
+        )
         values: dict[str, Any] = {
             "provider": row.provider,
             "listing_id": row.listing_id,
@@ -296,8 +310,12 @@ class QuoteCoverageService:
             "configured": configured,
             "route_reason": row.route_reason,
             "observation_status": "NO_VERIFIED_OBSERVATION",
-            "refresh_error": _code(attempt.get("refresh_error"))
-            or (_code(attempt.get("reason")) if attempt.get("status") != "AVAILABLE" else None),
+            "refresh_error": (
+                None
+                if expected_closure
+                else _code(attempt.get("refresh_error"))
+                or (_code(attempt.get("reason")) if attempt.get("status") != "AVAILABLE" else None)
+            ),
         }
         if not configured or not product.active or row.identity_key is None:
             return RouteCoverage(**{**values, "observation_status": "ROUTE_UNAVAILABLE"})

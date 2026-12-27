@@ -16,6 +16,7 @@ from tests.integration.backend.test_trade_capture_safety import BASE, purchase
 from tests.integration.backend.test_usd_chf_currency_references import _migrate, _product_payload
 
 from app.core.config import Settings
+from app.features.market_data.domain.gettex_sessions import gettex_closed_day_last_session_close
 from app.features.market_data.persistence.models import (
     WarrantProviderMappingModel,
     WarrantQuoteObservationModel,
@@ -166,6 +167,7 @@ def test_saved_warrants_resume_after_opt_in_and_source_failure_and_hsbc_review_s
 
         # Keep both passes in the same published quarter even across a wall-clock boundary.
         sample_at = datetime.now(UTC)
+        last_session_close = gettex_closed_day_last_session_close(sample_at)
         file_names = container.gettex._candidate_file_names
         monkeypatch.setattr(
             container.gettex, "_candidate_file_names", lambda _at, mic: file_names(sample_at, mic)
@@ -272,7 +274,21 @@ def test_saved_warrants_resume_after_opt_in_and_source_failure_and_hsbc_review_s
                     assert detail.status_code == 200, detail.text
                     (product,) = detail.json()["items"]
                     (route,) = product["routes"]
-                    assert product["coverage"] == "BID_WITHIN_AGE_BUDGET"
+                    # The synthetic feed returns the exact requested file. On a
+                    # holiday the adapter now requests the last session, not a
+                    # fictitious current-day file. Coverage must remain historical.
+                    assert product["coverage"] == (
+                        "HISTORICAL_BID_ONLY"
+                        if last_session_close is not None
+                        else "BID_WITHIN_AGE_BUDGET"
+                    )
+                    window = parse_file_window(served_files["MUND"][0])
+                    assert datetime.fromisoformat(route["observed_at"]) == (
+                        window.ends_at - timedelta(seconds=2)
+                    )
+                    if last_session_close is not None:
+                        assert window.ends_at == last_session_close
+                        assert route["observation_status"] == "OLDER_BID"
                     assert route["route_reason"] == "ROUTE_IDENTITY_VERIFIED"
                     assert (route["provider_identity"], route["mic"], route["currency"]) == (
                         isin,
@@ -323,7 +339,9 @@ def test_saved_warrants_resume_after_opt_in_and_source_failure_and_hsbc_review_s
                 assert replay["mapping_id"] == report[SYNTHETIC_ISINS[0]]["mapping_id"]
                 for isin in SYNTHETIC_ISINS:
                     row = report[isin]
-                    assert row["source_health"] == "FRESH_QUOTE", row
+                    assert row["source_health"] == (
+                        "LAST_AVAILABLE" if last_session_close is not None else "FRESH_QUOTE"
+                    ), row
                     assert (row["selected_provider"], row["mic"], row["currency"]) == (
                         "GETTEX_DELAYED",
                         "MUND",

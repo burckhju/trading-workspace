@@ -17,6 +17,7 @@ from time import monotonic
 from typing import Protocol
 from uuid import UUID, uuid4
 
+from app.features.market_data.domain.gettex_sessions import gettex_last_session_bid
 from app.features.market_data.domain.models import WarrantQuoteSnapshot
 from app.features.market_data.service.types import MarketDataResult, WarrantQuoteRequest
 from app.features.position_monitoring.service.quote_sources import (
@@ -235,6 +236,42 @@ class TargetedQuoteAcquisition:
             attempts.append(attempt)
             if attempt.status == "USABLE":
                 return self._success(purpose, routes, attempts, 0)
+            # The purpose-specific preflight and current-route qualification
+            # above must have accepted everything except age. Do not mask missing
+            # product documents, unit/currency/venue conflicts or provider errors.
+            quote = resolution.result.data if resolution.result is not None else None
+            if (
+                purpose == "INDICATIVE_RULE"
+                and len(routes) == 1
+                and route.provider == "GETTEX_DELAYED"
+                and attempt.status == "UNSUITABLE"
+                and attempt.reasons == ("WARRANT_QUOTE_STALE",)
+                and attempt.observed_at is not None
+                and quote is not None
+                and quote.venue_mic in {"MUND", "MUNC"}
+                and quote.trading_status in {None, "UNKNOWN"}
+                and gettex_last_session_bid(
+                    observed_at=attempt.observed_at,
+                    as_of=self._clock(),
+                    max_age_seconds=min(
+                        3600,
+                        (
+                            quote.max_quote_age_seconds
+                            if quote.max_quote_age_seconds is not None
+                            else 3600
+                        ),
+                    ),
+                )
+            ):
+                return QuoteAcquisitionResult(
+                    purpose,
+                    "UNSUITABLE",
+                    "GETTEX_SCHEDULED_CLOSURE_LAST_AVAILABLE_QUOTE",
+                    self._clock(),
+                    len(routes),
+                    attempts=tuple(attempts),
+                    from_store=True,
+                )
         if not fetch:
             return self._unavailable(purpose, routes, attempts, 0, False)
 

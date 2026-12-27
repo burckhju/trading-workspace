@@ -24,6 +24,9 @@ from app.features.market_data.domain.enums import (
     MarketDataProvider,
     QualityStatus,
 )
+from app.features.market_data.domain.gettex_sessions import (
+    gettex_closed_day_last_session_close,
+)
 from app.features.market_data.domain.models import WarrantQuoteSnapshot
 from app.features.market_data.domain.source_file_evidence import SourceFileEvidence
 from app.features.market_data.persistence.models import WarrantProviderMappingModel
@@ -290,6 +293,7 @@ class GettexDelayedWarrantQuoteAdapter:
             self._failed_until = {
                 key: until for key, until in self._failed_until.items() if monotonic() < until
             }
+            historical = gettex_closed_day_last_session_close(as_of) is not None
             for file_name in self._candidate_file_names(as_of, mic):
                 cached = self._cache.get(cache_key)
                 if (
@@ -323,8 +327,9 @@ class GettexDelayedWarrantQuoteAdapter:
                     )
                     raise
                 if loaded is None:
-                    self._missing_until[missing_key] = (
-                        monotonic() + self._settings.unavailable_retry_seconds
+                    self._missing_until[missing_key] = monotonic() + max(
+                        self._settings.unavailable_retry_seconds,
+                        3600 if historical else 0,
                     )
                     continue
                 self._cache[cache_key] = loaded
@@ -333,15 +338,21 @@ class GettexDelayedWarrantQuoteAdapter:
         # A missing publication window does not invalidate a verified product route.
         # Let the retention boundary disclose the last successful observation.
         raise MarketDataUnavailableError(
-            "GETTEX_DELAYED_RECENT_FILE_NOT_AVAILABLE",
+            (
+                "GETTEX_DELAYED_LAST_SESSION_FILE_NOT_AVAILABLE"
+                if historical
+                else "GETTEX_DELAYED_RECENT_FILE_NOT_AVAILABLE"
+            ),
             provider=MarketDataProvider.GETTEX_DELAYED,
             capability=MarketDataCapability.WARRANT_LISTING_QUOTE,
             retryable=True,
+            retry_after=timedelta(hours=1) if historical else None,
         )
 
     def _candidate_file_names(self, as_of: datetime, mic: str) -> tuple[str, ...]:
+        as_of = as_of.astimezone(UTC)
         quarter_minute = (as_of.minute // 15) * 15
-        latest_end = as_of.astimezone(UTC).replace(
+        latest_end = gettex_closed_day_last_session_close(as_of) or as_of.replace(
             minute=quarter_minute,
             second=0,
             microsecond=0,

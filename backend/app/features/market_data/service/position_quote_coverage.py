@@ -344,6 +344,7 @@ class PositionQuoteCoverageService:
                 route.max_quote_age_seconds if route.max_quote_age_seconds is not None else 3600
             ),
             trading_status=route.trading_status,
+            gettex_delayed=route.provider == "GETTEX_DELAYED" and route.mic in {"MUND", "MUNC"},
         )
         if freshness is QuoteFreshness.FRESH:
             # Preserve the product owner's qualification (including retained errors).

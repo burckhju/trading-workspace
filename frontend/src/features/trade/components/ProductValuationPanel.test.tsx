@@ -262,47 +262,53 @@ describe('ProductValuationPanel', () => {
     expect(screen.queryByText('Unrealized gross P&L')).not.toBeInTheDocument();
   });
 
-  it('shows the previous close as an indicative weekend valuation', async () => {
-    api.productValuation.mockResolvedValue({
-      trade_id: 'trade-1',
-      position_id: 'position-1',
-      status: 'LAST_AVAILABLE',
-      reason: 'MARKET_CLOSED_LAST_AVAILABLE_QUOTE',
-      warrant_listing_id: 'listing-1',
-      symbol: null,
-      bid: '0.24',
-      ask: '0.25',
-      currency: 'EUR',
-      quote_observed_at: '2026-09-11T19:59:13Z',
-      quote_age_seconds: 39120,
-      max_quote_age_seconds: 3600,
-      market_value: '480.00',
-      unrealized_gross_pnl: '-540.00',
-      unrealized_pnl_usable: true,
-      unrealized_pnl_reason: 'COST_BASIS_CURRENCY_MATCHED',
-      selected_source: 'VONTOBEL_MARKETS',
-      valuation_usable: true,
-      execution_usable: false,
-      analysis_usable: true,
-      analysis_warning: 'OUTDATED_QUOTE_INDICATIVE_ANALYSIS_ONLY',
-      analysis_market_value: '480.00',
-      analysis_unrealized_gross_pnl: '-540.00',
-      analysis_unrealized_pnl_usable: true,
-      analysis_unrealized_pnl_reason: 'COST_BASIS_CURRENCY_MATCHED',
-      freshness_policy: 'DE_WARRANT_SESSION_FRESHNESS_V1',
-      source_attempts: [],
-    });
+  it.each(['MARKET_CLOSED_LAST_AVAILABLE_QUOTE', 'GETTEX_SCHEDULED_CLOSURE_LAST_AVAILABLE_QUOTE'])(
+    'shows the previous close as an indicative weekend valuation (%s)',
+    async (reason) => {
+      api.productValuation.mockResolvedValue({
+        trade_id: 'trade-1',
+        position_id: 'position-1',
+        status: 'LAST_AVAILABLE',
+        reason,
+        warrant_listing_id: 'listing-1',
+        symbol: null,
+        bid: '0.24',
+        ask: '0.25',
+        currency: 'EUR',
+        quote_observed_at: '2026-09-11T19:59:13Z',
+        quote_age_seconds: 39120,
+        max_quote_age_seconds: 3600,
+        market_value: '480.00',
+        unrealized_gross_pnl: '-540.00',
+        unrealized_pnl_usable: true,
+        unrealized_pnl_reason: 'COST_BASIS_CURRENCY_MATCHED',
+        selected_source:
+          reason === 'GETTEX_SCHEDULED_CLOSURE_LAST_AVAILABLE_QUOTE'
+            ? 'GETTEX_DELAYED'
+            : 'VONTOBEL_MARKETS',
+        valuation_usable: true,
+        execution_usable: false,
+        analysis_usable: true,
+        analysis_warning: 'OUTDATED_QUOTE_INDICATIVE_ANALYSIS_ONLY',
+        analysis_market_value: '480.00',
+        analysis_unrealized_gross_pnl: '-540.00',
+        analysis_unrealized_pnl_usable: true,
+        analysis_unrealized_pnl_reason: 'COST_BASIS_CURRENCY_MATCHED',
+        freshness_policy: 'DE_WARRANT_SESSION_FRESHNESS_V1',
+        source_attempts: [],
+      });
 
-    render(panel());
+      render(panel());
 
-    expect(await screen.findByText('Letzter verfügbarer Produktkurs')).toBeInTheDocument();
-    expect(screen.getByText('Indikativer Wert (letzter Bid)')).toBeInTheDocument();
-    expect(screen.getByText('Indikativer unrealized gross P&L')).toBeInTheDocument();
-    expect(screen.getByRole('status')).toHaveTextContent(
-      'Letzter verfügbarer Produktkurs – indikative Analyse',
-    );
-    expect(screen.getByText(/keine Freigabe zur Orderausführung/)).toBeInTheDocument();
-  });
+      expect(await screen.findByText('Letzter verfügbarer Produktkurs')).toBeInTheDocument();
+      expect(screen.getByText('Indikativer Wert (letzter Bid)')).toBeInTheDocument();
+      expect(screen.getByText('Indikativer unrealized gross P&L')).toBeInTheDocument();
+      expect(screen.getByRole('status')).toHaveTextContent(
+        'Letzter verfügbarer Produktkurs – indikative Analyse',
+      );
+      expect(screen.getByText(/keine Freigabe zur Orderausführung/)).toBeInTheDocument();
+    },
+  );
 
   it('uses the validated host position to exclude current valuation for a closed position', () => {
     render(
