@@ -234,12 +234,17 @@ def test_saved_warrants_resume_after_opt_in_and_source_failure_and_hsbc_review_s
                             params={"warrant_id": product_id},
                         )
                         assert detail.status_code == 200, detail.text
-                        reason = (
-                            "GETTEX_DISCOVERY_SOURCE_ERROR"
-                            if status == "ERROR"
-                            else "GETTEX_DISCOVERY_RATE_LIMITED"
-                        )
-                        assert reason in detail.json()["items"][0]["discovery_reasons"]
+                        reasons = detail.json()["items"][0]["discovery_reasons"]
+                        outage = "GETTEX_DELAYED_UPSTREAM_UNAVAILABLE"
+                        if status == "ERROR":
+                            assert reasons == [outage]
+                            assert job["reason"] == outage
+                        else:
+                            # The other product waited locally after HTTP 503.
+                            # No second request or HTTP 429 was observed.
+                            assert reasons == ["GETTEX_DELAYED_REQUEST_THROTTLED", outage]
+                            assert job["cause_reason"] == outage
+                            assert job["retry_after_seconds"] == 300
                     assert statuses.count("ERROR") == 1
                     assert statuses.count("DEFERRED") == len(scopes) - 1
                     first = await coverage(client)
@@ -249,7 +254,10 @@ def test_saved_warrants_resume_after_opt_in_and_source_failure_and_hsbc_review_s
                     await runtime.run_once()
                     assert requests == ["MUND"]  # no tight retry loop
                     available = True
-                    clock += runtime.settings.discovery_interval_seconds + 1
+                    clock += 299
+                    await runtime.run_once()
+                    assert requests == ["MUND"]
+                    clock += runtime.settings.discovery_interval_seconds - 299 + 1
                     await runtime.run_once()
                     assert requests == ["MUND", "MUND", "MUNC"]
                     for (product_id, _), isin in zip(scopes, SYNTHETIC_ISINS, strict=True):
