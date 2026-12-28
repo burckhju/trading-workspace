@@ -13,7 +13,7 @@ from sqlalchemy.orm import aliased
 
 from app.features.product.persistence.models import WarrantModel
 from app.features.trade_plan.domain.purchase_time import ApprovalWindow, PurchaseTiming
-from app.features.trade_plan.persistence.approval_windows import approval_windows
+from app.features.trade_plan.persistence.approval_windows import approval_windows, opening_timezone
 from app.features.trade_position.persistence.models import (
     ExecutionRecordModel,
     PositionModel,
@@ -122,6 +122,7 @@ async def read_execution_overviews(
                 _WINDOWS.c.approved_at,
                 _WINDOWS.c.superseded_at,
                 _WINDOWS.c.entry_valid_until,
+                opening_timezone(),
                 WarrantModel.display_name,
                 WarrantModel.isin,
                 WarrantModel.wkn,
@@ -167,6 +168,7 @@ async def read_execution_overviews(
         approved,
         ended,
         expiry,
+        zone,
         name,
         isin,
         wkn,
@@ -191,7 +193,7 @@ async def read_execution_overviews(
                 closed_at=position.closed_at if position and bought else None,
                 opening_plan_timing=(
                     ApprovalWindow(status, created, approved, ended, expiry).assess(
-                        position.opened_at, position.opened_on
+                        position.opened_at, position.opened_on, zone
                     )
                     if position and bought and trade.cancelled_at is None
                     else None

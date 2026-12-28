@@ -49,6 +49,7 @@ class TradePlanPurchaseContextService:
         *,
         executed_at: datetime | None = None,
         executed_on: date | None = None,
+        execution_timezone: str | None = None,
     ) -> BoundPlanPurchaseContext:
         async with self._uow as uow:
             if not await uow.plans.lock(workspace_id, trade_plan_id):
@@ -97,7 +98,7 @@ class TradePlanPurchaseContextService:
                         approval.approved_at,
                         ends[0] if len(ends) == 1 else None,
                         version.entry.valid_until,
-                    ).assess(executed_at, executed_on)
+                    ).assess(executed_at, executed_on, execution_timezone)
                 if timing is not PurchaseTiming.VALID_AT_EXECUTION:
                     raise ApplicationError(
                         code="TRADE_PLAN_PURCHASE_NOT_APPROVED",

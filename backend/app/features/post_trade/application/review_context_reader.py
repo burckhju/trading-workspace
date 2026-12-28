@@ -273,6 +273,7 @@ async def _qualify_purchases(
             source.execution_id: window.assess(
                 source.executed_at if source.time_precision == "TIMESTAMP" else None,
                 source.executed_on,
+                source.execution_timezone if source.time_precision == "DATE_ONLY" else None,
             )
             for source in sources
             if source.is_effective and source.side == "BUY"

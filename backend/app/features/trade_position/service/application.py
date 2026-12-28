@@ -77,6 +77,7 @@ class BoundPlanResolver(Protocol):
         *,
         executed_at: datetime | None = None,
         executed_on: date | None = None,
+        execution_timezone: str | None = None,
     ) -> BoundPlanPurchaseContext: ...
 
 
@@ -372,6 +373,7 @@ class TradePositionService:
                 trade_plan_version_id,
                 executed_at=executed_at,
                 executed_on=executed_on,
+                execution_timezone=execution_timezone,
             )
             if (
                 plan.workspace_id != workspace_id

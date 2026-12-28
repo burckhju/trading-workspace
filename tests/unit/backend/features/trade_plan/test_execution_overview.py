@@ -39,6 +39,7 @@ def row(*, quantity=10, closed=False, cancelled=False, bought=True, version=VERS
         TIME,
         None,
         None,
+        None,
         "Purchased Call",
         "DE000TEST1234",
         "TEST12",

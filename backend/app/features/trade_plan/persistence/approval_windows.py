@@ -1,7 +1,8 @@
 """Read the exact immutable approval and one effective supersession, never latest."""
 
 from sqlalchemy import and_, func, select
-from sqlalchemy.sql.selectable import Subquery
+from sqlalchemy.orm import aliased
+from sqlalchemy.sql.selectable import ScalarSelect, Subquery
 
 from app.features.trade_plan.persistence.models import (
     TradePlanApprovalModel,
@@ -9,6 +10,33 @@ from app.features.trade_plan.persistence.models import (
     TradePlanModel,
     TradePlanVersionModel,
 )
+from app.features.trade_position.persistence.models import ExecutionRecordModel, PositionModel
+
+
+def opening_timezone() -> ScalarSelect[str | None]:
+    """Unique timezone of the effective opening BUY, never inferred from the workspace."""
+    buy = ExecutionRecordModel
+    successor = aliased(ExecutionRecordModel)
+    replaced = (
+        select(successor.id)
+        .where(successor.supersedes_execution_id == buy.id)
+        .correlate(buy)
+        .exists()
+    )
+    return (
+        select(func.min(buy.execution_timezone))
+        .where(
+            buy.trade_id == PositionModel.trade_id,
+            buy.product_id == PositionModel.product_id,
+            buy.side == "BUY",
+            buy.executed_on == PositionModel.opened_on,
+            buy.executed_at == PositionModel.opened_at,
+            ~replaced,
+        )
+        .having(func.count(buy.execution_timezone.distinct()) == 1)
+        .correlate(PositionModel)
+        .scalar_subquery()
+    )
 
 
 def approval_windows() -> Subquery:

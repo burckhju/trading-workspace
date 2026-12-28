@@ -101,9 +101,14 @@ wenn ein passender Plan für dasselbe Produkt vorhanden ist.
 | Erstellzeit, Status und Ablösung passen nicht zusammen | `HISTORY_CONFLICT` |
 | Ausführung vor der Freigabe | `BEFORE_APPROVAL` |
 | Gleicher Zeitpunkt wie Freigabe, Ablösung oder Gültigkeitsende ohne Reihenfolgenbeleg | `ORDER_UNPROVEN` |
-| Datum ohne Uhrzeit oder unbekannte Zeit | `DATE_ONLY` bzw. `TIME_UNKNOWN` |
+| Nur ein Teil des Kauftags ist abgedeckt, seine Zeitzone fehlt oder die Zeit ist unbekannt | `DATE_ONLY` bzw. `TIME_UNKNOWN` |
 | Ausführung nach der Ablösung bzw. nach dem dokumentierten Einstiegsfenster | `AFTER_SUPERSESSION` bzw. `ENTRY_EXPIRED` |
-| Zeitgenaue Ausführung innerhalb des freigegebenen Fensters | `VALID_AT_EXECUTION` |
+| Zeitgenaue Ausführung oder vollständiger lokaler Kauftag innerhalb des freigegebenen Fensters | `VALID_AT_EXECUTION` |
+
+Für einen Kauf ohne Uhrzeit muss die Freigabe vor Beginn des gesamten lokalen
+Kauftags liegen und bis zum nächsten Tagesbeginn ausreichen. Maßgeblich ist die
+Zeitzone der wirksamen Kaufbuchung, auch bei Sommerzeitwechsel. Bei Freigabe am
+selben Tag bleibt die Reihenfolge offen. Keine Uhrzeit wird ergänzt.
 
 Die Freigabe stammt aus dem unveränderlichen Freigabebeleg. Das Ende einer
 abgelösten Version stammt aus dem genau einmal belegten Statusübergang dieser

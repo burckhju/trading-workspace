@@ -344,5 +344,40 @@ async def test_review_uses_only_effective_buys_and_keeps_version_after_time_corr
         item.execution_id for item in sources if item.is_effective and item.side == "BUY"
     }
     assert facts[1].id not in result.purchase_timings
-    assert result.purchase_timings[facts[0].id] == "DATE_ONLY"
+    assert result.purchase_timings[facts[0].id] == "BEFORE_APPROVAL"
     assert result.purchase_timings[changed.id] == "BEFORE_APPROVAL"
+
+
+@pytest.mark.asyncio
+async def test_guarded_journal_fixture_preserves_date_precision_and_full_day_plan_levels():
+    # The guarded browser case seeds approval on Dec 1, followed by one
+    # Berlin date-only BUY and a timestamped BUY before the later draft.
+    sources = lifetime_report(snapshot(year_boundary_facts())).sources
+    original = version(uuid4(), uuid4())
+    underlying = uuid4()
+    plan = ReviewPlanContext(
+        "AVAILABLE", original.trade_plan_id, original.id, original, (), underlying
+    )
+    row = SimpleNamespace(
+        status="APPROVED",
+        created_at=datetime(2025, 12, 1, 9, tzinfo=UTC),
+        approved_at=datetime(2025, 12, 1, 9, 2, tzinfo=UTC),
+        superseded_at=None,
+        entry_valid_until=None,
+    )
+    session = MagicMock()
+    session.execute = AsyncMock(return_value=MagicMock(one_or_none=lambda: row))
+    result = await _qualify_purchases(session, uuid4(), plan, sources)
+    assert sources[0].executed_at is None and sources[0].time_precision == "DATE_ONLY"
+    assert result.purchase_timings == {
+        sources[0].execution_id: "VALID_AT_EXECUTION",
+        sources[1].execution_id: "VALID_AT_EXECUTION",
+    }
+    assert {
+        level.kind
+        for level in price_levels(result, (), product_id=uuid4(), underlying_id=underlying)
+    } == {"ENTRY", "STOP", "TARGET"}
+    row.approved_at = datetime(2025, 12, 20, 9, tzinfo=UTC)
+    blocked = await _qualify_purchases(session, uuid4(), plan, sources)
+    assert blocked.purchase_timings[sources[0].execution_id] == "DATE_ONLY"
+    assert price_levels(blocked, (), product_id=uuid4(), underlying_id=underlying) == ()
