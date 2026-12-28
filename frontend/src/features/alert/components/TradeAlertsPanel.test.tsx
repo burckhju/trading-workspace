@@ -9,6 +9,7 @@ import { TradeAlertsPanel } from './TradeAlertsPanel';
 vi.mock('../services/client', () => ({
   alertApiClient: {
     forTrade: vi.fn(),
+    react: vi.fn(),
     monitoringHealth: vi.fn(),
     monitoringRuntime: vi.fn(),
   },
@@ -82,6 +83,58 @@ describe('TradeAlertsPanel', () => {
       market_data_observed_at: '2026-09-03T10:00:00Z',
       age_days: 0,
     });
+  });
+
+  it('keeps old alerts readable when reaction storage is unavailable', async () => {
+    api.forTrade.mockResolvedValueOnce([entryObservation({ can_react: false, reactions: null })]);
+    render(<TradeAlertsPanel tradeId="trade-1" />);
+    expect(
+      await screen.findByText(/Persönliche Rückmeldungen sind auf diesem Datenbankstand/),
+    ).toBeInTheDocument();
+    expect(screen.getByText('OPEN')).toBeInTheDocument();
+    expect(screen.queryByRole('button', { name: 'Hinweis ablehnen' })).not.toBeInTheDocument();
+    expect(api.react).not.toHaveBeenCalled();
+  });
+
+  it('records only explicit reactions and keeps the alert open across reloads', async () => {
+    const user = userEvent.setup();
+    const seen = { kind: 'SEEN', recorded_at: '2026-11-17T10:06:00Z' } as const;
+    const declined = { kind: 'DECLINED', recorded_at: '2026-11-17T10:07:00Z' } as const;
+    const item = entryObservation({ can_react: true, reactions: [] });
+    api.forTrade.mockResolvedValueOnce([item]);
+    api.react.mockResolvedValueOnce(seen).mockResolvedValueOnce(declined);
+    const first = render(<TradeAlertsPanel tradeId="trade-1" />);
+    const mark = await screen.findByRole('button', { name: 'Als gesehen markieren' });
+    expect(api.react).not.toHaveBeenCalled();
+    await user.click(mark);
+    expect(api.react).toHaveBeenCalledWith(item.trade_id, item.id, 'SEEN');
+    await user.click(screen.getByRole('button', { name: 'Hinweis ablehnen' }));
+    expect(api.react).toHaveBeenCalledWith(item.trade_id, item.id, 'DECLINED');
+    expect(screen.getByText('OPEN')).toBeInTheDocument();
+    expect(screen.getByText(/Hinweis abgelehnt ·/)).toBeInTheDocument();
+    first.unmount();
+
+    api.forTrade.mockResolvedValueOnce([
+      { ...item, reactions: [seen, declined], can_react: false },
+    ]);
+    render(<TradeAlertsPanel tradeId="trade-1" />);
+    expect(await screen.findByText(/Gesehen ·/)).toBeInTheDocument();
+    expect(screen.getByText(/Hinweis abgelehnt ·/)).toBeInTheDocument();
+    expect(screen.queryByRole('button', { name: 'Hinweis ablehnen' })).not.toBeInTheDocument();
+    expect(api.react).toHaveBeenCalledTimes(2);
+  });
+
+  it('does not imply a saved reaction after a failed request', async () => {
+    api.forTrade.mockResolvedValueOnce([entryObservation({ can_react: true })]);
+    api.react.mockRejectedValueOnce(new Error('synthetic'));
+    const user = userEvent.setup();
+    render(<TradeAlertsPanel tradeId="trade-1" />);
+    const decline = await screen.findByRole('button', { name: 'Hinweis ablehnen' });
+    await user.click(decline);
+    expect(await screen.findByText(/Rückmeldung nicht bestätigt/)).toBeInTheDocument();
+    expect(screen.queryByText(/Hinweis abgelehnt ·/)).not.toBeInTheDocument();
+    expect(decline).toBeEnabled();
+    expect(screen.getByText('OPEN')).toBeInTheDocument();
   });
 
   it('shows stock and warrant coverage separately without asserting a divergence check', async () => {

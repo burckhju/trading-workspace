@@ -4,9 +4,15 @@ from datetime import datetime
 from decimal import Decimal
 from uuid import UUID
 
-from pydantic import BaseModel
+from pydantic import BaseModel, ConfigDict
 
-from app.features.alert.domain.models import AlertSeverity, AlertStatus, AlertType
+from app.features.alert.domain.models import (
+    AlertReaction,
+    AlertSeverity,
+    AlertStatus,
+    AlertType,
+    ReactionKind,
+)
 from app.features.notification.domain.models import (
     DeliveryStatus,
     NotificationChannel,
@@ -50,3 +56,10 @@ class AlertResponse(BaseModel):
     invalidated_at: datetime | None = None
     invalidation_reason: str | None = None
     notifications: list[NotificationResponse]
+    reactions: tuple[AlertReaction, ...] | None = None
+    can_react: bool = False
+
+
+class ReactionRequest(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+    kind: ReactionKind
