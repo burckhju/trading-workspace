@@ -1,5 +1,22 @@
 # Product Backlog
 
+## P2 · Sieben Teilumfänge vom 28.12.2026
+
+**Ist/Soll vor der Umsetzung** auf [Main 99a35b85](https://github.com/burckhju/trading-workspace/commit/99a35b853eb66d1b36b9d83b896e7e8e78080dd6).
+Die Einordnung unterscheidet technische Lücken, fehlende Daten und offene Entscheidungen.
+Frühere Freigaben gelten nur für die damals benannten Lieferungen.
+
+| Umfang und Soll | Ist am Ausgangsstand | Grenze vor der Bearbeitung |
+|---|---|---|
+| 1 · F207-2/3/4/5, Z1/Z2, Stop, B06 dauerhaft | Unveränderliche Zielbewertungen, Preisachsen, Kaufbelege, Sitzungen und Meldungsepisoden vorhanden. Historischer Schutzboden, Berührung und Bekanntgabe fehlen im Zielpfad. | Technisch unvollständig. Originalkurs, Maßstab, Kalender und persönliche Einstiegsevidenz je Position unqualifiziert, solange unbelegt. |
+| 2 · FT-007 B07 eigenständig | 2-%-Vertrag und LONG-Formel aus #187 vorhanden. Der gleichnamige GOOD-Test ist unabhängig. | Technische Lücke. Geeigneter zeitgebundener Basiswertbezug erforderlich. B08 ausgeschlossen. |
+| 3 · FT-005/006/019/020, PB-012/013 | US-Pilot, historische Mitgliedschaft, 20-Tage-Auswertung und feste Chartliste vorhanden. #197 bleibt Forschungsentwurf. | Datenrechte, Kapitalmaßnahmen und zeitgerechte Flüsse unqualifiziert. Generische Liste und Marktbreitenvertrag offen. |
+| 4 · PB-014/015, verständliche Bindung und Vergleich | FT-007 bindet seit 09.12. einen Optionsschein. Mehrere Notierungen sind keine Produktauswahl. | Bestehender Pfad vorhanden. Marktabdeckung unbelegt, Mehrproduktplan fachlich offen. |
+| 5 · PB-017, Produktwechsel | FT-010 erhält getrennte Ausführungen und feste Produktidentität. FT-011 kennt den abgeschlossenen Ausgangstrade. | Wechselbezug, Korrektur und Storno fachlich offen. Nur Entwurf und Testfälle. |
+| 6 · PB-019, Vergleich von Verkauf und Abschluss | Bruttoberichte pro SELL und Abschluss, Abschlussstatistik und 20-EOD-Beobachtung vorhanden. | Technischer Abgleich zu prüfen. Alternativverkauf, Kosten und FX gesondert zu entscheiden bzw. zu belegen. |
+| 7 · PB-020, belastbare Divergenz | FT-013 und europäisches Vanilla-Labor vorhanden. IV_READINESS_V2 bleibt bei Lücken nicht beurteilbar. | Keine Divergenzfamilie freigegeben. Synchronisierte Originalpaare und Modellvalidierung fehlen. |
+
+
 ## Alt-PR-Bereinigung · 27.12.2026
 
 Der aktuelle Auftrag erlaubt die eigenständige Prüfung, gezielte Sicherung,
