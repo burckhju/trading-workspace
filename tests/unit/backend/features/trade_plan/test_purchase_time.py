@@ -1,0 +1,53 @@
+"""Neither capture time nor version creation time proves approval at execution."""
+
+from dataclasses import replace
+from datetime import UTC, datetime, timedelta
+from zoneinfo import ZoneInfo
+
+import pytest
+
+from app.features.trade_plan.domain.purchase_time import ApprovalWindow
+
+START = datetime(2026, 6, 1, 10, tzinfo=UTC)
+END = START + timedelta(days=1)
+WINDOW = ApprovalWindow("SUPERSEDED", START - timedelta(days=1), START, END, None)
+STEP = timedelta(seconds=1)
+
+
+@pytest.mark.parametrize(
+    ("execution", "expected"),
+    [
+        (START - STEP, "BEFORE_APPROVAL"),
+        (START.astimezone(ZoneInfo("Europe/Berlin")), "ORDER_UNPROVEN"),
+        (START + STEP, "VALID_AT_EXECUTION"),
+        (END - STEP, "VALID_AT_EXECUTION"),
+        (END, "ORDER_UNPROVEN"),
+        (END + STEP, "AFTER_SUPERSESSION"),
+        (None, "TIME_UNKNOWN"),
+        (START.replace(tzinfo=None), "TIME_UNKNOWN"),
+    ],
+)
+def test_exact_historical_boundaries(execution, expected):
+    assert WINDOW.assess(execution, None) == expected
+
+
+def test_midnight_anchor_is_never_an_execution_instant():
+    assert WINDOW.assess(START + STEP, START.date()) == "DATE_ONLY"
+    assert WINDOW.assess(None, START.date()) == "DATE_ONLY"
+
+
+@pytest.mark.parametrize(
+    ("change", "expected"),
+    [
+        ({"approved_at": None}, "APPROVAL_MISSING"),
+        ({"created_at": END}, "HISTORY_CONFLICT"),
+        ({"status": "DRAFT"}, "HISTORY_CONFLICT"),
+        ({"status": "APPROVED"}, "HISTORY_CONFLICT"),
+        ({"superseded_at": START}, "HISTORY_CONFLICT"),
+        ({"superseded_at": None}, "HISTORY_CONFLICT"),
+        ({"superseded_at": None, "status": "APPROVED"}, "VALID_AT_EXECUTION"),
+        ({"valid_until": START + STEP}, "ENTRY_EXPIRED"),
+    ],
+)
+def test_incomplete_or_contradictory_evidence(change, expected):
+    assert replace(WINDOW, **change).assess(START + 2 * STEP, None) == expected

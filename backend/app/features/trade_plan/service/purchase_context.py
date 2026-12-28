@@ -1,12 +1,14 @@
 """FT-007 public handoff for a purchase of the plan's explicitly bound warrant."""
 
 from dataclasses import dataclass
+from datetime import date, datetime
 from uuid import UUID
 
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.core.exceptions import ApplicationError
 from app.features.trade_plan.domain.enums import TradePlanStatus
+from app.features.trade_plan.domain.purchase_time import ApprovalWindow, PurchaseTiming
 from app.features.trade_plan.service.unit_of_work import (
     SqlAlchemyTradePlanUnitOfWork,
     TradePlanUnitOfWork,
@@ -40,7 +42,13 @@ class TradePlanPurchaseContextService:
         self._uow = uow
 
     async def resolve(
-        self, workspace_id: UUID, trade_plan_id: UUID, trade_plan_version_id: UUID
+        self,
+        workspace_id: UUID,
+        trade_plan_id: UUID,
+        trade_plan_version_id: UUID,
+        *,
+        executed_at: datetime | None = None,
+        executed_on: date | None = None,
     ) -> BoundPlanPurchaseContext:
         async with self._uow as uow:
             if not await uow.plans.lock(workspace_id, trade_plan_id):
@@ -59,8 +67,8 @@ class TradePlanPurchaseContextService:
                 )
             approval = await uow.approvals.get_for_version(version.id)
             if (
-                version.status is not TradePlanStatus.APPROVED
-                or approval is None
+                approval is None
+                or approval.trade_plan_id != plan.id
                 or approval.trade_plan_version_id != version.id
                 or approval.version != version.version
             ):
@@ -69,6 +77,36 @@ class TradePlanPurchaseContextService:
                     message="Für diese Kauferfassung ist eine freigegebene Planversion nötig.",
                     status_code=409,
                 )
+            if version.status is not TradePlanStatus.APPROVED:
+                # A delayed receipt may name the exact version since replaced.
+                # Never substitute the currently approved version.
+                timing = PurchaseTiming.APPROVAL_MISSING
+                if version.status is TradePlanStatus.SUPERSEDED and executed_at is not None:
+                    ends = [
+                        event.occurred_at
+                        for event in await uow.events.list_for_version(version.id)
+                        if event.trade_plan_id == plan.id
+                        and event.trade_plan_version_id == version.id
+                        and event.event_type == "TRADE_PLAN_SUPERSEDED"
+                        and event.from_status == "APPROVED"
+                        and event.to_status == "SUPERSEDED"
+                    ]
+                    timing = ApprovalWindow(
+                        version.status,
+                        version.created_at,
+                        approval.approved_at,
+                        ends[0] if len(ends) == 1 else None,
+                        version.entry.valid_until,
+                    ).assess(executed_at, executed_on)
+                if timing is not PurchaseTiming.VALID_AT_EXECUTION:
+                    raise ApplicationError(
+                        code="TRADE_PLAN_PURCHASE_NOT_APPROVED",
+                        message=(
+                            "Die Freigabe dieser Version ist für den Kauf nicht belegt. "
+                            "Ein tatsächlicher Kauf kann ohne Planbezug erfasst werden."
+                        ),
+                        status_code=409,
+                    )
             return BoundPlanPurchaseContext(
                 workspace_id=plan.workspace_id,
                 trade_plan_id=plan.id,

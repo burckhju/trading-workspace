@@ -16,7 +16,11 @@ from app.features.market_data.persistence.time_series import SqlAlchemyTimeSerie
 from app.features.market_data.service.quote_history import QuoteHistoryReader
 from app.features.market_data.service.time_series import MAX_SERIES_POINTS
 from app.features.performance.domain.closed_models import ClosedTradeReport
-from app.features.performance.domain.models import CurrencyReference, ReportSnapshot
+from app.features.performance.domain.models import (
+    CurrencyReference,
+    ExecutionSource,
+    ReportSnapshot,
+)
 from app.features.performance.domain.report import ReportLimitExceeded
 from app.features.performance.service.reader import RealizedGrossSnapshotReader
 from app.features.performance.service.trade_result import (
@@ -45,6 +49,8 @@ from app.features.post_trade.persistence.repositories import (
 )
 from app.features.product.persistence.models import WarrantModel
 from app.features.trade_plan.domain.models import TradePlanVersion
+from app.features.trade_plan.domain.purchase_time import ApprovalWindow
+from app.features.trade_plan.persistence.approval_windows import approval_windows
 from app.features.trade_plan.persistence.repositories import (
     SqlAlchemyTradePlanRepository,
     SqlAlchemyTradePlanVersionRepository,
@@ -100,6 +106,8 @@ class SqlAlchemyPostTradeReviewContextReader:
             )
             underlying_id = underlying.id if underlying else None
             planning = await _planning(session, trade, underlying_id)
+            if planning.original is not None:
+                planning = await _qualify_purchases(session, workspace_id, planning, report.sources)
             management = tuple(
                 await SqlAlchemyTradeManagementEventRepository(session).list_for_trade(trade_id)
             )
@@ -230,6 +238,45 @@ async def _planning(
         original,
         amendments,
         instrument_id,
+    )
+
+
+async def _qualify_purchases(
+    session: AsyncSession,
+    workspace_id: UUID,
+    planning: ReviewPlanContext,
+    sources: tuple[ExecutionSource, ...],
+) -> ReviewPlanContext:
+    """Keep provenance even when time precision or historical validity is insufficient."""
+    windows = approval_windows()
+    row = (
+        await session.execute(
+            select(windows).where(
+                windows.c.workspace_id == workspace_id,
+                windows.c.id == planning.bound_version_id,
+                windows.c.trade_plan_id == planning.trade_plan_id,
+            )
+        )
+    ).one_or_none()
+    window = (
+        ApprovalWindow(
+            row.status, row.created_at, row.approved_at, row.superseded_at, row.entry_valid_until
+        )
+        if row is not None
+        else ApprovalWindow(None, None, None, None, None)
+    )
+    return replace(
+        planning,
+        approved_at=window.approved_at,
+        superseded_at=window.superseded_at,
+        purchase_timings={
+            source.execution_id: window.assess(
+                source.executed_at if source.time_precision == "TIMESTAMP" else None,
+                source.executed_on,
+            )
+            for source in sources
+            if source.is_effective and source.side == "BUY"
+        },
     )
 
 

@@ -6,3 +6,4 @@ export type TradePlanSnapshot = Omit<
   'candidate_evaluation' | 'approval' | 'events'
 >;
 export { planStatusLabel } from '../services/planNavigation';
+export { purchaseTimingLabel, type PurchaseTiming } from '../services/purchaseTiming';

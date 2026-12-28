@@ -5,6 +5,7 @@ import {
   executionTimeText,
   type RealizedGrossSource,
 } from '../../performance/public/reviewSources';
+import { purchaseTimingLabel } from '../../trade_plan/public/reviewSources';
 import { executionCurrencyReason, executionCurrencyText } from '../../trade/public/reviewSources';
 import {
   reviewDecimal,
@@ -79,7 +80,16 @@ export function ReviewExecutionTable({ context }: { context: PostTradeReviewCont
                   <th scope="row" className="p-3 font-medium">
                     {labels[source.execution_id]}
                   </th>
-                  <td className="min-w-48 p-3">{dateText(source, context.chart_timezone)}</td>
+                  <td className="min-w-48 p-3">
+                    {dateText(source, context.chart_timezone)}
+                    {source.side === 'BUY' && context.planning.original && (
+                      <p className="mt-1 text-xs">
+                        {purchaseTimingLabel(
+                          context.planning.purchase_timings?.[source.execution_id],
+                        )}
+                      </p>
+                    )}
+                  </td>
                   <td className="whitespace-nowrap p-3">
                     {source.quantity.toLocaleString('de-DE')} Stück
                   </td>

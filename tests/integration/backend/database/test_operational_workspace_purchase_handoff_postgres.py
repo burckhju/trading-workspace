@@ -339,6 +339,7 @@ async def test_purchase_consumes_current_selection_and_never_reopens_initial_buy
                 assert linked.purchased_at == now
                 assert linked.open_quantity == 10
                 assert linked.plan_version == 1
+                assert linked.opening_plan_timing == "APPROVAL_MISSING"
                 assert linked.purchased_at != execution.recorded_at
                 assert started.model_dump(mode="json")["execution"]["status"] == "OPEN"
 

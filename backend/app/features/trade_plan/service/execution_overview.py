@@ -12,12 +12,15 @@ from sqlalchemy.ext.asyncio import AsyncSession
 from sqlalchemy.orm import aliased
 
 from app.features.product.persistence.models import WarrantModel
-from app.features.trade_plan.persistence.models import TradePlanVersionModel
+from app.features.trade_plan.domain.purchase_time import ApprovalWindow, PurchaseTiming
+from app.features.trade_plan.persistence.approval_windows import approval_windows
 from app.features.trade_position.persistence.models import (
     ExecutionRecordModel,
     PositionModel,
     TradeModel,
 )
+
+_WINDOWS = approval_windows()
 
 
 class PurchaseStatus(StrEnum):
@@ -43,6 +46,7 @@ class PlanTradeOverview:
     purchased_at: datetime | None
     closed_on: date | None
     closed_at: datetime | None
+    opening_plan_timing: PurchaseTiming | None = None
 
 
 @dataclass(frozen=True, slots=True)
@@ -112,7 +116,12 @@ async def read_execution_overviews(
             select(
                 TradeModel,
                 PositionModel,
-                TradePlanVersionModel.version,
+                _WINDOWS.c.version,
+                _WINDOWS.c.status,
+                _WINDOWS.c.created_at,
+                _WINDOWS.c.approved_at,
+                _WINDOWS.c.superseded_at,
+                _WINDOWS.c.entry_valid_until,
                 WarrantModel.display_name,
                 WarrantModel.isin,
                 WarrantModel.wkn,
@@ -127,10 +136,11 @@ async def read_execution_overviews(
                 ),
             )
             .outerjoin(
-                TradePlanVersionModel,
+                _WINDOWS,
                 and_(
-                    TradePlanVersionModel.id == TradeModel.trade_plan_version_id,
-                    TradePlanVersionModel.trade_plan_id == TradeModel.trade_plan_id,
+                    _WINDOWS.c.workspace_id == TradeModel.workspace_id,
+                    _WINDOWS.c.id == TradeModel.trade_plan_version_id,
+                    _WINDOWS.c.trade_plan_id == TradeModel.trade_plan_id,
                 ),
             )
             .outerjoin(
@@ -148,7 +158,20 @@ async def read_execution_overviews(
             .order_by(TradeModel.created_at, TradeModel.id)
         )
     ).all()
-    for trade, position, version, name, isin, wkn, bought in rows:
+    for (
+        trade,
+        position,
+        version,
+        status,
+        created,
+        approved,
+        ended,
+        expiry,
+        name,
+        isin,
+        wkn,
+        bought,
+    ) in rows:
         if trade.trade_plan_id is None:
             continue
         grouped[trade.trade_plan_id].append(
@@ -166,6 +189,13 @@ async def read_execution_overviews(
                 purchased_at=position.opened_at if position and bought else None,
                 closed_on=position.closed_on if position and bought else None,
                 closed_at=position.closed_at if position and bought else None,
+                opening_plan_timing=(
+                    ApprovalWindow(status, created, approved, ended, expiry).assess(
+                        position.opened_at, position.opened_on
+                    )
+                    if position and bought and trade.cancelled_at is None
+                    else None
+                ),
             )
         )
     return {

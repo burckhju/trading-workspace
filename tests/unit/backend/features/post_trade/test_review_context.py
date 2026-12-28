@@ -28,8 +28,10 @@ from app.features.post_trade.application.review_context_projection import (
 from app.features.post_trade.application.review_context_reader import (
     _native_currency,
     _planning,
+    _qualify_purchases,
 )
 from app.features.trade_plan.domain.enums import TradePlanStatus
+from app.features.trade_plan.domain.purchase_time import PurchaseTiming
 from app.features.trade_position.domain.enums import (
     TradeManagementEventType,
     TradeOrigin,
@@ -202,7 +204,14 @@ def test_plan_levels_belong_to_underlying_and_management_requires_matching_bindi
     underlying, product = uuid4(), uuid4()
     original = replace(version(uuid4(), uuid4()), created_at=NOW - timedelta(days=40))
     planning = ReviewPlanContext(
-        "AVAILABLE", original.trade_plan_id, original.id, original, (), underlying
+        "AVAILABLE",
+        original.trade_plan_id,
+        original.id,
+        original,
+        (),
+        underlying,
+        approved_at=NOW,
+        purchase_timings={uuid4(): PurchaseTiming.VALID_AT_EXECUTION},
     )
 
     def event(value, binding=None):
@@ -238,6 +247,12 @@ def test_plan_levels_belong_to_underlying_and_management_requires_matching_bindi
     assert len(changes) == 1
     assert changes[0].value == Decimal("1.50")
     assert changes[0].price_basis == "WARRANT" and changes[0].instrument_id == product
+
+    assert all(item.effective_from == NOW.date() for item in plan_levels)
+    invalid = replace(planning, purchase_timings={uuid4(): PurchaseTiming.BEFORE_APPROVAL})
+    assert price_levels(
+        invalid, (warrant_stop,), product_id=product, underlying_id=underlying
+    ) == tuple(changes)
 
     ambiguous_plan = replace(original, entry=replace(original.entry, currency="€"))
     ambiguous = replace(planning, original=ambiguous_plan)
@@ -281,7 +296,16 @@ def test_explicit_mixed_plan_axes_preserve_warrant_currency_and_reject_wrong_pro
             ),
         ),
     )
-    plan = ReviewPlanContext("AVAILABLE", bound.trade_plan_id, bound.id, bound, (), underlying)
+    plan = ReviewPlanContext(
+        "AVAILABLE",
+        bound.trade_plan_id,
+        bound.id,
+        bound,
+        (),
+        underlying,
+        approved_at=NOW,
+        purchase_timings={uuid4(): PurchaseTiming.VALID_AT_EXECUTION},
+    )
     levels = price_levels(plan, (), product_id=product, underlying_id=underlying)
     assert [(level.price_basis, level.currency) for level in levels] == [
         ("UNDERLYING", "EUR"),
@@ -289,3 +313,36 @@ def test_explicit_mixed_plan_axes_preserve_warrant_currency_and_reject_wrong_pro
         ("UNDERLYING", "EUR"),
     ]
     assert len(price_levels(plan, (), product_id=uuid4(), underlying_id=underlying)) == 2
+
+
+@pytest.mark.asyncio
+async def test_review_uses_only_effective_buys_and_keeps_version_after_time_correction():
+    facts = year_boundary_facts()
+    changed = replace(
+        facts[1],
+        id=UUID(int=106),
+        supersedes_execution_id=facts[1].id,
+        executed_at=facts[1].executed_at - timedelta(days=1),
+    )
+    sources = lifetime_report(snapshot((*facts, changed))).sources
+    original = version(uuid4(), uuid4())
+    plan = ReviewPlanContext(
+        "AVAILABLE", original.trade_plan_id, original.id, original, (), uuid4()
+    )
+    session = MagicMock()
+    row = SimpleNamespace(
+        status="SUPERSEDED",
+        created_at=NOW - timedelta(days=100),
+        approved_at=facts[1].executed_at - timedelta(hours=12),
+        superseded_at=NOW,
+        entry_valid_until=None,
+    )
+    session.execute = AsyncMock(return_value=MagicMock(one_or_none=lambda: row))
+    result = await _qualify_purchases(session, uuid4(), plan, sources)
+    assert result.original == original and result.approved_at == row.approved_at
+    assert set(result.purchase_timings) == {
+        item.execution_id for item in sources if item.is_effective and item.side == "BUY"
+    }
+    assert facts[1].id not in result.purchase_timings
+    assert result.purchase_timings[facts[0].id] == "DATE_ONLY"
+    assert result.purchase_timings[changed.id] == "BEFORE_APPROVAL"

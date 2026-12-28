@@ -86,3 +86,40 @@ Stammdaten/Alt-Backend, Fehler und abgebrochene Antworten. Der Playwright-Test
 `trade-plan-warrant-identity.spec.ts` prüft Desktop/390px, lange Namen, Tastatur-Link
 und den Handoff bis zur Kaufmaske ohne Schreibrequest. Seine API-Antworten sind
 synthetische Fixtures, kein neuer Browser-zu-Datenbank-Buchungsnachweis.
+
+## D11 · Zeitlicher Planbezug
+
+Die gespeicherten IDs belegen den Erfassungsweg. Die zusätzliche Prüfung
+`opening_plan_timing` bewertet die erste wirksame Kaufbuchung in der Planübersicht.
+Die Nachbetrachtung liefert `planning.purchase_timings` getrennt für jede wirksame
+BUY-ID, einschließlich Nachkäufen. Ein externer Kauf bleibt ohne Planbezug, auch
+wenn ein passender Plan für dasselbe Produkt vorhanden ist.
+
+| Beleglage | Zeitliches Ergebnis |
+| --- | --- |
+| Freigabe zur exakten Plan-ID, Versions-ID und Versionsnummer fehlt | `APPROVAL_MISSING` |
+| Erstellzeit, Status und Ablösung passen nicht zusammen | `HISTORY_CONFLICT` |
+| Ausführung vor der Freigabe | `BEFORE_APPROVAL` |
+| Gleicher Zeitpunkt wie Freigabe, Ablösung oder Gültigkeitsende ohne Reihenfolgenbeleg | `ORDER_UNPROVEN` |
+| Datum ohne Uhrzeit oder unbekannte Zeit | `DATE_ONLY` bzw. `TIME_UNKNOWN` |
+| Ausführung nach der Ablösung bzw. nach dem dokumentierten Einstiegsfenster | `AFTER_SUPERSESSION` bzw. `ENTRY_EXPIRED` |
+| Zeitgenaue Ausführung innerhalb des freigegebenen Fensters | `VALID_AT_EXECUTION` |
+
+Die Freigabe stammt aus dem unveränderlichen Freigabebeleg. Das Ende einer
+abgelösten Version stammt aus dem genau einmal belegten Statusübergang dieser
+Version. Ein späterer Entwurf hat keine Wirkung auf das Zeitfenster. Der Zeitpunkt
+der tatsächlichen Kaufentscheidung ist im Altvertrag nicht eigenständig dokumentiert
+und wird weder aus der Ausführung noch aus der Belegerfassung abgeleitet.
+
+Ein verspäteter Beleg kann beim Plankauf die ausdrücklich benannte, inzwischen
+abgelöste Version verwenden, wenn das Ausführungsfenster eindeutig belegt ist.
+Andernfalls bleibt für einen realen Kauf ohne gültige Version die externe
+Erfassung verfügbar. Für aktuell freigegebene Versionen bleibt der ursprüngliche
+Erfassungsweg erhalten, auch wenn die Zeitprüfung offen ist. Eine Zeitkorrektur
+ändert die Bewertung beim nächsten Lesen. Frühere Ausführungsbelege bleiben
+in der Historie. Buchungen, Grenzwerte und Journaltexte werden nicht umgeschrieben.
+
+Ein gemeinsames Plandiagramm setzt eine gültige zeitliche Prüfung aller wirksamen
+Käufe voraus. Bei einer Lücke bleiben Planinhalt, wirksame Managementereignisse und
+das tatsächliche Ergebnis sichtbar. Der technische Planverweis zur Herkunft des
+aufgezeichneten Regelwerts wird nicht nachträglich verändert.
