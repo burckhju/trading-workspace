@@ -3,6 +3,7 @@
 from dataclasses import replace
 from datetime import UTC, datetime, timedelta
 from decimal import Decimal
+from types import SimpleNamespace
 from unittest.mock import AsyncMock
 
 import pytest
@@ -13,9 +14,22 @@ from tests.unit.backend.features.position_monitoring.test_hebeltrader_original_b
 from tests.unit.backend.features.position_monitoring.test_quote_acquisition_api import setup_service
 
 from app.features.market_data.domain.enums import MarketDataProvider
+from app.features.market_data.persistence.quote_identity import read_quote_identity
 from app.features.market_data.service.errors import MarketDataInvalidResponseError
+from app.features.market_data.service.quote_suitability import (
+    QuotePurpose,
+    assess_indicative_rule_quote,
+)
 from app.features.market_data.service.refresh_catalog import RefreshInstrument
 from app.features.market_data.service.retained_quotes import RetainedWarrantQuoteProvider
+from app.features.position_monitoring.domain.models import MonitoringRule, MonitoringRuleType
+from app.features.position_monitoring.service.product_valuation import (
+    ProductPositionValuation,
+    ProductValuationStatus,
+)
+from app.features.position_monitoring.service.rule_prices import rule_price
+from app.features.position_monitoring.service.subjects import MonitoringSubject
+from app.features.trade_position.domain.price_binding import PriceBasis, PriceBinding
 
 context = retained.context
 
@@ -25,6 +39,77 @@ async def test_catalog_job_preserves_last_success_and_requires_new_original(cont
     c = context
     fixture = await setup_service(c)
     runtime = fixture.refresh
+    # The catalog refresh and the downstream consumer must agree on the
+    # actual stored original. Display eligibility alone cannot prove this.
+    purpose = QuotePurpose.INDICATIVE_RULE
+    fixture.plan = replace(fixture.plan, purpose=purpose)
+    fixture.service._preflight.read.return_value = fixture.plan
+    provider_id = MarketDataProvider.FRANKFURT_QUOTES
+    async with c.database.session_context() as session:
+        identity = await read_quote_identity(session, c.request, provider_id)
+    assert identity is not None
+
+    async def qualify(_preflight, _route, result, at):
+        return assess_indicative_rule_quote(
+            result, identity=identity, provider=provider_id.value, now=at, max_age_seconds=1200
+        )
+
+    fixture.service._preflight.qualify = qualify
+    rule = MonitoringRule(
+        "CURRENT_TARGET",
+        MonitoringRuleType.TARGET_REACHED,
+        Decimal("1.20"),
+        PriceBinding(PriceBasis.WARRANT, c.warrant, "EUR"),
+    )
+    subject = MonitoringSubject(
+        c.request.workspace_id,
+        fixture.plan.position_id,
+        fixture.plan.trade_id,
+        None,
+        None,
+        "Synthetic",
+        (rule,),
+        warrant_id=c.warrant,
+        warrant_isin=retained.ISIN,
+    )
+
+    async def consume(snapshot):
+        # The valuation is a fixture. The command still re-reads the live
+        # retained store and matches position, listing, currency, BID and clocks.
+        fixture.service._products.for_trade.return_value = ProductPositionValuation(
+            trade_id=subject.trade_id,
+            position_id=subject.position_id,
+            status=ProductValuationStatus.AVAILABLE,
+            reason="WARRANT_BID_AVAILABLE",
+            selected_source=provider_id.value,
+            quote_provider=provider_id,
+            provider_identity=retained.ISIN,
+            isin=retained.ISIN,
+            currency="EUR",
+            quote_listing_id=c.request.warrant_listing_id,
+            monitoring_usable=True,
+            trading_status=snapshot.data.trading_status,
+            bid=snapshot.data.bid,
+            reference_price=snapshot.data.bid,
+            reference_price_type="BID",
+            quote_observed_at=snapshot.data.observed_at,
+            quote_retrieved_at=snapshot.retrieved_at,
+            max_quote_age_seconds=1200,
+            position_basis=SimpleNamespace(
+                position=SimpleNamespace(
+                    id=subject.position_id, trade_id=subject.trade_id, product_id=c.warrant
+                )
+            ),
+        )
+        return await rule_price(
+            subject=subject,
+            rule=rule,
+            market_data=None,
+            products=fixture.service.products(purpose),
+            now=datetime.now(UTC),
+            max_age_days=4,
+        )
+
     tick = 0
     runtime.timer = lambda: tick
     instrument = RefreshInstrument(c.warrant, "Synthetic", retained.ISIN, held=True)
@@ -58,10 +143,15 @@ async def test_catalog_job_preserves_last_success_and_requires_new_original(cont
     assert attempt["retained"] and attempt["refresh_error"] == "FRANKFURT_BID_INVALID"
     assert attempt["observed_at"] == first.data.observed_at
     for _ in range(2):
-        inspected = await fixture.service.inspect(fixture.plan.trade_id)
+        inspected = await fixture.service.inspect(fixture.plan.trade_id, purpose=purpose)
         assert inspected.reason == "WARRANT_QUOTE_RETRY_PENDING"
         assert inspected.next_retry_at == job["next_run_at"]
         assert not inspected.stored_bid_suitable
+    # Even a valuation still showing the original BID must not be used while
+    # the scheduler has a pending retry. No consumer may force a request.
+    gap = await consume(first)
+    assert gap.observation is None and gap.status == "MISSING"
+    assert provider.await_count == 2
     tick = 599
     assert await run() is None and provider.await_count == 2
     tick = 600
@@ -72,13 +162,21 @@ async def test_catalog_job_preserves_last_success_and_requires_new_original(cont
     assert await run() is None and provider.await_count == 3
     assert runtime.jobs[key]["last_success_at"] == completed
     assert runtime.jobs[key]["source_attempts"][0]["retained"]
+    assert (await consume(first)).observation is None
+    assert provider.await_count == 3
     tick = 900
     fresh = replace(c.result, data=replace(c.result.data, trading_status="OPEN"))
     provider.return_value = fresh
     assert await run() is not None and provider.await_count == 4
-    observed = await fixture.service.inspect(fixture.plan.trade_id)
+    observed = await fixture.service.inspect(fixture.plan.trade_id, purpose=purpose)
     assert observed.stored_bid_suitable and observed.observed_at == fresh.data.observed_at
     assert observed.retrieved_at == fresh.retrieved_at and observed.next_retry_at is None
+    assert (await consume(first)).observation is None
+    restored = await consume(fresh)
+    assert restored.status == "AVAILABLE" and restored.reason == "WARRANT_BID_CHECKED"
+    assert restored.observation is not None and restored.observation.value == rule.threshold
+    assert restored.observation.observed_at == fresh.data.observed_at
+    assert provider.await_count == 4
     await fixture.container.quote_flights.close()
 
 
