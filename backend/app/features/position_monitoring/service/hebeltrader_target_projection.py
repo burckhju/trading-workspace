@@ -481,9 +481,7 @@ def assessment_view(
             "Zielbefund."
         ),
     }[protection.status]
-    protection_detail += (
-        " Die Einstandsgrundlage allein ist kein bekanntgegebener Schutzvorschlag."
-    )
+    protection_detail += " Die Einstandsgrundlage allein ist kein bekanntgegebener Schutzvorschlag."
     return TargetAssessmentView(
         id=assessment.assessment_id,
         recorded_at=recorded_at,
