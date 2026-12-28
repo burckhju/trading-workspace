@@ -10,6 +10,82 @@ grünen Prüfungen. Die [Entscheidung je Alt-PR](#pr-abgleich) ist gegen
 Liefer- und Betriebsnachweise unten behalten ihren historischen Geltungsbereich.
 Der laufende Auftrag zur Wochenend-Kursversorgung wird nicht neu priorisiert.
 
+<a id="p1-abnahme"></a>
+
+## P0 und P1 · Sieben Prüfaufträge vom 28.12.2026
+
+**Stand der Freigabe.** Alle sieben Umfänge wurden in einem gemeinsamen
+Entwurf geprüft. Die Abnahme am realen Bestand steht aus. Frühere
+Freigaben anderer Lieferungen gelten nur für deren damaligen Umfang.
+Eine persönliche Wahl des Verkaufsplatzes erfolgt erst bei der Ausführung
+in der Bank-App. Ein vorhandener Beleg kann einen bestimmten Platz benennen.
+
+**Ausgangslage und Parallelstand.** Main [`99a35b85`](https://github.com/burckhju/trading-workspace/commit/99a35b853eb66d1b36b9d83b896e7e8e78080dd6)
+enthält #418 (`v1.5.84`) und #420 (`v1.5.86`). Der Tag `v1.5.86`
+zeigt auf diesen Main mit grünen Backend-, Frontend- und Browserläufen.
+Der [gemeinsame Prüfstand](https://github.com/burckhju/trading-workspace/commit/a7ff2accfd92845b63ef9fd02ef76dc48c0684c2)
+enthält die Patches von #419 (`74ebf3f4`), #421 (`53c519c2`) und
+#422 (`d07f1939`). Dazu kam die parallel entwickelte Planprüfung aus
+#425 (`9ff69507`). Beim Abgleich um 15:37 UTC waren alle vier PRs offen.
+#422 hatte vier grüne Prüfungen. Bei #419, #421 und #425 lief das Backend
+noch, die anderen drei Prüfungen waren grün. Die Versionsangabe `1.5.87`
+kommt aus #419. Es gibt dafür noch keinen bestätigten Tag.
+
+**PC-Nachweis.** Der jüngste hier ausdrücklich vom Nutzer bestätigte Stand
+ist `v1.5.66` auf `f0818de7` mit vier gesunden Diensten, `ready` und
+`20261211_0065` am 12.12.2026. Weder der aktuelle Rechner noch sein
+Datenbestand, die Anbieterberechtigungen oder der Bankzugang standen
+für diese Prüfung zur Verfügung. Die letzte Spalte benennt den jeweils
+ausstehenden lokalen Beleg.
+
+| Auftrag und ursprüngliches Soll | Ist am Start und Abhängigkeit | Änderung im Entwurf | Ausgeführte Prüfung und Befund | Veröffentlichung | PC-Nachweis offen |
+| --- | --- | --- | --- | --- | --- |
+| FT-004 A04–12 · Originalbedingungen nach einmaliger Kennung | #422 dokumentiert sechs Proben aus vier Gruppen mit Parser v6. Für HSBC und eine weitere JPMorgan-Tabelle fehlte eine belastbare Zuordnung. | [`d995e46d`](https://github.com/burckhju/trading-workspace/commit/d995e46d7faf972a94936f27986b274f890e1a0a) erweitert den vorhandenen Parser auf v7. Zwei eng gebundene Index-Call-Tabellen, getrennte Produkt- und Basiswert-ID, WKN, Stück, Währungen und Datumsrollen. Alte Originale v1–v6 werden unverändert erneut gelesen. | [Zwei öffentliche Originale mit Hash und Zeit](../reviews/KID_SOURCE_ROUTE_REVIEW_2026-12-28.md) erfolgreich gelesen. 515 gemeinsame Fälle mit Kalender bestanden, darunter falsche Identität, widersprüchliche Daten, Terms, Originalhistorie, Feldkonflikte und erneute Bestätigung. | P1 unveröffentlicht | Emittentengruppen und Varianten im eigenen Bestand prüfen. UBS und weitere individuelle JPMorgan-Belege fehlen. |
+| B05/16/19/20 · belegte Frist ohne vorzeitige Platzwahl | #419 liefert XSTU über den Jahreswechsel. #421 zeigt Termine ohne persönliche Exitbindung. Tagesdaten belegen keinen individuellen Handelsschluss. | [`d995e46d`](https://github.com/burckhju/trading-workspace/commit/d995e46d7faf972a94936f27986b274f890e1a0a) prüft die bestehende Kalenderlogik an der Grenze 2026/27. Zahlung, Bewertung, letzter Handel und Ende bleiben getrennt. | In den 515 Fällen bestand der Test zum 15.01.2027. Bei 19 Sitzungen fehlt der Termin, bei 20 ergibt sich der 14.12., bei 21 zusätzlich der Warnhinweis am 11.12.2026. Lücken, UNKNOWN, fehlendes Vorjahr, Feiertage, Wochenende und Wiederholung ohne doppelte Episode geprüft. | #419 vorgesehen für v1.5.87 | Beide erneuten öffentlichen Abrufe endeten mit HTTP 403. Originalimport, SHA-256, Revision, Wissenszeit und Auswertung je Jahr fehlen lokal. B20 bleibt ohne individuellen Schluss und Ausführungsbelege gesperrt. |
+| TC-001 / V2 · geeignete Aktienkurse je Basiswert | Nach #418/#420 konnten Folgeimporte einer bereits aktiven Zuordnung einen Widerruf übergehen. Hauptnotierung, Referenzmarkt und verwendbare Sitzung sind unabhängig. | [`f6450eb6`](https://github.com/burckhju/trading-workspace/commit/f6450eb610a78f4da97d93c63a6c37de52b35476) bindet Folgeabrufe an Herkunft, laufende Freigabe, unveränderte Identität und Budget. Ein gültiger frischer Empfang wahrt das Restintervall über den Neustart. [`da56915a`](https://github.com/burckhju/trading-workspace/commit/da56915a980f3e3dd9a76b91e6d280f98910ee7b) gruppiert Beleglücken und zählt jede Versorgungsstufe getrennt. | 541 Tests bestanden. Synthetisches PostgreSQL mit 19 Kerzen, fehlender Sitzung, Widerruf während der Wartezeit und Neustart ohne Zusatzabruf. Katalogfehler, falsches Listing, Kontingent, Cache, Sperre sowie 19/20 und 20/20 beim Verbraucher geprüft. | Basis v1.5.84 und v1.5.86, P1 offen | Tarif, Börsenrechte, aktive Schalter, genaue Referenznotierung und tatsächliche Import- und V2-Zählungen je Aktie fehlen. |
+| FT-010/012 E10/H04 · gleicher Ø-Einstand | Die Anzeigegrenze von zehn Nachkommastellen verwarf 4/3 trotz gültigem G/V. | [`07ce95a7`](https://github.com/burckhju/trading-workspace/commit/07ce95a7712cbed3ea1402f2d07e083245308f29) formatiert Dezimalstellen ohne Gleitkommakonvertierung. Maximal vier Nachkommastellen beim Ø, Kennzeichnung der Näherung und voller gelieferter Wert im Detail. Wirtschaftliche Berechnung unverändert. | 33 Backend- und 393 gemeinsame UI-Tests für Anzeige und Erfassung bestanden. 4/3, Null, fehlende und sehr lange Werte, Exponent, bekannte und offene Währung sowie G/V und Summen geprüft. 4/3 auch im Browser in Liste und Trade. | P1 unveröffentlicht | Reale Anzeige mit belegter oder ungeklärter Währung vergleichen. |
+| FT-009/010 · Erfassung bis Belegkorrektur | #421 vereinfacht die Übernahme. Für Verlust der Serverantwort und konkurrierende Korrektur fehlte der durchgehende Beleg. | [`07ce95a7`](https://github.com/burckhju/trading-workspace/commit/07ce95a7712cbed3ea1402f2d07e083245308f29) erhält Eingaben, fokussiert Fehler und nutzt den vorhandenen Wiederholungsschlüssel. Direkter Kauf, Plan, Nachkauf, Ergänzung, Korrektur und Verkauf bleiben getrennt. | 14/14 Chromium-Fälle nach Einbindung von #425 bestanden. „Jetzt prüfen“, 422, Kauf von 7, Doppelklick, Antwortverlust nach Speicherung, Neuladen, Teilverkauf von 2, 409, drei Belegstände, Rückkehr und Verkauf der übrigen 5. Genau drei wirtschaftliche Buchungen. Kein Verkaufsplatz erfunden. | P1 unveröffentlicht | Installierte Eingabewege und vorhandenen Verlauf passiv prüfen. Keine Testbuchung im Depot. |
+| FT-011/012 G01–12 · nachvollziehbares Lernen | Die dritte Alternative aus ADR-S11-002 und die zeitliche Gültigkeit der Planversion waren im Lernpfad unvollständig. | [`d7b4d2e5`](https://github.com/burckhju/trading-workspace/commit/d7b4d2e5f8a8fc5989288b7adadd7a0a1b609e4c) prüft die alternative Notierung über ISIN, Währung, MIC und gebundene Sitzungskette. [`11ba3907`](https://github.com/burckhju/trading-workspace/commit/11ba390749f2a2f1a8bf91a16a772ebaf8135377) nutzt die Freigabefenster aus #425 für jeden wirksamen Kauf. Deutsche Marker und Gültigkeitsenden trennen frühere Grenzen, spätere Kurse und Korrekturen. | Nach #425 bestanden 193 Unitfälle, 17 Kernintegrationen und 93 UI-Tests. Dazu 47 Prüfungen zum Plankauf mit Überschneidungen. Kauf 10, Nachkauf 5, Verkauf 5 und 10, Start erst nach Vollverkauf. Bei 19/20 offen, bei 20/20 vollständig. Korrektur von 1,25 auf 0,75 EUR mit ursprünglichen Review-, Journal- und Beleg-IDs und einer wiederverwendeten Lektion. | P1 unveröffentlicht | Individuelle Listing- und Planbelege fehlen. Ohne eindeutige zeitliche Zuordnung bleibt der Aspekt unbeurteilbar. |
+| PB-004 · sicherer Wiederanlauf | Der Launcher prüft Version, Images und Eingaben. Ein lesbares Archiv allein ließ die Wiederherstellung und den Dienststart mit falschem Schema offen. | [`095d6176`](https://github.com/burckhju/trading-workspace/commit/095d617676dd7a42f69701206f0773fb323c9aca) prüft beim ASGI-Start die ausgelieferte Alembic-Revision vor den Hintergrundaufgaben. [Reproduzierbarer Ablauf und Rückfall](../technical/LINUX_UPDATE_RECOVERY.md) mit isoliertem PostgreSQL 17.12. | 173 Betriebsfälle, 10 Start- und Datenbankfälle sowie die echte Restore-Probe bestanden. Sicherungsabbruch bei 1.024 Bytes, Vorbereitung, Migrationsrollback, Versionswechsel, falscher Dump und unzulässiger Rückschritt geprüft. 132 Tabellen identisch. Nur der fällige zweite Zustellversuch erreichte den Testadapter. | P1 unveröffentlicht | Linux-Images und lokaler Sicherungsbestand ungeprüft. Docker, externe Anbieter und Zustellung waren simuliert. #428 mit Schema 0070 erfordert eine neue Probe, falls übernommen. |
+
+**Geltung der Belege.** Die Testgruppen überschneiden sich. Die Zahlen
+werden nicht addiert. Im isolierten Lauf mit #426 (`aca9d331`) und #427
+(`8322aa2a`) bestanden zusätzlich 108 gezielte Kompatibilitätsprüfungen.
+#426 bleibt für die ausführliche Produkt- und Kalenderdiagnose zuständig,
+#427 für den Originalzeitpunkt des Geldkurses. #423, #424, #428, #429 und
+#430 bleiben eigene PRs. #430 verwendet dieselben Planzeitmodule wie #425.
+Die Wiederherstellung auf [`da56915a`](https://github.com/burckhju/trading-workspace/commit/da56915a980f3e3dd9a76b91e6d280f98910ee7b) verglich das Schema
+`20261228_0069` und den Dump mit SHA-256
+`b036b10a84d05ae2531d11a0827186ccdaf8e59c07585bbcdee5a26085492ce2`.
+Prozesslokale Anbieterbudgets, Wartezeiten und Caches sind kein Bestandteil
+des Datenbankarchivs. Der Bestandsimport gleicht vor einem neuen Abruf
+das Tageskontingent ab.
+
+**Freigabe für Bestandsaktien.** Für diesen Entwurf gilt beim Widerruf
+gegenüber der früheren Beschreibung von v1.5.84 eine engere Regel.
+Neue Zuordnungen speichern die Herkunft `held_only`. Bestandsgebundene
+Importe pausieren bei Widerruf. Historische Zuordnungen und Kurse bleiben
+erhalten. Ist die Herkunft eines älteren automatischen Belegs mehrdeutig,
+gilt die Sperre vorsorglich für gehaltene EUR-Aktien auf XETR, XFRA und
+XSTU ohne allgemeine Automatik. Getrennte allgemeine und manuelle
+Zuordnungen behalten ihren eigenen Geltungsbereich.
+
+**Passiver Nachweis nach einer gemeinsamen Veröffentlichung.** Im
+installierten Backend liest `python -m app.tools.audit_held_sources`
+eine schreibgeschützte Momentaufnahme ohne Anbieterzugriff. Die Ausgabe
+bleibt lokal. Pro Aktie werden Katalog, ISIN, Listing, Währung, Symbol,
+aktive Zuordnung, Historie und vollständige Importkette getrennt gezählt.
+Nur bestätigte Stufen zählen. `null` bezeichnet fehlenden Nachweis. Die
+letzte V2-Auswertung steht je Position getrennt neben der passiven
+FWB-Importabdeckung. Ein EUR-Kurs ersetzt keinen USD- oder CHF-Beleg.
+Ein Aktien-EOD belegt weder Optionsschein-BID noch Ausführung.
+
+**Vor einer Freigabe** die dann aktuellen P0-Stände und Main abgleichen.
+Bei vorgezogener Einzelintegration von #421, #422 oder #425 müssen die
+überlappenden Patches aus dem Prüfstand entfernt und die Prüfungen
+erneuert werden. Erst vollständige grüne CI, konfliktfreier aktueller
+Stand und ausdrückliche Freigabe erlauben Merge und PC-Bereitstellung.
+
 ## #391 und #396 · freigegebene gemeinsame PC-Lieferung v1.5.68 · 13.12.2026
 
 Der Nutzer hat beide offenen PRs ausdrücklich zur fachlichen Prüfung, zum
