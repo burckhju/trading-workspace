@@ -156,6 +156,7 @@ async def _inputs(
             "definition_version": DEFINITION_VERSION,
             "owner_basis_id": owner.coverage.basis_id,
             "option_direction": owner.option_direction,
+            "scale_review": asdict(owner.scale),
             "option_direction_reason": owner.option_direction_reason,
             "option_terms_version_ids": owner.option_terms_version_ids,
             "history_fingerprint": history.fingerprint,
@@ -471,6 +472,7 @@ class HebeltraderTargetService:
                         calendar_revision=inputs.protection.calendar_revision,
                         previous=persisted_view(latest).protection if latest else None,
                         binding_issue=inputs.protection.binding_issue,
+                        scale_verified=inputs.owner.scale.review_status == "UNCHANGED_VERIFIED",
                     )
                     view = replace(view, protection=protection)
                     latest = TargetAssessmentRecord(
@@ -504,6 +506,7 @@ class HebeltraderTargetService:
                                 if inputs.source
                                 else None
                             ),
+                            "scale_review": asdict(inputs.owner.scale),
                             "source_provenance": (
                                 json.loads(
                                     json.dumps(asdict(inputs.owner.coverage.source), default=str)

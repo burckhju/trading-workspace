@@ -52,6 +52,7 @@ export interface ProtectionReview {
   sessions: number | null;
   priority: 'REMAINDER' | 'PROTECTION' | 'REVIEW' | 'NONE';
   issues: string[];
+  disputed_episodes?: string[];
 }
 
 export interface HebeltraderTargetAssessment {

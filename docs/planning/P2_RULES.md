@@ -27,6 +27,29 @@ haben keine nachträglich berechnete Schutzangabe.
 | B49/50 | Ausschließlich vergleichbarer ursprünglicher Maßstab, unveränderte Zielquelle und passende Instrument-/Währungsbindung. Geänderte Originale erfordern Klärung. Kein Umschreiben früherer Preise und keine Ableitung von Produktstückzahlen aus Aktiensplits. |
 | B04/05/16–20/24–27/47/57/58 | Getrennte Verlust-, Originalgeldkurs- und Fristenpfade bleiben unverändert. Kein Verkaufsort als zusätzliche Eingabe. Die Wahl des Verkaufsorts bleibt beim tatsächlichen Verkauf in der Bank-App. |
 
+### Korrektur oder Lücke
+
+Ein später erfasster, früherer Treffer stellt den bisherigen Zeitanker zur
+Prüfung. Das frühere Hoch bleibt mit seiner ursprünglichen Ereignisgruppe
+erhalten. Ein korrigiertes Tief oder eine nachträglich in das Tagesintervall
+fallende Stopänderung kennzeichnet die betreffende Stopberührung dauerhaft
+als strittig. Auch wenn der Kurs später im Cache fehlt, gilt die Korrektur
+weiterhin. Eine unabhängig nachgewiesene Berührung einer anderen gültigen
+Marke bleibt sichtbar. Ein künftiger Korrekturbeleg verdrängt den am
+Prüfzeitpunkt gültigen Stop erst bei Erreichen seiner Belegzeit.
+Der Ursprung einer höheren Marke bleibt auch nach einer weiteren
+dokumentierten Stopänderung prüfbar.
+
+Der Planstop ist nur relevant, wenn die gebundene Freigabe den tatsächlichen
+Erstkauf abdeckt. Für ein bloßes Datum muss der gesamte lokale Kauftag ins
+Zeitfenster fallen. Eine intratägige Freigabe oder Ablösung reicht dann
+nicht. Bei Integration von [#425](https://github.com/burckhju/trading-workspace/pull/425)
+das dortige Zeitfenster direkt als gemeinsame Quelle verwenden. Der
+[reguläre Monitoringpfad in #430](https://github.com/burckhju/trading-workspace/pull/430)
+beurteilt den aktuellen Regelzustand. Diese zeitlich begrenzte Abfrage
+dient ausschließlich dem historischen Prüfstand und aktiviert keine
+weitere laufende Prüfung.
+
 **Abgrenzung.** Der [Schutzkern](../../backend/app/features/position_monitoring/domain/hebeltrader_protection.py)
 verwendet den [bestehenden Tagesbeleg](../../backend/app/features/position_monitoring/domain/hebeltrader_targets.py)
 und den [Sitzungszähler](../../backend/app/features/position_monitoring/domain/hebeltrader_sessions.py).

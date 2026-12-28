@@ -27,6 +27,7 @@ class StopMark:
     price: Decimal
     binding: PriceBinding | None
     kind: Literal["PLAN", "MANAGEMENT", "PROPOSAL"]
+    floor_origins: tuple[UUID, ...] = ()
 
 
 @dataclass(frozen=True, slots=True)
@@ -39,6 +40,7 @@ class StopTouch:
     low: Decimal
     detected_at: datetime
     group: tuple[str, ...]
+    interval_end: datetime
 
 
 @dataclass(frozen=True, slots=True)
@@ -55,6 +57,7 @@ class ProtectionReview:
     issues: tuple[str, ...]
     announced: tuple[StopMark, ...] = ()
     correction_pending: bool = False
+    disputed_episodes: tuple[UUID, ...] = ()
     version: str = VERSION
 
 
@@ -68,6 +71,7 @@ def _touches(
     lows: dict[UUID, Decimal],
     documented: tuple[StopMark, ...],
     proposals: tuple[StopMark, ...],
+    disputed_marks: set[UUID],
     retained: tuple[StopTouch, ...],
     issues: list[str],
 ) -> tuple[StopTouch, ...]:
@@ -91,7 +95,7 @@ def _touches(
             mark = next((m for m in reversed(changes) if m.effective_at <= start), None)
             if mark is None or mark.id in episodes or mark.binding != source.binding:
                 continue
-            if low > mark.price:
+            if mark.id in disputed_marks or low > mark.price:
                 continue
             group = tuple(
                 target.target
@@ -107,6 +111,7 @@ def _touches(
                 low,
                 assessment.assessed_at,
                 ("STOP", *group),
+                end,
             )
     return tuple(episodes.values())
 
@@ -124,6 +129,7 @@ def evaluate_protection(
     calendar_revision: UUID | None,
     previous: ProtectionReview | None,
     binding_issue: bool = False,
+    scale_verified: bool = False,
 ) -> ProtectionReview:
     """The timestamp of an explicit published assessment never backdates its proposal."""
     if (assessment.position_id, assessment.workspace_id, assessment.trade_id) != (
@@ -145,6 +151,7 @@ def evaluate_protection(
     sessions = None
     if (
         proof
+        and assessment.z1.status == "PROVEN"
         and count
         and count.status == "AVAILABLE"
         and calendar_revision
@@ -169,6 +176,12 @@ def evaluate_protection(
     if not source or not binding or (source.binding, source.scale_reference) != (binding, scale):
         review = True
         issues.append("Ursprungsachse oder Maßstab ungeklärt. Keine automatische Umrechnung.")
+    if not scale_verified or any(
+        r.scale_status != "REQUIRES_EXPLICIT_COMPARISON_QUALIFICATION" for r in history.rows
+    ):
+        review = True
+        issues.append("Maßstabskontinuität ungeklärt. Die Schutzprüfung bleibt gesperrt.")
+    comparable = not review
     if binding_issue or any(m.binding is None for m in stops):
         review = True
         issues.append("Ein dokumentierter Stop hat keine eindeutige Bindung.")
@@ -178,22 +191,41 @@ def evaluate_protection(
         issues.append("Stop auf anderer Preisachse vom Basiswertvergleich ausgeschlossen.")
     if previous and previous.documented_stop and previous.documented_stop not in valid:
         correction_pending = True
+    current_ids = {mark.id for mark in valid if mark.binding == binding}
+    disputed_marks = {
+        mark.id for mark in announced if not current_ids.issuperset(mark.floor_origins)
+    }
+    if disputed_marks:
+        correction_pending = True
     if correction_pending:
         review = True
         issues.append("Dokumentierter Stop korrigiert. Früherer Schutz bleibt nachvollziehbar.")
+    disputed = set(previous.disputed_episodes if previous else ())
     for touch in touches:
-        if any(
-            (row.source_row_id == touch.source_row_id or row.trading_date == touch.trading_date)
-            and (row.source_row_id, row.fingerprint) != (touch.source_row_id, touch.fingerprint)
-            for row in history.rows
+        if (
+            (
+                touch.mark.kind != "PROPOSAL"
+                and (
+                    touch.mark not in valid
+                    or any(
+                        mark.effective_at < touch.interval_end
+                        for mark in valid[valid.index(touch.mark) + 1 :]
+                    )
+                )
+            )
+            or touch.mark.id in disputed_marks
+            or any(
+                (row.source_row_id == touch.source_row_id or row.trading_date == touch.trading_date)
+                and (row.source_row_id, row.fingerprint) != (touch.source_row_id, touch.fingerprint)
+                for row in history.rows
+            )
         ):
-            review = True
-            issues.append("Originaltief geändert. Frühere Berührung bleibt im Verlauf.")
-    if any(t.mark.kind != "PROPOSAL" and t.mark not in valid for t in touches):
+            disputed.add(touch.episode_id)
+    if disputed:
         review = True
-        issues.append("Frühere Berührung verweist auf einen korrigierten Stop.")
+        issues.append("Stop oder Originaltief korrigiert. Betroffene Berührung bleibt ungeklärt.")
     closed = position.closed or position.cancelled or not position.remaining_quantity
-    if not review and not closed and source is not None:
+    if comparable and not closed and source is not None:
         touches = _touches(
             assessment=assessment,
             position=position,
@@ -201,18 +233,19 @@ def evaluate_protection(
             history=history,
             qualification=qualification,
             lows=lows,
-            documented=valid,
+            documented=valid if not binding_issue else (),
             proposals=announced,
+            disputed_marks=disputed_marks,
             retained=touches,
             issues=issues,
         )
         entry = assessment.protection_basis
         if (
-            proof
+            not review
+            and proof
             and entry.status == "READY"
             and entry.personal_underlying_entry is not None
             and assessment.z1.current_assessability == "ASSESSABLE"
-            and not any(r.scale_status == "ADJUSTMENT_INDICATION_PRESENT" for r in history.rows)
         ):
             levels = [entry.personal_underlying_entry]
             levels.extend(mark.price for mark in valid if mark.binding == binding)
@@ -221,14 +254,24 @@ def evaluate_protection(
             if sessions is not None and sessions >= 20:
                 levels.append(Decimal("0.8") * proof.source.target_1)
             if proposal is None or max(levels) > proposal.price:
-                proposal = StopMark(assessment.assessment_id, now, max(levels), binding, "PROPOSAL")
+                floor = max(levels)
+                origins = tuple(m.id for m in valid if m.binding == binding and m.price == floor)
+                proposal = StopMark(
+                    assessment.assessment_id, now, floor, binding, "PROPOSAL", origins
+                )
                 announced = (*announced, proposal)
+                issues.append(
+                    "B48 nicht beurteilbar. Zur Bekanntgabe fehlt ein qualifizierter "
+                    "aktueller Basiswertkurs. Ein früheres Tagestief genügt nicht."
+                )
     priority: Literal["REMAINDER", "PROTECTION", "REVIEW", "NONE"] = "NONE"
     if not closed:
-        if review:
-            priority = "REVIEW"
-        elif touches or assessment.z2.status == "PROVEN":
+        if comparable and (
+            any(t.episode_id not in disputed for t in touches) or assessment.z2.status == "PROVEN"
+        ):
             priority = "REMAINDER"
+        elif review:
+            priority = "REVIEW"
         elif proposal is not None:
             priority = "PROTECTION"
     return ProtectionReview(
@@ -244,4 +287,5 @@ def evaluate_protection(
         tuple(dict.fromkeys(issues)),
         announced,
         correction_pending,
+        tuple(sorted(disputed)),
     )

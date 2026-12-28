@@ -294,6 +294,10 @@ REASON_TEXT: dict[str, str] = {
     "PROVEN_LISTING_BASIS_CHANGED": (
         "Die Listingbindung des ursprünglichen Zielnachweises wurde geändert."
     ),
+    "EARLIER_QUALIFIED_HIT_REQUIRES_REVIEW": (
+        "Ein früherer Treffer wurde nachgeliefert. Der bisherige Beleg bleibt erhalten. "
+        "Vor weiterer Sitzungszählung ist der Starttag zu klären."
+    ),
     "ORIGINAL_PRICE_EVIDENCE_CHANGED": (
         "Der ursprüngliche Kursbeleg wurde korrigiert. Sein früherer Stand bleibt erhalten "
         "und erfordert Klärung."

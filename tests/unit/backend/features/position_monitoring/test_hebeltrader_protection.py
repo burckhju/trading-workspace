@@ -26,11 +26,14 @@ BINDING = targets.BINDING
 MARK = StopMark(UUID(int=501), NOW - timedelta(days=12), Decimal("95"), BINDING, "MANAGEMENT")
 
 
-def review(data, assessment, *, previous=None, stops=(MARK,), count=None, low="97"):
+def review(
+    data, assessment, *, previous=None, stops=(MARK,), count=None, low="97", scale_verified=True
+):
     return evaluate_protection(
         **data,
         assessment=assessment,
         previous=previous,
+        scale_verified=scale_verified,
         stops=stops,
         count=count,
         calendar_revision=UUID(int=701) if count else None,
@@ -48,6 +51,7 @@ def test_durable_z1_z2_and_stop_same_day_restart_gap_and_recovery(case):
     assert original.touches[0].mark == MARK
     assert original.touches[0].low == 95
     assert original.proposal.effective_at == NOW
+    assert any("B48 nicht beurteilbar" in reason for reason in original.issues)
     adapter = TypeAdapter(ProtectionReview)
     saved = adapter.dump_json(original)
     restored = adapter.validate_json(saved)
@@ -188,3 +192,147 @@ def test_backfill_recovers_only_the_proposal_that_was_published_at_that_time(cas
     with_history = review(new, next_result, previous=higher, stops=(), low="106")
     assert len(with_history.touches) == 1 and with_history.touches[0].mark == first.proposal
     assert with_history.proposal == higher.proposal
+
+
+def test_corrected_stop_only_low_stays_disputed_even_if_its_replacement_disappears(case):
+    data = targets.changed_history(case, [targets.row(high="102")])
+    initial = targets.evaluate(data)
+    first = review(data, initial, low="94")
+    corrected = targets.changed_history(data, [targets.row(50, high="102")])
+    second = targets.evaluate(corrected, previous=initial, assessment_id=UUID(int=222))
+    revised = review(corrected, second, previous=first, low="96")
+    gap = {
+        **corrected,
+        "history": replace(corrected["history"], rows=(), status="MISSING"),
+        "qualification": None,
+    }
+    result = targets.evaluate(gap, previous=second, assessment_id=UUID(int=223))
+    held = review(gap, result, previous=revised)
+    assert held.disputed_episodes == (first.touches[0].episode_id,)
+    assert held.priority == revised.priority == "REVIEW"
+    assert held.touches == first.touches
+
+
+def test_replaced_older_protection_origin_is_not_lost_behind_the_latest_stop(case):
+    stronger = replace(
+        MARK,
+        id=UUID(int=902),
+        effective_at=MARK.effective_at - timedelta(days=1),
+        price=Decimal(109),
+    )
+    initial = targets.evaluate(case)
+    first = review(case, initial, stops=(stronger, MARK), low="110")
+    assert first.proposal.floor_origins == (stronger.id,)
+    correction = replace(stronger, id=UUID(int=903), price=Decimal(90))
+    changed = review(case, initial, previous=first, stops=(correction, MARK), low="110")
+    assert changed.priority == "REVIEW" and changed.proposal == first.proposal
+
+
+def test_review_does_not_hide_independent_post_announcement_breach(case):
+    initial = targets.evaluate(case)
+    first = review(case, initial)
+    changed = replace(MARK, id=UUID(int=904), price=Decimal(94))
+    data = targets.changed_history(
+        case,
+        [*case["history"].rows, targets.row(42, day=date(2026, 9, 11))],
+        end_date=date(2026, 9, 11),
+        known_at=NOW + timedelta(days=2),
+    )
+    next_result = targets.evaluate(
+        data, previous=initial, assessment_id=UUID(int=710), assessed_at=data["history"].known_at
+    )
+    current = review(data, next_result, previous=first, stops=(changed,), low="101")
+    assert current.correction_pending and current.priority == "REMAINDER"
+    assert current.touches[0].mark == first.proposal
+
+
+def test_date_only_purchase_requires_approval_throughout_the_original_day(case):
+    from app.features.position_monitoring.service.hebeltrader_protection import (
+        _approval_precedes_purchase,
+    )
+
+    day = replace(
+        case["position"],
+        opened_on=date(2026, 9, 2),
+        opened_at=None,
+        opening_timezone="Europe/Berlin",
+    )
+    start = datetime(2026, 9, 1, 22, tzinfo=UTC)
+    assert _approval_precedes_purchase(day, start - timedelta(days=1), start + timedelta(days=1))
+    assert not _approval_precedes_purchase(day, start, None)
+    assert not _approval_precedes_purchase(
+        day, start - timedelta(days=1), start + timedelta(hours=1)
+    )
+
+
+def test_unqualified_scale_or_adjusted_segment_blocks_all_stop_comparisons(case):
+    initial = targets.evaluate(case)
+    first = review(case, initial)
+    unverified = review(case, initial, previous=first, low="85", scale_verified=False)
+    assert unverified.priority == "REVIEW" and not unverified.touches
+    data = targets.changed_history(
+        case,
+        [
+            *case["history"].rows,
+            targets.row(21, day=date(2026, 9, 3), scale_status="ADJUSTMENT_INDICATION_PRESENT"),
+            targets.row(23, day=date(2026, 9, 4), high="59"),
+        ],
+    )
+    result = targets.evaluate(data, previous=initial, assessment_id=UUID(int=415))
+    blocked = review(data, result, previous=first, low="55")
+    assert blocked.priority == "REVIEW" and not blocked.touches
+    assert blocked.proposal == first.proposal
+
+
+def test_new_earlier_hit_retains_first_proof_and_prevents_wrong_calendar_anchor(case):
+    late = targets.changed_history(case, [targets.row(33, day=date(2026, 9, 4))])
+    first = targets.evaluate(late)
+    prior = review(late, first)
+    data = targets.changed_history(case, [*late["history"].rows, targets.row()])
+    current = targets.evaluate(data, previous=first, assessment_id=UUID(int=223))
+    assert current.z1.proof == first.z1.proof
+    assert current.z1.review_reasons == ("EARLIER_QUALIFIED_HIT_REQUIRES_REVIEW",)
+    assert review(data, current, previous=prior).priority == "REVIEW"
+
+
+def test_future_correction_cannot_remove_a_current_higher_stop():
+    from app.features.position_monitoring.service.hebeltrader_protection import _known_stops
+    from app.features.trade_position.domain.enums import TradeManagementEventType
+    from app.features.trade_position.domain.models import TradeManagementEvent
+
+    original = TradeManagementEvent(
+        MARK.id,
+        UUID(int=801),
+        TradeManagementEventType.STOP_CHANGED,
+        MARK.effective_at,
+        MARK.effective_at,
+        UUID(int=802),
+        price_binding=MARK.binding,
+        numeric_value=MARK.price,
+    )
+    tomorrow = NOW + timedelta(days=1)
+    correction = replace(
+        original,
+        id=UUID(int=803),
+        supersedes_event_id=original.id,
+        effective_at=tomorrow,
+        recorded_at=tomorrow,
+        numeric_value=Decimal(80),
+    )
+    assert _known_stops([original, correction], NOW) == [MARK]
+    assert [s.id for s in _known_stops([original, correction], tomorrow)] == [correction.id]
+
+
+def test_late_documented_change_within_a_proven_day_disputes_the_old_touch(case):
+    data = targets.changed_history(case, [targets.row(high="102")])
+    result = targets.evaluate(data)
+    first = review(data, result, low="94")
+    change = replace(
+        MARK,
+        id=UUID(int=804),
+        price=Decimal(90),
+        effective_at=data["history"].rows[0].interval_end - timedelta(minutes=10),
+    )
+    after = review(data, result, stops=(MARK, change), low="94", previous=first)
+    assert after.disputed_episodes == (first.touches[0].episode_id,)
+    assert after.touches == first.touches and after.priority == "REVIEW"

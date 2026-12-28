@@ -523,6 +523,13 @@ def _target_result(
     review = (
         _review_problems(previous, position, source, history, entry_fingerprint) if previous else ()
     )
+    if previous and previous.proof and not review:
+        original = previous.proof
+        level = original.source.target_1 if target == "Z1" else original.source.target_2
+        if any(
+            row.trading_date < original.evidence.trading_date and row.high >= level for row in rows
+        ):
+            review = ("EARLIER_QUALIFIED_HIT_REQUIRES_REVIEW",)
     if review:
         return TargetResult(
             target,

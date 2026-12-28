@@ -131,6 +131,13 @@ def test_product_change_facts_keep_their_own_plan_cost_and_observation(database)
             buy = BASE + "/purchases/from-plan"
             initial = await post(client, buy, plan_payload(a, old, price="2.00"))
             source = initial["trade"]["id"]
+            # The historical review reads only this trade's approved version.
+            review = await client.get(
+                f"/api/v1/position-monitoring/trades/{source}/hebeltrader-targets/qualification-preview",
+                params={"position_id": initial["position"]["id"]},
+            )
+            assert review.status_code == 200, review.text
+            assert review.json()["report"]["latest_assessment"] is None
             original = f"{BASE}/trades/{source}"
             observation = f"/api/v1/post-trade/trades/{source}/observation"
             facts = {

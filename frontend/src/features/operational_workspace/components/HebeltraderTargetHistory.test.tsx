@@ -385,10 +385,21 @@ it('separates durable proposals, confirmed marks and unordered simultaneous touc
   expect(section).toHaveTextContent('ohne Zeitfolge');
   unmount();
   vi.mocked(readHebeltraderTargets).mockResolvedValue(
-    targetReport({ latest_assessment, position_state: 'CLOSED' }),
+    targetReport({
+      latest_assessment: {
+        ...latest_assessment,
+        protection: {
+          ...latest_assessment.protection!,
+          disputed_episodes: ['event'],
+          priority: 'REVIEW',
+        },
+      },
+      position_state: 'CLOSED',
+    }),
   );
   render(<HebeltraderTargetHistory tradeId="trade-1" positionId="position-1" />);
   expect(
     await screen.findByRole('region', { name: 'Schutz und Stopereignisse' }),
   ).not.toHaveTextContent('Restausstieg zuerst prüfen');
+  expect(screen.getByText(/Beleg strittig/)).toHaveTextContent('ursprüngliches Tief 96');
 });

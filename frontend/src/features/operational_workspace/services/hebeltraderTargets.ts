@@ -137,6 +137,7 @@ function protectionReview(value: unknown) {
         text(t.source_row_id),
     ) &&
     member(value.priority, ['REMAINDER', 'PROTECTION', 'REVIEW', 'NONE']) &&
+    (value.disputed_episodes === undefined || strings(value.disputed_episodes)) &&
     strings(value.issues) &&
     quantity(value.sessions)
   );

@@ -11,6 +11,7 @@ from sqlalchemy.ext.asyncio import AsyncSession
 from app.features.market_data.domain.session_evidence import SessionBinding, SessionDay
 from app.features.market_data.service.hebeltrader_history import HebeltraderPriceHistory
 from app.features.market_data.service.session_evidence import SessionEvidenceReader
+from app.features.performance.domain.periods import day_interval
 from app.features.position_monitoring.domain.hebeltrader_protection import VERSION, StopMark
 from app.features.position_monitoring.domain.hebeltrader_sessions import (
     CompletedSessionCount,
@@ -23,11 +24,12 @@ from app.features.position_monitoring.domain.hebeltrader_targets import (
 )
 from app.features.trade_plan.persistence.models import (
     TradePlanApprovalModel,
+    TradePlanEventModel,
     TradePlanModel,
     TradePlanVersionModel,
 )
 from app.features.trade_position.domain.enums import TradeManagementEventType
-from app.features.trade_position.domain.models import Trade
+from app.features.trade_position.domain.models import Trade, TradeManagementEvent
 from app.features.trade_position.domain.price_binding import PriceBinding
 from app.features.trade_position.persistence.repositories import (
     SqlAlchemyTradeManagementEventRepository,
@@ -73,6 +75,38 @@ class ProtectionInputs:
         )
 
 
+def _approval_precedes_purchase(
+    position: TargetPositionBasis, approval: datetime, superseded: datetime | None
+) -> bool:
+    if position.opened_at is not None and position.opened_on is None:
+        return approval < position.opened_at and (
+            superseded is None or position.opened_at < superseded
+        )
+    if not position.opened_on or not position.opening_timezone or position.opened_at:
+        return False
+    try:
+        start, end = day_interval(position.opened_on, position.opened_on, position.opening_timezone)
+    except ValueError:
+        return False
+    return approval < start and (superseded is None or end <= superseded)
+
+
+def _known_stops(events: list[TradeManagementEvent], now: datetime) -> list[StopMark]:
+    # The FT-010 repository orders events by effective time, capture time and ID.
+    # A successor outside the snapshot must not suppress the currently valid mark.
+    known = [
+        e
+        for e in events
+        if e.event_type is TradeManagementEventType.STOP_CHANGED and e.recorded_at <= now
+    ]
+    superseded = {event.supersedes_event_id for event in known}
+    return [
+        StopMark(e.id, e.effective_at, e.numeric_value, e.price_binding, "MANAGEMENT")
+        for e in known
+        if e.id not in superseded and e.numeric_value is not None
+    ]
+
+
 async def read_protection_inputs(
     session: AsyncSession,
     trade: Trade,
@@ -100,7 +134,8 @@ async def read_protection_inputs(
                     TradePlanModel.warrant_id == trade.product_id,
                     TradePlanModel.underlying_id == history.underlying_id,
                     TradePlanVersionModel.id == trade.trade_plan_version_id,
-                    TradePlanVersionModel.created_at <= now,
+                    TradePlanVersionModel.created_at <= TradePlanApprovalModel.approved_at,
+                    TradePlanVersionModel.status.in_(("APPROVED", "SUPERSEDED")),
                 )
             )
         ).one_or_none()
@@ -108,7 +143,20 @@ async def read_protection_inputs(
             binding_issue = True
         elif row[0].stop_price is not None:
             version, approved_at = row
-            if position.opened_at is None or approved_at >= position.opened_at:
+            superseded = await session.scalar(
+                select(TradePlanEventModel.occurred_at)
+                .where(
+                    TradePlanEventModel.trade_plan_version_id == version.id,
+                    TradePlanEventModel.trade_plan_id == trade.trade_plan_id,
+                    TradePlanEventModel.to_status == "SUPERSEDED",
+                )
+                .order_by(TradePlanEventModel.occurred_at)
+                .limit(1)
+            )
+            ends = [end for end in (superseded, version.entry_valid_until) if end is not None]
+            if (version.status == "SUPERSEDED") != (
+                superseded is not None
+            ) or not _approval_precedes_purchase(position, approved_at, min(ends, default=None)):
                 binding_issue = True
             else:
                 assert version.stop_price is not None
@@ -121,21 +169,9 @@ async def read_protection_inputs(
                         "PLAN",
                     )
                 )
-    events = await SqlAlchemyTradeManagementEventRepository(session).list_effective_for_trade(
-        trade.id
-    )
-    for event in events:
-        if event.event_type is TradeManagementEventType.STOP_CHANGED and event.recorded_at <= now:
-            assert event.numeric_value is not None
-            marks.append(
-                StopMark(
-                    event.id,
-                    event.effective_at,
-                    event.numeric_value,
-                    event.price_binding,
-                    "MANAGEMENT",
-                )
-            )
+    events = await SqlAlchemyTradeManagementEventRepository(session).list_for_trade(trade.id)
+    marks.extend(_known_stops(events, now))
+    marks.sort(key=lambda mark: mark.effective_at)
     listing = history.binding
     if not listing or listing.workspace_id != trade.workspace_id:
         return ProtectionInputs(tuple(marks), binding_issue)

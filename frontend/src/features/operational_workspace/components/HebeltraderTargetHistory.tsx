@@ -88,7 +88,10 @@ function ProtectionDetails({ value, current }: { value: ProtectionReview; curren
         <details key={t.episode_id}>
           <summary className="cursor-pointer">
             {t.trading_date} · {t.mark.kind === 'PROPOSAL' ? 'Vorschlag' : 'Dokumentierter Stop'}{' '}
-            berührt · Tief {t.low} ≤ {t.mark.price} {t.mark.binding?.currency}
+            {value.disputed_episodes?.includes(t.episode_id)
+              ? ' · Beleg strittig · ursprüngliches'
+              : 'berührt ·'}{' '}
+            Tief {t.low} ≤ {t.mark.price} {t.mark.binding?.currency}
           </summary>
           <p>
             {t.group.join(' · ')} · Tagesbeleg ohne Zeitfolge. Festgestellt {time(t.detected_at)}.
