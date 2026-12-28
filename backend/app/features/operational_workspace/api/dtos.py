@@ -88,6 +88,7 @@ class OperationalPositionResponse(BaseModel):
     analysis_warning: str | None = None
     valuation_price: Decimal | None = None
     quote_retrieved_at: datetime | None = None
+    quote_valid_until: datetime | None = None
     quote_age_limit_exceeded: bool | None = None
     quote_source: str | None = None
     quote_reference_price_type: str | None = None

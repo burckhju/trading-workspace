@@ -4,7 +4,7 @@ from __future__ import annotations
 
 from collections.abc import Awaitable, Callable
 from dataclasses import dataclass
-from datetime import date, datetime
+from datetime import UTC, date, datetime, timedelta
 from decimal import Decimal
 from typing import ClassVar
 from uuid import UUID
@@ -71,6 +71,7 @@ class PositionOperationalSnapshot:
     analysis_warning: str | None = None
     valuation_price: Decimal | None = None
     quote_retrieved_at: datetime | None = None
+    quote_valid_until: datetime | None = None
     quote_age_limit_exceeded: bool | None = None
     quote_source: str | None = None
     quote_reference_price_type: str | None = None
@@ -162,6 +163,11 @@ class OperationalPositionSnapshotService:
                 valuation_status=valuation_status,
             )
 
+            original = (
+                (valuation.quote_original_bid_at or valuation.quote_observed_at)
+                if valuation
+                else None
+            )
             snapshots.append(
                 PositionOperationalSnapshot(
                     trade_id=trade.id,
@@ -242,9 +248,10 @@ class OperationalPositionSnapshotService:
                         valuation.reference_price_type if valuation is not None else None
                     ),
                     quote_venue_mic=valuation.quote_venue_mic if valuation is not None else None,
-                    quote_observed_at=(
-                        (valuation.quote_original_bid_at or valuation.quote_observed_at)
-                        if valuation
+                    quote_observed_at=original,
+                    quote_valid_until=(
+                        original + timedelta(seconds=valuation.max_quote_age_seconds)
+                        if valuation and original and valuation.max_quote_age_seconds is not None
                         else None
                     ),
                     quote_age_seconds=(
@@ -276,7 +283,10 @@ class OperationalPositionSnapshotService:
         trade: TradeModel,
     ) -> tuple[Decimal | None, Decimal | None]:
         events = await self._management_events.list_effective_for_trade(trade.id)
-        management = TradeManagementStateProjector.project(trade_id=trade.id, events=events)
+        now = datetime.now(UTC)
+        management = TradeManagementStateProjector.project(
+            trade_id=trade.id, events=[event for event in events if event.effective_at <= now]
+        )
         planned_stop = None
         planned_target = None
 

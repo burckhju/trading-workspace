@@ -236,3 +236,7 @@ class CycleProductValuations:
         if trade_id not in self._values:
             self._values[trade_id] = await self._source.for_trade(trade_id)
         return self._values[trade_id]
+
+    def snapshot_for_trade(self, trade_id: UUID) -> ProductPositionValuation | None:
+        """Read only an already observed value. Never call the underlying provider."""
+        return self._values.get(trade_id)

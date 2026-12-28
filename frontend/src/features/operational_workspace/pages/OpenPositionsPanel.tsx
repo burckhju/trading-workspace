@@ -1,6 +1,7 @@
 import { useEffect, useMemo, useRef, useState } from 'react';
 import { Link } from 'react-router-dom';
 import type { OperationalPosition } from '../types';
+import { useEvidenceExpiry } from '../hooks/useEvidenceExpiry';
 import { ProductDates } from '../../product/deadlineExitListing';
 import { PositionChecks, PositionEvidence } from '../components/PositionChecks';
 import { PositionStatus, QuoteStatus } from '../components/PositionStatus';
@@ -48,12 +49,13 @@ function readSelectedPosition() {
 }
 
 export function OpenPositionsPanel({
-  positions,
+  positions: snapshot,
   signalsLoading = false,
 }: {
   positions: OperationalPosition[];
   signalsLoading?: boolean;
 }) {
+  const positions = useEvidenceExpiry(snapshot);
   const [view, setView] = useState(readPositionsView);
   const [selected, setSelected] = useState(readSelectedPosition);
   const panel = useRef<HTMLElement>(null);
@@ -164,8 +166,8 @@ export function OpenPositionsPanel({
         </p>
       </details>
       <div className="rounded-xl border border-slate-700 bg-slate-900/40 p-3">
-        <div className="grid gap-3 sm:flex sm:flex-wrap">
-          <label className="min-w-0 flex-1 text-sm sm:min-w-56">
+        <div className="flex flex-wrap gap-2 sm:gap-3">
+          <label className="min-w-0 basis-full text-sm sm:min-w-56 sm:flex-1">
             <span className="mb-1 block text-slate-300">Position suchen</span>
             <input
               type="search"
@@ -283,6 +285,7 @@ export function OpenPositionsPanel({
             <thead className="sticky top-0 z-20 bg-slate-900 text-slate-300">
               <tr>
                 {header('Produkt', 'product', 'sticky left-0 z-30 min-w-40 bg-slate-900')}
+                {header('Status', 'attention')}
                 {header('Stück', 'quantity')}
                 {header('Bewertungskurs', 'quote')}
                 {header('Marktwert', 'value')}
@@ -290,7 +293,6 @@ export function OpenPositionsPanel({
                 <th scope="col" className="p-3 text-left font-medium">
                   Stop / Ziel
                 </th>
-                {header('Status', 'attention')}
                 <th scope="col" className="bg-slate-900 p-3 text-left font-medium">
                   Aktionen
                 </th>
@@ -319,6 +321,13 @@ export function OpenPositionsPanel({
                     </span>
                     <PositionEvidence position={p} />
                   </th>
+                  <td className="min-w-44 border-b border-slate-800 p-3 text-xs">
+                    <PositionStatus position={p} />
+                    <p className="mt-1">
+                      <ProductDates warrantId={p.product_id} dates={p.product_dates} compact />
+                    </p>
+                    {positionHint(p) && <p className="mt-1 text-slate-200">{positionHint(p)}</p>}
+                  </td>
                   <td className="border-b border-slate-800 p-3 text-right tabular-nums">
                     {p.open_quantity.toLocaleString('de-DE')}
                     <span className="mt-1 block whitespace-nowrap text-xs text-slate-400">
@@ -360,13 +369,6 @@ export function OpenPositionsPanel({
                   </td>
                   <td className="min-w-36 border-b border-slate-800 p-3">
                     <PositionChecks position={p} />
-                  </td>
-                  <td className="min-w-44 border-b border-slate-800 p-3 text-xs">
-                    <PositionStatus position={p} />
-                    <p className="mt-1">
-                      <ProductDates warrantId={p.product_id} dates={p.product_dates} compact />
-                    </p>
-                    {positionHint(p) && <p className="mt-1 text-slate-200">{positionHint(p)}</p>}
                   </td>
                   <td className="min-w-32 border-b border-slate-800 p-3 text-xs">
                     <div className="flex flex-col items-start gap-2">

@@ -57,6 +57,7 @@ export interface RuleSummary {
   reason: string;
   checked_at: string | null;
   observed_at?: string | null;
+  valid_until?: string | null;
   source?: string | null;
 }
 
@@ -65,6 +66,7 @@ export interface OperationalPosition {
   rule_checks?: RuleSummary[];
   valuation_price?: string | null;
   quote_retrieved_at?: string | null;
+  quote_valid_until?: string | null;
   quote_age_limit_exceeded?: boolean | null;
   trade_id: string;
   position_id: string;

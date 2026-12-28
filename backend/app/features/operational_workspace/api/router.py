@@ -29,6 +29,7 @@ from app.features.position_monitoring.service.product_valuation import (
     ProductPositionValuationService,
 )
 from app.features.position_monitoring.service.quote_runtime import build_warrant_quote_resolver
+from app.features.position_monitoring.service.rule_prices import CycleProductValuations
 from app.features.position_monitoring.service.sparcero_valuation import DisplayProductValuations
 
 router = APIRouter(prefix="/api/v1/operational-workspace", tags=["operational-workspace"])
@@ -64,16 +65,18 @@ async def list_operational_actions(
     container: Annotated[ApplicationContainer, Depends(get_container)],
 ) -> OperationalWorkspaceResponse:
     actions = await OperationalWorkspaceReadModel(session).list_actions(workspace_id=WORKSPACE_ID)
+    valuations = CycleProductValuations(_valuation_service(container))
     actions = await prioritize_position_monitoring(
         actions,
         health_reader=_health_service(container).for_trade,
-        valuation_reader=_valuation_service(container).for_trade,
+        valuation_reader=valuations.for_trade,
     )
     checks = await read_rule_summaries(
         session,
         WORKSPACE_ID,
         container,
         getattr(request.app.state, "position_monitoring_runner", None),
+        valuations,
     )
     return OperationalWorkspaceResponse(
         generated_at=datetime.now(UTC),
@@ -97,10 +100,11 @@ async def list_operational_positions(
     session: Annotated[AsyncSession, Depends(get_database_session)],
     container: Annotated[ApplicationContainer, Depends(get_container)],
 ) -> OperationalPositionsResponse:
+    valuations = CycleProductValuations(_valuation_service(container))
     service = OperationalPositionSnapshotService(
         session,
         health_reader=_health_service(container).for_trade,
-        valuation_reader=_valuation_service(container).for_trade,
+        valuation_reader=valuations.for_trade,
     )
     snapshots = await service.list_positions(workspace_id=WORKSPACE_ID)
     if not snapshots:
@@ -110,6 +114,7 @@ async def list_operational_positions(
         WORKSPACE_ID,
         container,
         getattr(request.app.state, "position_monitoring_runner", None),
+        valuations,
     )
     positions = [
         OperationalPositionResponse(**asdict(item), rule_checks=checks.get(item.trade_id, ()))

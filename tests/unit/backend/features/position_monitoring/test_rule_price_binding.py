@@ -477,12 +477,19 @@ async def test_depot_requires_matching_completed_evaluation_and_unexpired_bid():
     ).run()
     (proof,) = result.rule_checks
 
-    def summary(rule=RULE, now=NOW, **overrides):
+    def summary(rule=RULE, now=NOW, value=products.for_trade.return_value, **overrides):
         return summarize_rule(
-            SUBJECT, rule, {**proof, **overrides}, now=now, completed=NOW, max_age_days=4
+            SUBJECT,
+            rule,
+            {**proof, **overrides},
+            now=now,
+            completed=NOW,
+            max_age_days=4,
+            valuation=value,
         )
 
     assert summary().status == "CHECKED"
+    assert summary().valid_until == NOW
     assert summary(transition="ENTERED").status == "TRIGGERED"
     assert summary(now=NOW + timedelta(seconds=1)).reason == "WARRANT_QUOTE_STALE"
     assert summary(rule=replace(RULE, price_binding=None)).status == "UNCONFIRMED"
@@ -497,6 +504,18 @@ async def test_depot_requires_matching_completed_evaluation_and_unexpired_bid():
         {"price_type": "LAST_TRADE"},
         {"transition": None},
         {"bid_valid_until": None},
+        {"provider": "EODHD"},
+        {"observed_value": "0.12"},
+        {"observed_value": "invalid"},
+        {"listing_id": str(uuid4())},
+        {"provider": "GETTEX_DELAYED"},
+        {"venue_mic": "XSTU"},
+        {"value": None},
+        {"value": replace(products.for_trade.return_value, quote_observed_at=NOW)},
+        {"value": replace(products.for_trade.return_value, quote_retained=True)},
+        {"bid_valid_until": "invalid"},
+        {"observed_at": (NOW + timedelta(seconds=1)).isoformat()},
+        {"observed_at": NOW.replace(tzinfo=None).isoformat()},
         {"observed_at": None},
         {"status": "ERROR"},
     ):
@@ -520,13 +539,25 @@ async def test_depot_underlying_check_uses_only_the_matching_daily_session():
         "reason": result.reason,
         "position_id": str(SUBJECT.position_id),
         "trade_id": str(SUBJECT.trade_id),
+        "isin": SUBJECT.warrant_isin,
         "mapping_id": str(SUBJECT.mapping_id),
         "transition": "STAYED_CLEAR",
     }
 
-    def summary(subject=SUBJECT, now=NOW):
-        return summarize_rule(subject, rule, proof, now=now, completed=NOW, max_age_days=4)
+    active = replace(SUBJECT, mapping_symbol="DAX.INDX", mapping_valid_from=NOW)
+
+    def summary(subject=active, now=NOW):
+        return summarize_rule(
+            subject, rule, proof, now=now, completed=NOW, max_age_days=4, valuation=None
+        )
 
     assert summary().status == "CHECKED"
-    assert summary(replace(SUBJECT, mapping_id=uuid4())).status == "UNCHECKED"
+    assert summary(replace(active, mapping_id=uuid4())).status == "UNCHECKED"
+    assert summary(replace(active, mapping_symbol="OTHER")).status == "UNCHECKED"
+    assert (
+        summary(replace(active, mapping_valid_from=NOW + timedelta(seconds=1))).status
+        == "UNCHECKED"
+    )
     assert summary(now=NOW + timedelta(days=5)).status == "UNCHECKED"
+    proof["trading_date"] = "invalid"
+    assert summary().status == "UNCHECKED"

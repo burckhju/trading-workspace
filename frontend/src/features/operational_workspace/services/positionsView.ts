@@ -358,7 +358,13 @@ export function portfolioTotals(positions: OperationalPosition[]) {
       group.pnl += pnl;
     }
     if (value !== null && p.valuation_currency) {
-      if (p.valuation_status !== 'AVAILABLE' || p.analysis_warning) group.indicative++;
+      if (
+        p.valuation_status !== 'AVAILABLE' ||
+        p.analysis_warning ||
+        p.quote_age_limit_exceeded ||
+        referenceOnly(p)
+      )
+        group.indicative++;
       if (!p.quote_observed_at || !Number.isFinite(Date.parse(p.quote_observed_at)))
         group.unknownTime++;
       else if (!group.oldest || Date.parse(p.quote_observed_at) < Date.parse(group.oldest))

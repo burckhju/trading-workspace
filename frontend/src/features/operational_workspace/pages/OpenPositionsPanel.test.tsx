@@ -1,4 +1,4 @@
-import { render, screen, within } from '@testing-library/react';
+import { act, render, screen, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { MemoryRouter } from 'react-router-dom';
 import type { OperationalPosition } from '../types';
@@ -340,4 +340,46 @@ it('does not count missing or outdated evidence against a changed threshold as a
   expect(screen.getByText(/0 von 1 Stop-/)).toBeInTheDocument();
   expect(screen.getByText('Ziel · fehlt')).toBeInTheDocument();
   expect(screen.queryByText(/Erreicht|Unauffällig/)).not.toBeInTheDocument();
+});
+
+it('retires checked bids at the server limit while the depot stays open', async () => {
+  vi.useFakeTimers();
+  try {
+    const at = new Date().toISOString();
+    const limit = new Date(Date.now() + 1000).toISOString();
+    show([
+      position({
+        quote_age_seconds: 0,
+        quote_observed_at: at,
+        quote_valid_until: limit,
+        quote_reference_price_type: 'BID',
+        valuation_price: '2.5',
+        stop_price: '2',
+        target_price: null,
+        rule_checks: [
+          {
+            kind: 'STOP',
+            threshold: '2',
+            basis: 'WARRANT',
+            currency: 'EUR',
+            status: 'CHECKED',
+            source: 'TEST_PROVIDER',
+            checked_at: at,
+            observed_at: at,
+            valid_until: limit,
+            reason: 'WARRANT_BID_CHECKED',
+          },
+        ],
+      }),
+    ]);
+    expect(screen.getByText(/1 von 1 Stop-/)).toBeInTheDocument();
+    await act(() => {
+      vi.advanceTimersByTime(1001);
+    });
+    expect(screen.getByText(/0 von 1 Stop-/)).toBeInTheDocument();
+    expect(screen.getByText('Produktkurs: Veraltet')).toBeInTheDocument();
+    expect(screen.queryByText(/Geprüft · unauffällig/)).not.toBeInTheDocument();
+  } finally {
+    vi.useRealTimers();
+  }
 });
