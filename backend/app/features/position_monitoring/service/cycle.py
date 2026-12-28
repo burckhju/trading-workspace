@@ -25,7 +25,10 @@ from app.features.position_monitoring.service.rule_prices import (
     ProductValuationReader,
     rule_price,
 )
-from app.features.position_monitoring.service.subjects import MonitoringSubjectResolution
+from app.features.position_monitoring.service.subjects import (
+    MonitoringSubject,
+    MonitoringSubjectResolution,
+)
 
 
 class MonitoringSubjectSource(Protocol):
@@ -44,12 +47,33 @@ class MonitoringRuleProcessor(Protocol):
 
 
 @dataclass(frozen=True, slots=True)
+class SubjectProcessorFactory:
+    bind: Callable[[MonitoringSubject], MonitoringRuleProcessor]
+
+
+@dataclass(frozen=True, slots=True)
 class CreatedPositionAlert:
     alert: Alert
     symbol: str
     warrant_name: str | None = None
     warrant_isin: str | None = None
     warrant_wkn: str | None = None
+
+    @classmethod
+    def from_subject(
+        cls, alert: Alert, subject: MonitoringSubject, rule: MonitoringRule
+    ) -> CreatedPositionAlert:
+        return cls(
+            alert,
+            (
+                subject.warrant_isin or subject.symbol
+                if rule.price_binding and rule.price_binding.basis.value == "WARRANT"
+                else subject.symbol
+            ),
+            warrant_name=subject.warrant_name,
+            warrant_isin=subject.warrant_isin,
+            warrant_wkn=subject.warrant_wkn,
+        )
 
 
 @dataclass(frozen=True, slots=True)
@@ -81,7 +105,7 @@ class PositionMonitoringCycleService:
         subjects: MonitoringSubjectSource,
         market_data: LatestCompletedDailyPriceProvider | None,
         products: ProductValuationReader | None = None,
-        processor: MonitoringRuleProcessor,
+        processor: MonitoringRuleProcessor | SubjectProcessorFactory,
         now: Callable[[], datetime] = lambda: datetime.now(UTC),
         new_id: Callable[[], UUID],
         max_completed_price_age_days: int = 4,
@@ -154,6 +178,11 @@ class PositionMonitoringCycleService:
             if subject is None:
                 subject_errors += 1
                 continue
+            processor = (
+                self._processor.bind(subject)
+                if isinstance(self._processor, SubjectProcessorFactory)
+                else self._processor
+            )
             position_checked = False
             for rule in subject.rules:
                 check: dict[str, str | None] = {
@@ -203,7 +232,7 @@ class PositionMonitoringCycleService:
                 evaluation_started = monotonic()
                 try:
                     async with processor_lock:
-                        evaluation = await self._processor.process(
+                        evaluation = await processor.process(
                             position_id=subject.position_id,
                             trade_id=subject.trade_id,
                             rule=rule,
@@ -234,18 +263,7 @@ class PositionMonitoringCycleService:
                     alerts_created += 1
                     alerts.append(evaluation.alert)
                     created_alerts.append(
-                        CreatedPositionAlert(
-                            evaluation.alert,
-                            (
-                                subject.warrant_isin or subject.symbol
-                                if rule.price_binding
-                                and rule.price_binding.basis.value == "WARRANT"
-                                else subject.symbol
-                            ),
-                            warrant_name=subject.warrant_name,
-                            warrant_isin=subject.warrant_isin,
-                            warrant_wkn=subject.warrant_wkn,
-                        )
+                        CreatedPositionAlert.from_subject(evaluation.alert, subject, rule)
                     )
                 if evaluation.transition is TriggerTransition.STAYED_TRIGGERED:
                     deduplicated += 1

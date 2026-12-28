@@ -547,6 +547,10 @@ describe('TradeAlertsPanel', () => {
   });
 
   it.each([
+    ['RULE_POSITION_CLOSED', true],
+    ['RULE_ALERT_RESOLVED', true],
+    ['RULE_TRADE_MISSING', true],
+    ['RULE_TRANSPORT_ERROR', false],
     ['REVIEW_POSITION_CLOSED', true],
     ['REVIEW_ALERT_RESOLVED', true],
     ['REVIEW_ALERT_INVALIDATED', true],

@@ -82,7 +82,10 @@ function alertTitle(alert: AlertResponse): string {
     : title;
 }
 
-const reviewSuppressionCodes = new Set([
+const suppressionCodes = new Set([
+  'RULE_POSITION_CLOSED',
+  'RULE_ALERT_RESOLVED',
+  'RULE_TRADE_MISSING',
   'REVIEW_POSITION_CLOSED',
   'REVIEW_ALERT_RESOLVED',
   'REVIEW_ALERT_INVALIDATED',
@@ -94,7 +97,7 @@ const reviewSuppressionCodes = new Set([
 function notificationLabel(notification: NotificationResponse): string {
   if (notification.status === 'DELIVERED') return `${notification.channel}: zugestellt`;
   const errorCode = notification.last_delivery?.error_code;
-  if (errorCode?.startsWith('B04_') || reviewSuppressionCodes.has(errorCode ?? '')) {
+  if (errorCode?.startsWith('B04_') || suppressionCodes.has(errorCode ?? '')) {
     return `${notification.channel}: Versand unterdrückt · ${notification.last_delivery?.error_message ?? 'Hinweis ist nicht mehr zustellbar.'}`;
   }
   if (notification.status === 'FAILED') return `${notification.channel}: fehlgeschlagen`;
