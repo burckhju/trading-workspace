@@ -1,7 +1,9 @@
 """Tests for the EODHD HTTP transport boundary."""
 
-from datetime import timedelta
+from datetime import UTC, datetime, timedelta
 from decimal import Decimal
+from email.utils import format_datetime
+from unittest.mock import Mock
 
 import httpx
 import pytest
@@ -89,6 +91,47 @@ async def test_client_translates_statuses(
     assert exc_info.value.retryable is retryable
     if status in {429, 503}:
         assert exc_info.value.retry_after == timedelta(seconds=7)
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize("status", [429, 503])
+async def test_long_provider_pause_across_catalog_and_daily_prices(monkeypatch, status):
+    clock = Mock(return_value=100.0)
+    monkeypatch.setattr("app.providers.eodhd.client.monotonic", clock)
+    paths = []
+
+    def handler(request):
+        paths.append(request.url.path)
+        if len(paths) == 1:
+            return httpx.Response(status, headers={"Retry-After": "900"})
+        return httpx.Response(200, json=[])
+
+    async with httpx.AsyncClient(
+        base_url="https://eodhd.test/api", transport=httpx.MockTransport(handler)
+    ) as http:
+        client = EodhdClient(settings=settings(), client=http)
+        with pytest.raises((MarketDataRateLimitError, MarketDataUnavailableError)) as failed:
+            await client.get_json(
+                "/exchange-symbol-list/F", capability=MarketDataCapability.INSTRUMENT_SEARCH
+            )
+        assert not failed.value.retryable
+        assert failed.value.retry_after == timedelta(seconds=900)
+        for elapsed in (30, 899):
+            clock.return_value = 100.0 + elapsed
+            with pytest.raises(MarketDataRateLimitError, match="EODHD_REQUEST_THROTTLED") as wait:
+                await client.get_json("/eod/SAP.F", capability=CAPABILITY)
+            assert wait.value.retry_after == timedelta(seconds=900 - elapsed)
+        clock.return_value = 1000.0
+        assert await client.get_json("/eod/SAP.F", capability=CAPABILITY) == []
+        assert paths == ["/api/exchange-symbol-list/F", "/api/eod/SAP.F"]
+
+
+def test_retry_after_supports_http_date_and_ignores_invalid_headers():
+    deadline = datetime.now(UTC) + timedelta(minutes=15)
+    response = httpx.Response(429, headers={"Retry-After": format_datetime(deadline, usegmt=True)})
+    assert timedelta(seconds=895) < EodhdClient._retry_after(response) <= timedelta(minutes=15)
+    for value in ("not-a-date", "-1", "9" * 100):
+        assert EodhdClient._retry_after(httpx.Response(429, headers={"Retry-After": value})) is None
 
 
 @pytest.mark.asyncio

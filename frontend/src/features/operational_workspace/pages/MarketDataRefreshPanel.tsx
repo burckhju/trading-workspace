@@ -70,6 +70,8 @@ type RefreshStatus = {
     underlyings_interval_seconds: number;
     discovery_interval_seconds: number;
     gettex_setup_enabled?: boolean;
+    auto_configure?: boolean;
+    held_eodhd_enabled?: boolean;
     auto_select_position_sources?: boolean;
     auto_discover_issuer_routes?: boolean;
   };
@@ -423,6 +425,27 @@ function statusLabel(status: string): string {
 
 function discoveryReason(reason: string): string | null {
   const messages: Record<string, string> = {
+    HELD_PRIMARY_STOCK_REQUIRED:
+      'Die automatische Zuordnung setzt die Hauptnotierung einer Aktie voraus.',
+    HELD_STOCK_VENUE_OR_CURRENCY_UNSUPPORTED:
+      'Die Bestandsprüfung unterstützt Aktien in EUR auf Xetra, in Frankfurt oder Stuttgart. Der hinterlegte Handelsplatz bleibt erhalten.',
+    HELD_STOCK_IDENTITY_REQUIRED:
+      'Keine offene Position mit eindeutigem, vom Produkt verschiedenem Basiswert gefunden.',
+    HELD_STOCK_ISIN_INVALID: 'Die ISIN des Basiswerts ist ungültig.',
+    EODHD_INCLUDED_QUOTA_UNCONFIRMED:
+      'EODHD hat das Tageskontingent ohne Zusatzguthaben nicht bestätigt. Die Suche pausiert.',
+    EODHD_INCLUDED_QUOTA_LOW:
+      'Das verbleibende EODHD-Kontingent reicht für die Suche mit Sicherheitsreserve nicht aus.',
+    EODHD_HELD_DISCOVERY_COOLDOWN:
+      'Die Suche pausiert nach einem Anbieterfehler. Der Dienst versucht es später erneut.',
+    EODHD_REQUEST_THROTTLED: 'EODHD hat eine Abrufpause vorgegeben. Der Dienst wartet.',
+    EODHD_HELD_STOCK_IDENTITY_CONFLICT:
+      'Die EODHD-Daten widersprechen der ISIN, Währung oder Börse der Hauptnotierung.',
+    EODHD_ISIN_NOT_FOUND_ON_VENUE: 'EODHD konnte die ISIN an dieser Börse nicht belegen.',
+    EODHD_STOCK_IDENTITY_AMBIGUOUS: 'Mehrdeutige Katalogdaten. Die Zuordnung bleibt offen.',
+    EXISTING_MAPPING_PRESERVED: 'Die vorhandene Zuordnung bleibt unverändert.',
+    VALIDATED_EODHD_MAPPING_REQUIRED:
+      'Der Tagesschlusskurs benötigt eine geprüfte EODHD-Zuordnung für diese Notierung.',
     ISSUER_ISIN_INVALID:
       'Die ISIN ist formal ungültig. Bitte mit den Originalunterlagen abgleichen.',
     ISSUER_LISTING_MISSING:
@@ -452,6 +475,7 @@ function discoveryReason(reason: string): string | null {
 }
 
 function taskLabel(job: string): string {
+  if (job.startsWith('EODHD_MAPPING:')) return 'Basiswert · EODHD-Zuordnung';
   if (job.startsWith('ISSUER_MAPPING:')) return 'Emittentenquelle prüfen';
   if (job.startsWith('ISSUER_QUOTES:')) return 'Emittentenkurse';
   if (job.startsWith('WARRANT_QUOTES:')) return 'Optionsscheinkurse';
@@ -526,6 +550,15 @@ export function MarketDataRefreshPanel() {
             verzögern. Ein abgeschlossener Schedulerlauf bestätigt nicht den Erfolg jeder
             Kursquelle.
           </p>
+          {value.settings.held_eodhd_enabled !== undefined && (
+            <p className="mt-2 text-slate-400">
+              {value.settings.auto_configure
+                ? 'Die allgemeine automatische Zuordnung ist eingeschaltet.'
+                : value.settings.held_eodhd_enabled
+                  ? 'EODHD prüft bei offenen Positionen fehlende Aktienzuordnungen am bisherigen Handelsplatz.'
+                  : 'Die automatische EODHD-Zuordnung für offene Positionen ist ausgeschaltet.'}
+            </p>
+          )}
           {value.jobs.some((job) => job.diagnostics?.scope === 'PROCESS_LOCAL') && (
             <p className="mt-2 text-xs text-slate-400">
               Abrufdiagnosen gelten nur für diese Backend-Laufzeit und werden bei einem Neustart

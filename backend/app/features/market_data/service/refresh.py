@@ -38,6 +38,7 @@ from app.features.market_data.persistence.quote_identity import (
 )
 from app.features.market_data.service.errors import MarketDataError, MarketDataRateLimitError
 from app.features.market_data.service.gettex_discovery import discover_gettex_route
+from app.features.market_data.service.held_stocks import HeldStockDiscovery
 from app.features.market_data.service.issuer_discovery import discover_issuer_route
 from app.features.market_data.service.quote_suitability import (
     assess_indicative_rule_quote,
@@ -139,6 +140,7 @@ class MarketDataRefreshRuntime:
         self.settings = container.settings.market_data.refresh
         self.workspace_id = self.settings.workspace_id
         self.timer = timer
+        self._held_stocks = HeldStockDiscovery(timer)
         self.jobs: dict[str, dict[str, Any]] = {}
         self._due: dict[str, float] = {}
         self._scheduled_jobs: dict[str, ScheduledJob] = {}
@@ -204,6 +206,7 @@ class MarketDataRefreshRuntime:
             "settings": {
                 **self.settings.model_dump(mode="json"),
                 "gettex_setup_enabled": self.settings.gettex_setup_enabled,
+                "held_eodhd_enabled": self.settings.held_eodhd_enabled,
                 "vontobel_setup_enabled": self.settings.vontobel_setup_enabled,
             },
             "last_scan_at": self.last_scan_at,
@@ -385,6 +388,7 @@ class MarketDataRefreshRuntime:
                                 partial(self._warrant, item),
                             )
                         )
+                held_stocks = self.settings.held_eodhd_enabled
                 for item in underlyings:
                     if item.setup_code is not None:
                         schedule.append(
@@ -406,7 +410,9 @@ class MarketDataRefreshRuntime:
                             )
                         )
                         continue
-                    if self.settings.auto_configure and item.listing_id is not None:
+                    if item.listing_id is not None and (
+                        self.settings.auto_configure or (held_stocks and item.held)
+                    ):
                         key = f"EODHD_MAPPING:{item.id}:{item.listing_id}"
                         schedule.append(
                             (
@@ -703,6 +709,7 @@ class MarketDataRefreshRuntime:
                 # while exposing bounded provider codes such as HTTP_403.
                 details["reason"] = safe_reason(str(exc)) or details["reason"]
                 if diagnostic_reason in {
+                    "EODHD_REQUEST_THROTTLED",
                     "GETTEX_DELAYED_REQUEST_THROTTLED",
                     "VONTOBEL_REQUEST_THROTTLED",
                     "STUTTGART_REQUEST_THROTTLED",
@@ -1150,6 +1157,12 @@ class MarketDataRefreshRuntime:
     async def _configure_underlying(self, item: RefreshInstrument) -> dict[str, Any]:
         assert item.listing_id is not None
         await self._pace_underlying()
+        if not self.settings.auto_configure:
+            if not item.held or not self.settings.held_eodhd_enabled:
+                return {"status": "BLOCKED", "reason": "HELD_STOCK_DISCOVERY_DISABLED"}
+            return await discover_underlying(
+                self.container, self.workspace_id, item.listing_id, held_only=self._held_stocks
+            )
         return await discover_underlying(self.container, self.workspace_id, item.listing_id)
 
     async def _setup_chart(self, item: RefreshInstrument) -> dict[str, Any]:

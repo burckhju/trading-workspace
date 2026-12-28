@@ -206,11 +206,35 @@ class MarketDataRefreshSettings(BaseModel):
     discovery_interval_seconds: Annotated[int, Field(ge=300, le=604_800)] = 3600
     request_spacing_seconds: Annotated[float, Field(ge=1, le=60)] = 15.0
     auto_configure: bool = False
+    held_eodhd_file: str = Field(
+        default="/var/lib/trading-workspace/xstu/.eodhd-held-stocks", exclude=True
+    )
     auto_configure_gettex: bool | None = None
     auto_configure_vontobel: bool | None = None
     auto_select_position_sources: bool = False
     auto_discover_issuer_routes: bool = False
     issuer_renderer_enabled: bool = False
+
+    @property
+    def held_eodhd_enabled(self) -> bool:
+        """Local opt-in for stock catalog matching only, re-read each scan."""
+        import os
+        import stat
+
+        marker = b"held-stocks-v1\n"
+        try:
+            fd = os.open(self.held_eodhd_file, os.O_RDONLY | os.O_NOFOLLOW | os.O_NONBLOCK)
+            with os.fdopen(fd, "rb") as handle:
+                info = os.fstat(handle.fileno())
+                return (
+                    stat.S_ISREG(info.st_mode)
+                    and info.st_nlink == 1
+                    and not info.st_mode & 0o022
+                    and info.st_size == len(marker)
+                    and handle.read(len(marker) + 1) == marker
+                )
+        except (OSError, ValueError):
+            return False
 
     @property
     def gettex_setup_enabled(self) -> bool:

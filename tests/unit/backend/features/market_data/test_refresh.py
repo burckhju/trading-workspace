@@ -408,6 +408,53 @@ async def test_frankfurt_cache_preserves_retrieval_time_and_global_budget():
 
 
 @pytest.mark.asyncio
+async def test_local_held_eodhd_switch_only_schedules_held_underlyings(monkeypatch, tmp_path):
+    marker = tmp_path / "held"
+    value = runtime(held_eodhd_file=str(marker))
+    stock = RefreshInstrument(uuid4(), "Stock", "FR0000121329", listing_id=uuid4(), held=True)
+    other = RefreshInstrument(uuid4(), "Other", "US91324P1021", listing_id=uuid4())
+    warrant = RefreshInstrument(uuid4(), "Warrant", "DE000VH2LU21", held=True)
+    monkeypatch.setattr(module, "read_catalog", AsyncMock(return_value=([warrant], [other, stock])))
+    value._underlying = AsyncMock(return_value={})
+    value._warrant = AsyncMock(return_value={})
+    discover = AsyncMock(return_value={"status": "BLOCKED"})
+    monkeypatch.setattr(module, "discover_underlying", discover)
+    await value.run_once()
+    discover.assert_not_awaited()
+    marker.write_bytes(b"held-stocks-v1\n")
+    marker.chmod(0o644)
+    await value.run_once()
+    discover.assert_awaited_once_with(
+        value.container, value.workspace_id, stock.listing_id, held_only=value._held_stocks
+    )
+    assert len(value.jobs) == 4
+    settings = value.status()["settings"]
+    assert settings["held_eodhd_enabled"] and "held_eodhd_file" not in settings
+    assert not settings["auto_configure"] and not settings["gettex_setup_enabled"]
+    marker.unlink()
+    assert (await value._configure_underlying(stock))["reason"] == "HELD_STOCK_DISCOVERY_DISABLED"
+    await value.run_once()
+    assert len(value.jobs) == 3
+
+
+def test_held_eodhd_marker_rejects_unexpected_files(tmp_path):
+    marker = tmp_path / "held"
+    settings = MarketDataRefreshSettings(held_eodhd_file=str(marker))
+    marker.write_bytes(b"invalid")
+    assert not settings.held_eodhd_enabled
+    marker.write_bytes(b"held-stocks-v1\n")
+    marker.chmod(0o666)
+    assert not settings.held_eodhd_enabled
+    marker.chmod(0o644)
+    link = tmp_path / "link"
+    link.symlink_to(marker)
+    assert not MarketDataRefreshSettings(held_eodhd_file=str(link)).held_eodhd_enabled
+    link.unlink()
+    link.hardlink_to(marker)
+    assert not settings.held_eodhd_enabled
+
+
+@pytest.mark.asyncio
 async def test_no_secret_or_provider_enabling_from_scheduler_settings():
     assert MarketDataRefreshSettings().auto_configure is False
     assert MarketDataRefreshSettings().warrants_interval_seconds == 900

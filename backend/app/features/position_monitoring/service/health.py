@@ -9,16 +9,17 @@ from uuid import UUID, uuid4
 from sqlalchemy import exists, select
 
 from app.database import DatabaseManager
-from app.features.market.domain.enums import LifecycleStatus
+from app.features.market.domain.enums import LifecycleStatus, UnderlyingType
 from app.features.market.persistence.models import (
     ListingModel,
     TradingVenueModel,
     UnderlyingModel,
 )
-from app.features.market_data.domain.enums import QualityStatus
+from app.features.market_data.domain.enums import MarketDataProvider, QualityStatus
 from app.features.market_data.domain.models import DailyPrice
 from app.features.market_data.service.contracts import LatestCompletedDailyPriceProvider
 from app.features.market_data.service.types import LatestDailyPriceRequest
+from app.features.position_monitoring.service.eod_sessions import covers_last_stock_session
 from app.features.position_monitoring.service.subjects import (
     SqlAlchemyMonitoringSubjectReader,
     SubjectResolutionIssue,
@@ -217,6 +218,21 @@ class PositionMonitoringHealthService:
                 daily_price=price,
             )
             if age_days > self._max_age_days:
+                # This display-only distinction must not extend any rule age limit.
+                if (
+                    underlying.type is UnderlyingType.STOCK
+                    and underlying.lifecycle_status is LifecycleStatus.ACTIVE
+                    and underlying.isin
+                    and venue.is_active
+                    and result.provider is MarketDataProvider.EODHD
+                    and result.retrieved_at == price.retrieved_at
+                    and covers_last_stock_session(price, mic=basis.venue_mic, now=now)
+                ):
+                    return replace(
+                        base,
+                        status=MonitoringHealthStatus.OK,
+                        reason="COMPLETED_DAILY_PRICE_LAST_SESSION",
+                    )
                 return replace(
                     base,
                     status=MonitoringHealthStatus.STALE,

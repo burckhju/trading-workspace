@@ -41,6 +41,29 @@ beforeEach(() => {
 });
 
 describe('MarketDataRefreshPanel', () => {
+  it('distinguishes a paused EODHD search from a missing warrant quote', async () => {
+    request.mockResolvedValue({
+      ...sample,
+      settings: { ...sample.settings, auto_configure: false, held_eodhd_enabled: true },
+      jobs: [
+        {
+          job: 'EODHD_MAPPING:held:primary',
+          name: 'Basisaktie',
+          held: true,
+          status: 'BLOCKED',
+          reason: 'EODHD_INCLUDED_QUOTA_LOW',
+        },
+      ],
+    });
+    render(<MarketDataRefreshPanel />);
+    fireEvent.click(screen.getByText('Automatischer Kursabruf'));
+    fireEvent.click(screen.getByRole('button', { name: 'Abrufstatus laden' }));
+    expect(await screen.findByText(/EODHD prüft bei offenen Positionen/)).toBeInTheDocument();
+    expect(screen.getByText(/Basisaktie.*EODHD-Zuordnung/)).toBeInTheDocument();
+    expect(screen.getByText(/verbleibende EODHD-Kontingent/)).toBeInTheDocument();
+    expect(request).toHaveBeenCalledTimes(1);
+  });
+
   it('loads diagnostics on demand and displays intervals and per-product coverage', async () => {
     request.mockResolvedValue(sample);
     render(<MarketDataRefreshPanel />);
