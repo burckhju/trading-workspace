@@ -221,9 +221,7 @@ export function WarrantTermsEditor({
           />
         </label>
         <p className="text-sm text-slate-400">
-          Basiswerteinheiten je Optionsschein laut Produktbedingungen. Entsprechen zehn Scheine einer
-          Aktie, beträgt das Bezugsverhältnis 0,1. Die Währung des Basispreises kann von der
-          Handelswährung abweichen.
+          Bei zehn Scheinen je Aktie beträgt das Bezugsverhältnis 0,1 je Schein.
         </p>
       </fieldset>
       {error && (
