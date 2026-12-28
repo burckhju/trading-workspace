@@ -65,6 +65,12 @@ maßgeblich.
 Die Wiederherstellung auf [`da56915a`](https://github.com/burckhju/trading-workspace/commit/da56915a980f3e3dd9a76b91e6d280f98910ee7b) verglich das Schema
 `20261228_0069` und den Dump mit SHA-256
 `b036b10a84d05ae2531d11a0827186ccdaf8e59c07585bbcdee5a26085492ce2`.
+In einer getrennten Arbeitskopie mit dem Patch aus #428 (`3481d92e`)
+bestand dieselbe Wiederherstellungsprobe mit `20261228_0070` und 133 Tabellen.
+Der Dump hatte SHA-256
+`5ce2f5f451f981d2cb4cb8797dfaff9b47dfdbc346592ac3763376cc9ebc9c6f`.
+Diese Probe erfasst die zusätzliche Tabelle im synthetischen Testbestand.
+Ein späteres gemeinsames Release benötigt seine eigene Qualifikation.
 Prozesslokale Anbieterbudgets, Wartezeiten und Caches sind kein Bestandteil
 des Datenbankarchivs. Der Bestandsimport gleicht vor einem neuen Abruf
 das Tageskontingent ab.
