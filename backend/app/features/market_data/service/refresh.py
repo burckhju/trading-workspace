@@ -564,9 +564,7 @@ class MarketDataRefreshRuntime:
             self._due.pop(quote_key, None)
             await self._job(*current, catalog_job=True)
 
-    def _release_first_daily_import(
-        self, item: RefreshInstrument, result: dict[str, Any]
-    ) -> None:
+    def _release_first_daily_import(self, item: RefreshInstrument, result: dict[str, Any]) -> None:
         """Only lift the old missing-mapping deadline for this newly verified stock."""
         key = f"UNDERLYING_EOD:{item.id}:{item.listing_id}"
         scheduled = self._scheduled_jobs.get(key)
