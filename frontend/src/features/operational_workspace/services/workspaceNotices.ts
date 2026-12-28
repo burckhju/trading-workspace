@@ -55,6 +55,7 @@ function ruleLabel(rules: RuleSummary[]) {
 export function workspaceNotices(actions: OperationalAction[]) {
   const tasks = new Map<string, Task>();
   const supply = new Map<SupplyKind, ByTrade>();
+  const deliveryHistory: OperationalAction[] = [];
   for (const action of actions) {
     const { trade_id, rule_checks = [] } = action;
     function task(
@@ -101,7 +102,11 @@ export function workspaceNotices(actions: OperationalAction[]) {
       continue;
     }
     if (action.action_type === 'NOTIFICATION_DELIVERY_FAILURE') {
-      data('DELIVERY');
+      if (action.issues?.some(({ kind }) => kind === 'DELIVERY_HISTORY')) {
+        deliveryHistory.push(action);
+      } else {
+        data('DELIVERY');
+      }
       continue;
     }
     if (action.action_type === 'POSITION_ALERT') {
@@ -194,6 +199,7 @@ export function workspaceNotices(actions: OperationalAction[]) {
   items.sort((a, b) => compare(a.steps[0], b.steps[0]));
   return {
     items,
+    deliveryHistory,
     supply: (Object.keys(supplyLabels) as SupplyKind[]).flatMap((kind) => {
       const trades = supply.get(kind);
       return trades

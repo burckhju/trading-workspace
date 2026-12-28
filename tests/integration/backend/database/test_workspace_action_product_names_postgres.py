@@ -111,6 +111,12 @@ async def test_actions_keep_exact_names_for_alerts_delivery_open_and_closed_trad
             a.resource_id for a in actions if a.action_type == "NOTIFICATION_DELIVERY_FAILURE"
         } == failed_notification_ids
         closed_trade = next(trade for trade, position, _ in local if position.open_quantity == 0)
+        assert [
+            a.trade_id
+            for a in actions
+            if a.action_type == "NOTIFICATION_DELIVERY_FAILURE"
+            and any(issue.kind == "DELIVERY_HISTORY" for issue in a.issues)
+        ] == [closed_trade.id]
         closed_alert = await session.get(AlertModel, alert_ids[closed_trade.id])
         assert closed_alert is not None
         assert closed_alert.status == "OPEN"

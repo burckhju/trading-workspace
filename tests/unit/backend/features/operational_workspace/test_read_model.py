@@ -207,7 +207,7 @@ async def test_terminal_notification_failure_projection_links_to_trade_managemen
     created_at = datetime.now(UTC)
     session = AsyncMock(spec=AsyncSession)
     session.execute.return_value = _Rows(
-        [(notification_id, "TELEGRAM", created_at, trade_id, uuid4())]
+        [(notification_id, "TELEGRAM", created_at, trade_id, uuid4(), True)]
     )
     model = OperationalWorkspaceReadModel(cast(AsyncSession, session))
 

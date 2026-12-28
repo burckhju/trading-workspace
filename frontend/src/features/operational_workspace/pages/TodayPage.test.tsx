@@ -186,6 +186,22 @@ describe('personal steps and supply issues', () => {
     expect(operationalWorkspaceApiClient.getPositions).not.toHaveBeenCalled();
   });
 
+  it('keeps past delivery failures out of active notices without losing evidence', async () => {
+    show([
+      action('past', {
+        action_type: 'NOTIFICATION_DELIVERY_FAILURE',
+        trade_id: 'closed',
+        issues: [{ kind: 'DELIVERY_HISTORY', reason: 'ALERT_NOT_CURRENT' }],
+        detail: 'Historische Zustellung',
+      }),
+    ]);
+    expect(await screen.findByText('Aktuell keine offenen Hinweise')).toBeVisible();
+    expect(screen.queryByText('Datenversorgung und Hinweise')).not.toBeInTheDocument();
+    expect(screen.getByText(/Historische Zustellung/)).not.toBeVisible();
+    await userEvent.click(screen.getByText('Frühere Zustellfehler · 1'));
+    expect(screen.getByText(/Historische Zustellung/)).toBeVisible();
+  });
+
   it('only treats an actual checked stop as critical and preserves independent confirmations', async () => {
     const trade = { trade_id: 'trade1', target: '/trade-management?trade_id=trade1' };
     show([

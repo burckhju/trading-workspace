@@ -1,7 +1,8 @@
 import { useEffect } from 'react';
 import { Link } from 'react-router-dom';
 
-import { ActionCard, SupplyNotices } from '../components/WorkspaceNotices';
+import { ActionCard, DeliveryHistory, SupplyNotices } from '../components/WorkspaceNotices';
+import { useEvidenceExpiry } from '../hooks/useEvidenceExpiry';
 import { useWorkspaceActions } from '../hooks/useWorkspaceActions';
 import { workspaceNotices } from '../services/workspaceNotices';
 import type { OperationalPriority } from '../types';
@@ -35,8 +36,8 @@ export function TodayPage() {
     document.addEventListener('visibilitychange', onReturn);
     return () => document.removeEventListener('visibilitychange', onReturn);
   }, [loading, reload]);
-  const actions = response?.actions ?? [];
-  const { items, supply } = workspaceNotices(actions);
+  const actions = useEvidenceExpiry(response?.actions ?? []);
+  const { items, supply, deliveryHistory } = workspaceNotices(actions);
   const groups = sections
     .map((section) => ({
       ...section,
@@ -135,6 +136,7 @@ export function TodayPage() {
           Datenquellen &amp; Diagnose
         </Link>
       )}
+      {deliveryHistory.length > 0 && <DeliveryHistory actions={deliveryHistory} />}
       {response && (
         <p className="text-xs text-slate-500">
           Stand der Hinweise: {new Date(response.generated_at).toLocaleString('de-DE')}

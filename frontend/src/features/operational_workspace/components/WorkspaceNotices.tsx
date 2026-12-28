@@ -62,6 +62,23 @@ function Evidence({ action }: { action: OperationalAction }) {
   );
 }
 
+export function DeliveryHistory({ actions }: { actions: OperationalAction[] }) {
+  return (
+    <details className="text-sm text-slate-400">
+      <summary className="cursor-pointer">Frühere Zustellfehler · {actions.length}</summary>
+      <p>Der zugehörige Hinweis oder die Position ist inzwischen abgeschlossen.</p>
+      <ul className="mt-2 space-y-3">
+        {actions.map((action) => (
+          <li key={action.id}>
+            <Product action={action} />
+            <Evidence action={action} />
+          </li>
+        ))}
+      </ul>
+    </details>
+  );
+}
+
 export function ActionCard({ task }: { task: Task }) {
   const { action, urgency, title, detail, next, target } = task.steps[0];
   const facts = new Set(task.steps.map((step) => step.action));

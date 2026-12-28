@@ -293,6 +293,16 @@ class OperationalWorkspaceReadModel:
         ]
 
     async def _notification_failure_actions(self, workspace_id: UUID) -> list[OperationalAction]:
+        # A failed delivery stays in history, even when its alert or position is closed.
+        current = and_(
+            AlertModel.status == AlertStatus.OPEN.value,
+            exists().where(
+                PositionModel.id == AlertModel.position_id,
+                PositionModel.trade_id == TradeModel.id,
+                PositionModel.open_quantity > 0,
+                PositionModel.closed_at.is_(None),
+            ),
+        )
         rows = (
             await self._session.execute(
                 select(
@@ -301,6 +311,7 @@ class OperationalWorkspaceReadModel:
                     NotificationModel.created_at,
                     AlertModel.trade_id,
                     TradeModel.product_id,
+                    current.label("current_alert"),
                 )
                 .join(AlertModel, AlertModel.id == NotificationModel.alert_id)
                 .join(TradeModel, TradeModel.id == AlertModel.trade_id)
@@ -311,13 +322,7 @@ class OperationalWorkspaceReadModel:
                     or_(
                         AlertModel.alert_type.not_in(POSITION_GUARDED_ALERT_TYPES),
                         and_(
-                            AlertModel.status == AlertStatus.OPEN.value,
-                            exists().where(
-                                PositionModel.id == AlertModel.position_id,
-                                PositionModel.trade_id == TradeModel.id,
-                                PositionModel.open_quantity > 0,
-                                PositionModel.closed_at.is_(None),
-                            ),
+                            current,
                             ~exists().where(
                                 NotificationDeliveryAttemptModel.notification_id
                                 == NotificationModel.id,
@@ -352,8 +357,11 @@ class OperationalWorkspaceReadModel:
                 occurred_at=created_at,
                 product_id=product_id,
                 trade_id=trade_id,
+                issues=(
+                    () if is_current else (ActionIssue("DELIVERY_HISTORY", "ALERT_NOT_CURRENT"),)
+                ),
             )
-            for notification_id, channel, created_at, trade_id, product_id in rows
+            for notification_id, channel, created_at, trade_id, product_id, is_current in rows
         ]
 
     async def _trade_plan_review_actions(self, workspace_id: UUID) -> list[OperationalAction]:
