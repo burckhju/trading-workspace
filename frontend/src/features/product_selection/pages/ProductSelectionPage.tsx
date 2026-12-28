@@ -764,6 +764,10 @@ export function ProductSelectionPage() {
     }
   }
 
+  // Historical runs can include other products. Count recorded identities, never labels.
+  const warrantCount = new Set(detail?.evaluations.map((item) => item.warrant_id)).size;
+  const listingCount = new Set(detail?.evaluations.map((item) => item.warrant_listing_id)).size;
+
   return (
     <div
       className="w-full space-y-8"
@@ -802,7 +806,7 @@ export function ProductSelectionPage() {
         <p className="mt-2 max-w-3xl text-sm text-slate-400">
           {purchaseView
             ? 'Dokumentiere eine bereits ausgeführte Transaktion für das ausgewählte Produkt. Menge, Preis und Datum stammen aus deiner Abrechnung.'
-            : 'Vergleiche Produkte für eine konkrete freigegebene Planversion und dokumentiere deine Auswahl.'}
+            : 'Neue Läufe prüfen nur den Optionsschein des freigegebenen Plans. Mehrere Notierungen desselben Scheins sind keine Produktalternativen.'}
         </p>
         {purchaseView && (
           <Link
@@ -822,7 +826,7 @@ export function ProductSelectionPage() {
           aria-current={!purchaseView ? 'page' : undefined}
           className="rounded-lg border border-slate-700 px-4 py-2 text-sm aria-[current=page]:border-sky-500 aria-[current=page]:bg-sky-950/50 focus-visible:outline focus-visible:outline-2 focus-visible:outline-sky-300"
         >
-          Vergleich und Auswahl
+          Prüfung und Auswahl
         </Link>
         {context && boundWarrantId && (!selectedEvaluation || selectionMatchesPlan) && (
           <Link
@@ -1287,8 +1291,8 @@ export function ProductSelectionPage() {
                 >
                   <h2 className="font-semibold">Nicht in die Bewertung gelangt</h2>
                   <p className="mt-1 text-xs text-slate-500">
-                    Diese Produkte wurden nicht still gefiltert; der Universe-Grund bleibt
-                    dokumentiert.
+                    Diese Produkte fehlen in der Anzahl der geprüften Optionsscheine. Der Grund
+                    steht beim jeweiligen Produkt.
                   </p>
                   <ul className="mt-3 space-y-2 text-sm">
                     {detail.universe_omissions.map((item) => (
@@ -1328,7 +1332,12 @@ export function ProductSelectionPage() {
 
               <section hidden={purchaseView} id="selection">
                 <div className="mb-3">
-                  <h2 className="font-semibold">Produktvergleich</h2>
+                  <h2 className="font-semibold">Produktprüfung</h2>
+                  <p className="mt-1 text-sm text-slate-300">
+                    {warrantCount} {warrantCount === 1 ? 'Optionsschein' : 'Optionsscheine'} ·{' '}
+                    {listingCount} {listingCount === 1 ? 'Notierung' : 'Notierungen'} im Lauf. Diese
+                    Prüfung ist kein Marktvergleich und enthält keine Rangliste.
+                  </p>
                   <p className="mt-1 text-xs text-slate-500">
                     Ausgeschlossene Produkte bleiben gesperrt. Nicht bewertbare Produkte können mit
                     expliziter Begründung bewusst ausgewählt werden.

@@ -83,7 +83,7 @@ describe('ProductSelectionPage run deep link', () => {
       </MemoryRouter>,
     );
 
-    expect(await screen.findByText('Produktvergleich')).toBeInTheDocument();
+    expect(await screen.findByText('Produktprüfung')).toBeInTheDocument();
     expect(screen.queryByLabelText('TradePlan-ID')).not.toBeInTheDocument();
     expect(screen.queryByLabelText('TradePlanVersion-ID')).not.toBeInTheDocument();
     expect(await screen.findByText('Version 3 · Freigegeben')).toBeInTheDocument();

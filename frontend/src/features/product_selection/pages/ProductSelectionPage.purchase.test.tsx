@@ -391,7 +391,7 @@ describe('initial purchase from the exact bound plan', () => {
     fireEvent.input(screen.getByLabelText('Ausführungswährung (Code)'), {
       target: { value: 'CHF' },
     });
-    await user.click(screen.getByRole('link', { name: 'Vergleich und Auswahl' }));
+    await user.click(screen.getByRole('link', { name: 'Prüfung und Auswahl' }));
     await user.click(screen.getByRole('link', { name: 'Kauf erfassen' }));
     expect(screen.getByLabelText('Ausführungswährung (Code)')).toHaveValue('CHF');
     expect(screen.getByLabelText('Kaufpreis')).toHaveValue('2,35');

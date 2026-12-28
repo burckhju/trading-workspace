@@ -117,8 +117,9 @@ export function ProductSelectionWorkflowPage() {
         </p>
         <h1 className="mt-1 text-2xl font-semibold">Produktauswahl starten</h1>
         <p className="mt-2 max-w-3xl text-sm text-slate-400">
-          Wähle eine konkrete freigegebene Planversion. Auch bei einem neueren Entwurf bleibt die
-          bisherige Freigabe gezielt auswählbar.
+          Alle Versionen eines Plans gelten für denselben Optionsschein. Prüfe vor dem Erfassen
+          eines Kaufs die ISIN auf deiner Abrechnung und die freigegebene Planversion. Ein neuerer
+          Entwurf ersetzt die bisherige Freigabe nicht.
         </p>
       </header>
 
@@ -202,9 +203,11 @@ export function ProductSelectionWorkflowPage() {
                   </>
                 ) : (
                   <p className="text-slate-400">
-                    {selectedProduct === undefined
-                      ? 'Produktauswahl-Status nicht verfügbar – Bewertungslauf öffnen.'
-                      : 'Für diese Version wurde noch kein Produkt ausgewählt.'}
+                    {!plan.warrant_id
+                      ? 'Die Kauferfassung bleibt gesperrt, bis der Optionsschein eindeutig zugeordnet ist.'
+                      : selectedProduct === undefined
+                        ? 'Auswahlbeleg für diese Version in der Produktauswahl prüfen.'
+                        : 'Kein Auswahlbeleg für diese Version. Einen bereits ausgeführten Kauf kannst du direkt für den gebundenen Optionsschein erfassen.'}
                   </p>
                 )}
               </div>

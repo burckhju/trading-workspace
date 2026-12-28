@@ -144,8 +144,9 @@ test("existing incomplete-evaluation confirmation leads to one persisted BUY wit
     .click();
   await expect(page).toHaveURL(`/product-selection?run_id=${runId}`);
   await expect(
-    page.getByRole("heading", { name: "Produktvergleich" }),
+    page.getByRole("heading", { name: "Produktprüfung" }),
   ).toBeVisible();
+  await expect(page.getByText(/1 Optionsschein · .*kein Marktvergleich/)).toBeVisible();
   const choose = page.getByRole("button", { name: "Dieses Produkt auswählen" });
   await choose.click();
   const dialog = page.getByRole("dialog");

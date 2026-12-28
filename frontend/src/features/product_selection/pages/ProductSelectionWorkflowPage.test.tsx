@@ -153,8 +153,16 @@ it('shows explicit no-selection for the current version and never inherits anoth
     </MemoryRouter>,
   );
   expect(
-    await screen.findByText('Für diese Version wurde noch kein Produkt ausgewählt.'),
+    await screen.findByText(
+      /Kein Auswahlbeleg für diese Version.*direkt für den gebundenen Optionsschein/,
+    ),
   ).toBeInTheDocument();
+  expect(
+    screen.getByRole('link', { name: 'Kauf für diesen Optionsschein erfassen' }),
+  ).toHaveAttribute(
+    'href',
+    `/product-selection?trade_plan_id=${approvedPlan.id}&trade_plan_version_id=${approvedPlan.latest_version_id}#purchase`,
+  );
   expect(
     screen.queryByRole('link', { name: 'Ausgewähltes Produkt öffnen' }),
   ).not.toBeInTheDocument();
@@ -228,6 +236,9 @@ it('keeps a legacy selection available as history while its plan has no bound wa
     'href',
     `/product-selection?run_id=old-run&trade_plan_id=${approvedPlan.id}&trade_plan_version_id=${approvedPlan.latest_version_id}`,
   );
+  expect(
+    screen.queryByRole('link', { name: 'Kauf für diesen Optionsschein erfassen' }),
+  ).not.toBeInTheDocument();
   expect(
     screen.queryByRole('link', { name: 'Produktauswahl für diesen Tradeplan öffnen' }),
   ).not.toBeInTheDocument();

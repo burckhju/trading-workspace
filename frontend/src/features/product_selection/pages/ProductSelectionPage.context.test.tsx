@@ -225,7 +225,7 @@ describe('bound product-selection context', () => {
       ),
     );
     expect(await screen.findByRole('alert')).toHaveTextContent(/Run passt nicht/);
-    expect(screen.queryByText('Produktvergleich')).not.toBeInTheDocument();
+    expect(screen.queryByText('Produktprüfung')).not.toBeInTheDocument();
     expect(tradePlanApiClient.get).not.toHaveBeenCalled();
   });
 
@@ -250,7 +250,7 @@ describe('bound product-selection context', () => {
     expect(
       await screen.findByText(/Bewertungslauf wurde gespeichert.*History offline/),
     ).toBeInTheDocument();
-    expect(screen.getByText('Produktvergleich')).toBeInTheDocument();
+    expect(screen.getByText('Produktprüfung')).toBeInTheDocument();
     expect(screen.getByTestId('current-route')).toHaveTextContent(`?run_id=${run.run.id}`);
     expect(productSelectionApiClient.get).not.toHaveBeenCalled();
     expect(productSelectionApiClient.start).toHaveBeenCalledTimes(1);
@@ -335,7 +335,7 @@ describe('bound product-selection context', () => {
       await old.promise;
     });
     expect(screen.getByText('Version 3 · Freigegeben')).toBeInTheDocument();
-    expect(screen.queryByText('Produktvergleich')).not.toBeInTheDocument();
+    expect(screen.queryByText('Produktprüfung')).not.toBeInTheDocument();
     expect(productSelectionApiClient.start).not.toHaveBeenCalled();
   });
 });
@@ -354,7 +354,7 @@ describe('reuse of a single saved selection run', () => {
         'Einziger gespeicherter Bewertungslauf dieser Planversion automatisch geöffnet.',
       ),
     ).toBeInTheDocument();
-    expect(screen.getByText('Produktvergleich')).toBeInTheDocument();
+    expect(screen.getByText('Produktprüfung')).toBeInTheDocument();
     expect(screen.getByText('Version 3 · Freigegeben')).toBeInTheDocument();
     expect(screen.getByRole('link', { name: 'Ursprüngliche Planversion ansehen' })).toHaveAttribute(
       'href',
@@ -399,7 +399,7 @@ describe('reuse of a single saved selection run', () => {
     expect(screen.getByLabelText('Kaufpreis')).toHaveValue('');
     await user.type(screen.getByLabelText('Kaufmenge'), '12');
     await user.type(screen.getByLabelText('Kaufpreis'), '2,35');
-    await user.click(screen.getByRole('link', { name: 'Vergleich und Auswahl' }));
+    await user.click(screen.getByRole('link', { name: 'Prüfung und Auswahl' }));
     expect(screen.getByLabelText('Kaufmenge')).not.toBeVisible();
     expect(screen.queryByRole('alertdialog')).not.toBeInTheDocument();
     await user.click(screen.getByRole('button', { name: 'Aktualisieren' }));
@@ -425,7 +425,7 @@ describe('reuse of a single saved selection run', () => {
     await ready();
     expect(screen.getByRole('button', { name: new RegExp(run.run.id) })).toBeInTheDocument();
     expect(screen.getByRole('button', { name: /second-run/ })).toBeInTheDocument();
-    expect(screen.queryByText('Produktvergleich')).not.toBeInTheDocument();
+    expect(screen.queryByText('Produktprüfung')).not.toBeInTheDocument();
     expect(productSelectionApiClient.get).not.toHaveBeenCalled();
     expect(productSelectionApiClient.start).not.toHaveBeenCalled();
     expect(productSelectionApiClient.select).not.toHaveBeenCalled();
@@ -444,7 +444,7 @@ describe('reuse of a single saved selection run', () => {
         'Der gespeicherte Run passt nicht',
       );
       expect(screen.getByRole('button', { name: new RegExp(run.run.id) })).toBeInTheDocument();
-      expect(screen.queryByText('Produktvergleich')).not.toBeInTheDocument();
+      expect(screen.queryByText('Produktprüfung')).not.toBeInTheDocument();
       expect(productSelectionApiClient.start).not.toHaveBeenCalled();
       expect(productSelectionApiClient.select).not.toHaveBeenCalled();
     },
@@ -480,7 +480,7 @@ describe('reuse of a single saved selection run', () => {
     );
     await ready();
     await user.click(screen.getByRole('button', { name: new RegExp(run.run.id) }));
-    expect(await screen.findByText('Produktvergleich')).toBeInTheDocument();
+    expect(await screen.findByText('Produktprüfung')).toBeInTheDocument();
     expect(screen.getByTestId('current-route')).toHaveTextContent(`?run_id=${run.run.id}`);
     expect(productSelectionApiClient.get).toHaveBeenCalledTimes(2);
     expect(productSelectionApiClient.start).not.toHaveBeenCalled();
@@ -515,7 +515,7 @@ describe('reuse of a single saved selection run', () => {
     expect(await screen.findByRole('alert')).toHaveTextContent('unvollständig');
     fireEvent.click(screen.getByRole('button', { name: 'Original context' }));
     await ready();
-    expect(await screen.findByText('Produktvergleich')).toBeInTheDocument();
+    expect(await screen.findByText('Produktprüfung')).toBeInTheDocument();
     await act(async () => {
       pending.resolve({
         ...run,
@@ -693,7 +693,7 @@ it('ignores a late mutation even after returning to the same URL through a diffe
     pending.resolve(run);
     await pending.promise;
   });
-  expect(screen.queryByText('Produktvergleich')).not.toBeInTheDocument();
+  expect(screen.queryByText('Produktprüfung')).not.toBeInTheDocument();
   expect(
     screen.queryByText(/als neuer historischer Selection Run durchgeführt/),
   ).not.toBeInTheDocument();
@@ -746,7 +746,7 @@ it('discards the old purchase date explicitly when evaluating a new run and rout
   await user.click(screen.getByRole('link', { name: 'Kauf erfassen' }));
   const initialDate = screen.getByLabelText<HTMLInputElement>('Kaufdatum').value;
   fireEvent.change(screen.getByLabelText('Kaufdatum'), { target: { value: '2026-08-15' } });
-  await user.click(screen.getByRole('link', { name: 'Vergleich und Auswahl' }));
+  await user.click(screen.getByRole('link', { name: 'Prüfung und Auswahl' }));
   await user.click(screen.getByRole('button', { name: 'Produkte neu bewerten' }));
   await screen.findByText('new-saved-run');
   await ready();
