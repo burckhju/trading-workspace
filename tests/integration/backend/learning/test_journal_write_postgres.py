@@ -315,6 +315,10 @@ async def planned_learning_history(client, currency):
         bought.json()["execution"]["id"],
         *added,
     ]
+    assert view["planning"]["purchase_timings"] == {
+        bought.json()["execution"]["id"]: "VALID_AT_EXECUTION",
+        added[0]: "VALID_AT_EXECUTION",
+    }
     assert view["result"]["closing_execution_id"] == added[-1]
     assert view["result"]["realized_gross_pnl_display"] == "1.25"
     assert [event["id"] for event in view["management_events"]] == changes

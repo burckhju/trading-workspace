@@ -21,7 +21,6 @@ from app.features.market_data.persistence.repositories import (
     SqlAlchemyDailyPriceRepository,
 )
 from app.features.market_data.service.session_evidence import SessionEvidenceReader
-from app.features.post_trade.application.plan_timing import plan_time_gap
 from app.features.post_trade.application.ports import (
     DailyObservation,
     ExitExecutionFact,
@@ -39,6 +38,8 @@ from app.features.product.service.review_evidence import ProductReviewEvidenceRe
 from app.features.product_selection.persistence.models import (
     ProductEvaluationModel,
 )
+from app.features.trade_plan.domain.purchase_time import ApprovalWindow, PurchaseTiming
+from app.features.trade_plan.persistence.approval_windows import approval_windows
 from app.features.trade_plan.persistence.repositories import (
     SqlAlchemyTradePlanRepository,
     SqlAlchemyTradePlanVersionRepository,
@@ -122,10 +123,37 @@ class SqlAlchemyTradeExitContextReader:
         )
 
 
+async def read_approval_window(
+    session: AsyncSession,
+    workspace_id: UUID,
+    trade_plan_id: UUID | None,
+    bound_version_id: UUID | None,
+) -> ApprovalWindow:
+    """One passive FT-007 window for both charts and historical crossings."""
+    windows = approval_windows()
+    row = (
+        await session.execute(
+            select(windows).where(
+                windows.c.workspace_id == workspace_id,
+                windows.c.id == bound_version_id,
+                windows.c.trade_plan_id == trade_plan_id,
+            )
+        )
+    ).one_or_none()
+    return (
+        ApprovalWindow(
+            row.status, row.created_at, row.approved_at, row.superseded_at, row.entry_valid_until
+        )
+        if row is not None
+        else ApprovalWindow(None, None, None, None, None)
+    )
+
+
 class SqlAlchemyHistoricalPlanningContextReader:
     def __init__(self, session: AsyncSession, *, trades: TradeReader | None = None) -> None:
         self._trades = trades if trades is not None else SqlAlchemyTradeRepository(session)
         self._session = session
+        self._executions = SqlAlchemyExecutionRecordRepository(session)
         self._plans = SqlAlchemyTradePlanRepository(session)
         self._versions = SqlAlchemyTradePlanVersionRepository(
             session,
@@ -152,7 +180,15 @@ class SqlAlchemyHistoricalPlanningContextReader:
             trade.trade_plan_id,
             trade.trade_plan_version_id,
         )
-        if version is None or await plan_time_gap(self._session, trade_id, version):
+        window = await read_approval_window(
+            self._session, workspace_id, trade.trade_plan_id, trade.trade_plan_version_id
+        )
+        timings = {
+            window.assess(buy.executed_at, buy.executed_on, buy.execution_timezone)
+            for buy in await self._executions.list_effective_for_trade(trade_id)
+            if buy.side is ExecutionSide.BUY
+        }
+        if version is None or timings != {PurchaseTiming.VALID_AT_EXECUTION}:
             # Preserve the pin, but do not attribute an unproved level to the purchase.
             return PlanningContext(
                 trade_plan_id=trade.trade_plan_id,

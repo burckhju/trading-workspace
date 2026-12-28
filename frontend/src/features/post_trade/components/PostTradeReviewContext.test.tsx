@@ -292,6 +292,18 @@ it('retains replaced execution evidence without counting an additional marker an
   expect(screen.getByText(/99 EUR/)).toBeVisible();
 });
 
+it('separates the retained version from an execution before its approval', () => {
+  const context = postTradeReviewContextFixture();
+  const buy = context.executions.find((entry) => entry.side === 'BUY' && entry.is_effective)!;
+  context.planning.purchase_timings = { [buy.execution_id]: 'BEFORE_APPROVAL' };
+  context.levels = [];
+  show(context);
+  expect(screen.getByText('Gespeicherte Planversion V1')).toBeVisible();
+  expect(screen.getByText('Planbezug ungeklärt. Der Kauf lag vor der Freigabe.')).toBeVisible();
+  expect(screen.getByText(context.planning.original!.thesis)).toBeVisible();
+  expect(screen.queryByText('Ursprüngliche Planversion V1')).not.toBeInTheDocument();
+});
+
 it('ends replaced limits before the next change without moving German execution markers', async () => {
   const context = postTradeReviewContextFixture();
   const [stop, target] = context.levels;
@@ -338,12 +350,4 @@ it('ends replaced limits before the next change without moving German execution 
     'Teilverkauf',
     'Vollausstieg',
   ]);
-});
-
-it('flags an unproved approval time beside the exact saved version', () => {
-  show(postTradeReviewContextFixture({ gaps: ['PLAN_TIME_UNRESOLVED'], levels: [] }));
-  const plan = within(screen.getByRole('region', { name: 'Ursprünglicher Tradeplan' }));
-  expect(plan.getByText('Gespeicherte Planversion V1')).toBeVisible();
-  expect(plan.getByText(/beim ersten Kauf bereits freigegeben/)).toBeVisible();
-  expect(plan.queryByText('Ursprüngliche Planversion V1')).not.toBeInTheDocument();
 });

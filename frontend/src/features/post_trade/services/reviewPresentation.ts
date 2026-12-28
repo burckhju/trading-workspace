@@ -81,8 +81,6 @@ const gapLabels: Record<string, string> = {
     'Für eine spätere Stop- oder Zieländerung ist der Kursbezug nicht belegt. Sie bleibt als datierter Originalbeleg sichtbar und wird auf keiner Preisachse eingezeichnet.',
   PLAN_CURRENCY_UNKNOWN:
     'Die Währung der gespeicherten Planpreise ist nicht eindeutig belegt. Die Originalangaben bleiben sichtbar; daraus werden keine Preisachsenlinien erzeugt.',
-  PLAN_TIME_UNRESOLVED:
-    'Ob diese Planversion beim ersten Kauf bereits freigegeben und noch gültig war, ist nicht belegt. Ihre Preisgrenzen werden im Diagramm ausgelassen.',
   PLAN_RECORDED_AFTER_ENTRY:
     'Die gebundene Planversion wurde erst nach dem ersten Kauf gespeichert. Sie belegt deshalb nicht, dass ihr Inhalt beim Kauf bereits dokumentiert war.',
 };

@@ -28,8 +28,10 @@ from app.features.post_trade.application.review_context_projection import (
 from app.features.post_trade.application.review_context_reader import (
     _native_currency,
     _planning,
+    _qualify_purchases,
 )
 from app.features.trade_plan.domain.enums import TradePlanStatus
+from app.features.trade_plan.domain.purchase_time import PurchaseTiming
 from app.features.trade_position.domain.enums import (
     TradeManagementEventType,
     TradeOrigin,
@@ -202,7 +204,14 @@ def test_plan_levels_belong_to_underlying_and_management_requires_matching_bindi
     underlying, product = uuid4(), uuid4()
     original = replace(version(uuid4(), uuid4()), created_at=NOW - timedelta(days=40))
     planning = ReviewPlanContext(
-        "AVAILABLE", original.trade_plan_id, original.id, original, (), underlying
+        "AVAILABLE",
+        original.trade_plan_id,
+        original.id,
+        original,
+        (),
+        underlying,
+        approved_at=NOW,
+        purchase_timings={uuid4(): PurchaseTiming.VALID_AT_EXECUTION},
     )
 
     def event(value, binding=None):
@@ -238,6 +247,7 @@ def test_plan_levels_belong_to_underlying_and_management_requires_matching_bindi
     assert len(changes) == 1
     assert changes[0].value == Decimal("1.50")
     assert changes[0].price_basis == "WARRANT" and changes[0].instrument_id == product
+
     assert changes[0].effective_until == NOW.date()
     assert (
         next(level for level in plan_levels if level.kind == "STOP").effective_until == NOW.date()
@@ -268,6 +278,12 @@ def test_plan_levels_belong_to_underlying_and_management_requires_matching_bindi
         planning, (same_day,), product_id=product, underlying_id=underlying, closing_time=precise
     )
     assert [level.effective_until for level in unchanged if level.kind == "STOP"] == [None]
+
+    assert all(item.effective_from == NOW.date() for item in plan_levels)
+    invalid = replace(planning, purchase_timings={uuid4(): PurchaseTiming.BEFORE_APPROVAL})
+    assert price_levels(invalid, (warrant_stop,), product_id=product, underlying_id=underlying) == (
+        replace(changes[0], effective_until=None),
+    )
 
     ambiguous_plan = replace(original, entry=replace(original.entry, currency="€"))
     ambiguous = replace(planning, original=ambiguous_plan)
@@ -311,7 +327,16 @@ def test_explicit_mixed_plan_axes_preserve_warrant_currency_and_reject_wrong_pro
             ),
         ),
     )
-    plan = ReviewPlanContext("AVAILABLE", bound.trade_plan_id, bound.id, bound, (), underlying)
+    plan = ReviewPlanContext(
+        "AVAILABLE",
+        bound.trade_plan_id,
+        bound.id,
+        bound,
+        (),
+        underlying,
+        approved_at=NOW,
+        purchase_timings={uuid4(): PurchaseTiming.VALID_AT_EXECUTION},
+    )
     levels = price_levels(plan, (), product_id=product, underlying_id=underlying)
     assert [(level.price_basis, level.currency) for level in levels] == [
         ("UNDERLYING", "EUR"),
@@ -322,72 +347,68 @@ def test_explicit_mixed_plan_axes_preserve_warrant_currency_and_reject_wrong_pro
 
 
 @pytest.mark.asyncio
-@pytest.mark.parametrize(
-    ("scenario", "expected"),
-    [
-        ("approved", None),
-        ("after", "PLAN_RECORDED_AFTER_ENTRY"),
-        ("same_day", "PLAN_TIME_UNRESOLVED"),
-        ("same_day_precise", None),
-        ("late_approval", "PLAN_TIME_UNRESOLVED"),
-        ("superseded_before", "PLAN_TIME_UNRESOLVED"),
-        ("superseded_later", None),
-        ("no_approval", "PLAN_TIME_UNRESOLVED"),
-    ],
-)
-async def test_approval_window_at_purchase_keeps_exact_historical_version(scenario, expected):
-    from app.features.post_trade.application import plan_timing
-    from app.features.trade_position.domain.enums import ExecutionSide
+async def test_review_uses_only_effective_buys_and_keeps_version_after_time_correction():
+    facts = year_boundary_facts()
+    changed = replace(
+        facts[1],
+        id=UUID(int=106),
+        supersedes_execution_id=facts[1].id,
+        executed_at=facts[1].executed_at - timedelta(days=1),
+    )
+    sources = lifetime_report(snapshot((*facts, changed))).sources
+    original = version(uuid4(), uuid4())
+    plan = ReviewPlanContext(
+        "AVAILABLE", original.trade_plan_id, original.id, original, (), uuid4()
+    )
+    session = MagicMock()
+    row = SimpleNamespace(
+        status="SUPERSEDED",
+        created_at=NOW - timedelta(days=100),
+        approved_at=facts[1].executed_at - timedelta(hours=12),
+        superseded_at=NOW,
+        entry_valid_until=None,
+    )
+    session.execute = AsyncMock(return_value=MagicMock(one_or_none=lambda: row))
+    result = await _qualify_purchases(session, uuid4(), plan, sources)
+    assert result.original == original and result.approved_at == row.approved_at
+    assert set(result.purchase_timings) == {
+        item.execution_id for item in sources if item.is_effective and item.side == "BUY"
+    }
+    assert facts[1].id not in result.purchase_timings
+    assert result.purchase_timings[facts[0].id] == "BEFORE_APPROVAL"
+    assert result.purchase_timings[changed.id] == "BEFORE_APPROVAL"
 
-    original = replace(
-        version(uuid4(), uuid4()),
-        created_at=NOW - timedelta(days=2),
-        status=(
-            TradePlanStatus.SUPERSEDED
-            if scenario.startswith("superseded")
-            else TradePlanStatus.APPROVED
-        ),
+
+@pytest.mark.asyncio
+async def test_guarded_journal_fixture_preserves_date_precision_and_full_day_plan_levels():
+    # The guarded browser case seeds approval on Dec 1, followed by one
+    # Berlin date-only BUY and a timestamped BUY before the later draft.
+    sources = lifetime_report(snapshot(year_boundary_facts())).sources
+    original = version(uuid4(), uuid4())
+    underlying = uuid4()
+    plan = ReviewPlanContext(
+        "AVAILABLE", original.trade_plan_id, original.id, original, (), underlying
     )
-    if scenario == "after":
-        original = replace(original, created_at=NOW + timedelta(days=1))
-    precise = scenario == "same_day_precise"
-    buy = SimpleNamespace(
-        side=ExecutionSide.BUY,
-        executed_at=NOW,
-        executed_on=None if precise else NOW.date(),
-        execution_timezone=None if precise else "Europe/Berlin",
+    row = SimpleNamespace(
+        status="APPROVED",
+        created_at=datetime(2025, 12, 1, 9, tzinfo=UTC),
+        approved_at=datetime(2025, 12, 1, 9, 2, tzinfo=UTC),
+        superseded_at=None,
+        entry_valid_until=None,
     )
-    approved = NOW - timedelta(days=1)
-    if scenario in ("same_day", "same_day_precise"):
-        approved = NOW - timedelta(hours=1)
-    if scenario == "late_approval":
-        approved = NOW + timedelta(days=1)
-    approval = SimpleNamespace(
-        approved_at=approved,
-        trade_plan_id=original.trade_plan_id,
-        trade_plan_version_id=original.id,
-        version=original.version,
-    )
-    event = SimpleNamespace(
-        trade_plan_id=original.trade_plan_id,
-        event_type="TRADE_PLAN_SUPERSEDED",
-        occurred_at=(
-            NOW + timedelta(days=1) if scenario == "superseded_later" else NOW - timedelta(days=1)
-        ),
-    )
-    with (
-        patch.object(
-            plan_timing.SqlAlchemyExecutionRecordRepository,
-            "list_effective_for_trade",
-            return_value=[buy],
-        ),
-        patch.object(
-            plan_timing.SqlAlchemyTradePlanApprovalRepository,
-            "get_for_version",
-            return_value=None if scenario == "no_approval" else approval,
-        ),
-        patch.object(
-            plan_timing.SqlAlchemyTradePlanEventRepository, "list_for_version", return_value=[event]
-        ),
-    ):
-        assert await plan_timing.plan_time_gap(MagicMock(), uuid4(), original) == expected
+    session = MagicMock()
+    session.execute = AsyncMock(return_value=MagicMock(one_or_none=lambda: row))
+    result = await _qualify_purchases(session, uuid4(), plan, sources)
+    assert sources[0].executed_at is None and sources[0].time_precision == "DATE_ONLY"
+    assert result.purchase_timings == {
+        sources[0].execution_id: "VALID_AT_EXECUTION",
+        sources[1].execution_id: "VALID_AT_EXECUTION",
+    }
+    assert {
+        level.kind
+        for level in price_levels(result, (), product_id=uuid4(), underlying_id=underlying)
+    } == {"ENTRY", "STOP", "TARGET"}
+    row.approved_at = datetime(2025, 12, 20, 9, tzinfo=UTC)
+    blocked = await _qualify_purchases(session, uuid4(), plan, sources)
+    assert blocked.purchase_timings[sources[0].execution_id] == "DATE_ONLY"
+    assert price_levels(blocked, (), product_id=uuid4(), underlying_id=underlying) == ()

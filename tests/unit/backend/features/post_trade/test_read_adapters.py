@@ -158,15 +158,33 @@ async def test_planning_context_reads_historical_plan_version() -> None:
     reader._versions = MagicMock()
     reader._versions.get = AsyncMock(return_value=version)
     reader._session = MagicMock()
-    with patch(
-        "app.features.post_trade.application.read_adapters.plan_time_gap", return_value=None
-    ):
-        result = await reader.get(workspace_id=uuid4(), trade_id=uuid4())
-    with patch(
-        "app.features.post_trade.application.read_adapters.plan_time_gap",
-        return_value="PLAN_TIME_UNRESOLVED",
-    ):
-        unproved = await reader.get(workspace_id=uuid4(), trade_id=uuid4())
+    window = SimpleNamespace(
+        status="SUPERSEDED",
+        created_at=datetime(2026, 8, 10, tzinfo=UTC),
+        approved_at=datetime(2026, 8, 12, tzinfo=UTC),
+        superseded_at=datetime(2026, 8, 19, tzinfo=UTC),
+        entry_valid_until=None,
+    )
+    reader._session.execute = AsyncMock(return_value=MagicMock(one_or_none=lambda: window))
+    reader._executions = MagicMock()
+    buy = SimpleNamespace(
+        side=ExecutionSide.BUY,
+        executed_at=NOW,
+        executed_on=None,
+        execution_timezone=None,
+    )
+    reader._executions.list_effective_for_trade = AsyncMock(return_value=[buy])
+    result = await reader.get(workspace_id=uuid4(), trade_id=uuid4())
+    # One additional effective BUY outside the same approval window invalidates
+    # trade-wide legacy thresholds without dropping the saved version pin.
+    add = SimpleNamespace(
+        side=ExecutionSide.BUY,
+        executed_at=window.superseded_at,
+        executed_on=None,
+        execution_timezone=None,
+    )
+    reader._executions.list_effective_for_trade.return_value = [buy, add]
+    unproved = await reader.get(workspace_id=uuid4(), trade_id=uuid4())
     assert unproved.trade_plan_version_id == version_id
     assert unproved.original_stop is None and not unproved.original_targets
 

@@ -7,13 +7,16 @@ import type {
   RealizedGrossSource,
 } from '../../performance/public/reviewSources';
 import type { TradeManagementEventResponse } from '../../trade/public/reviewSources';
-import type { TradePlanSnapshot } from '../../trade_plan/public/reviewSources';
+import type { PurchaseTiming, TradePlanSnapshot } from '../../trade_plan/public/reviewSources';
 
 export interface ReviewPlanContext {
   status: 'AVAILABLE' | 'EXTERNAL' | 'MISSING_VERSION' | 'MISSING_PLAN' | 'IDENTITY_MISMATCH';
   trade_plan_id: string | null;
   bound_version_id: string | null;
   original: TradePlanSnapshot | null;
+  approved_at?: string | null;
+  superseded_at?: string | null;
+  purchase_timings?: Record<string, PurchaseTiming>;
   amendments: TradePlanSnapshot[];
   instrument_id: string | null;
   price_basis: 'UNDERLYING';
