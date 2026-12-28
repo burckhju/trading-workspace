@@ -90,8 +90,7 @@ function AdditionalPurchaseContext({ tradeId, onChanged, isWriteBlocked, reloadT
   async function submit() {
     if (lock.current || isBusy() || isWriteBlocked?.()) return;
     const submitted = draftRef.current;
-    const amount = Number(submitted.quantity);
-    const problem = validation.validate({ ...submitted, quantity: amount });
+    const problem = validation.validate(submitted);
     if (problem) {
       setMessage(problem);
       return;
@@ -104,7 +103,7 @@ function AdditionalPurchaseContext({ tradeId, onChanged, isWriteBlocked, reloadT
     let saved = false;
     try {
       const payload = {
-        quantity: amount,
+        quantity: Number(submitted.quantity),
         price_per_unit: submitted.price.trim().replace(',', '.'),
         ...executionTime(submitted.date, submitted.time),
         ...executionCurrencyDeclaration(submitted.currency),

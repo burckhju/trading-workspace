@@ -328,6 +328,19 @@ describe('ExternalPurchaseForm', () => {
     expect(screen.getByLabelText('Kaufpreis')).toHaveValue('2,35');
   });
 
+  it('rejects fractional quantities even when conversion to Number would round to an integer', async () => {
+    show();
+    await screen.findByText(/ISIN DE000TEST124/);
+    fill();
+    const quantity = screen.getByLabelText('Kaufmenge');
+    fireEvent.change(quantity, { target: { value: '2.00000000000000001' } });
+    fireEvent.submit(screen.getByRole('form', { name: 'Externen Kauf buchen' }));
+    expect(await screen.findByRole('alert')).toHaveTextContent('Die Stückzahl ist ungültig.');
+    expect(quantity).toHaveAttribute('aria-invalid', 'true');
+    expect(screen.getByLabelText('Kaufpreis')).toHaveValue('2,35');
+    expect(tradeClient.purchaseExternal).not.toHaveBeenCalled();
+  });
+
   it('asks only for actual currency and invalid date when these facts are absent', async () => {
     show();
     await screen.findByText(/ISIN DE000TEST124/);

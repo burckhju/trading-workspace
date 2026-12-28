@@ -178,9 +178,8 @@ function PurchaseContext({ productId }: { productId: string }) {
 
   async function submit() {
     if (uncertain || lock.current || receipt) return;
-    const amount = Number(quantity);
     const problem = validation.validate({
-      quantity: amount,
+      quantity,
       price,
       date,
       time,
@@ -194,7 +193,7 @@ function PurchaseContext({ productId }: { productId: string }) {
     try {
       const payload = {
         product_id: productId,
-        quantity: amount,
+        quantity: Number(quantity),
         price_per_unit: price.trim().replace(',', '.'),
         ...executionTime(date, time),
         ...currency.declaration(),

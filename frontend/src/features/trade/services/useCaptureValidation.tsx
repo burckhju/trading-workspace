@@ -5,7 +5,7 @@ import { executionPrice, executionQuantity } from './executionAmountCorrection';
 import type { ExecutionCurrencyDraft } from './executionCurrency';
 
 interface CaptureDraft {
-  quantity: number;
+  quantity: string;
   price: string;
   date: string;
   time: string;
@@ -31,7 +31,8 @@ export function useCaptureValidation() {
   function validate(draft: CaptureDraft): string | null {
     const next: Issues = {};
     try {
-      const quantity = executionQuantity(String(draft.quantity));
+      // Check the typed digits before a Number conversion can round off a fraction.
+      const quantity = executionQuantity(draft.quantity);
       if (draft.maximum !== undefined && quantity > draft.maximum)
         next.quantity = `Es sind nur ${draft.maximum} Stück offen.`;
     } catch {
@@ -75,7 +76,8 @@ export function useCaptureValidation() {
     if (!(error instanceof MarketApiError) || error.status !== 422) return;
     const next: Issues = {};
     for (const detail of error.response.details) {
-      const field = detail?.field?.replace(/^body\./, '').split('.')[0] as Field;
+      if (typeof detail?.field !== 'string') continue;
+      const field = detail.field.replace(/^body\./, '').split('.')[0] as Field;
       if (Object.hasOwn(fieldLabels, field))
         next[field] = `${fieldLabels[field]} laut Beleg prüfen.`;
     }

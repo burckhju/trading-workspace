@@ -709,9 +709,8 @@ export function ProductSelectionPage() {
       purchase
     )
       return;
-    const quantity = Number(purchaseQuantity);
     const problem = purchaseIssues.validate({
-      quantity,
+      quantity: purchaseQuantity,
       price: purchasePrice,
       date: purchaseDate,
       time: purchaseTime,
@@ -733,7 +732,7 @@ export function ProductSelectionPage() {
         ? `selection:${detail.selection.id}`
         : `plan:${tradePlanId}:${tradePlanVersionId}:${boundWarrantId}`;
       const facts = {
-        quantity,
+        quantity: Number(purchaseQuantity),
         price_per_unit: purchasePrice.trim().replace(',', '.'),
         ...executionTime(purchaseDate, purchaseTime),
         ...currency.declaration(),

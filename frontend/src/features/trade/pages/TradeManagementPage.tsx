@@ -498,7 +498,7 @@ function TradeManagementContext({ tradeId }: { tradeId: string }) {
     }
   }
 
-  async function submitSale(quantity: number, successMessage: string) {
+  async function submitSale(quantity: string, successMessage: string) {
     if (
       !tradeId ||
       saleLock.current ||
@@ -528,7 +528,7 @@ function TradeManagementContext({ tradeId }: { tradeId: string }) {
     let saved = false;
     try {
       const payload = {
-        quantity,
+        quantity: Number(quantity),
         price_per_unit: salePrice.trim().replace(',', '.'),
         ...executionTime(saleDate, saleTime),
         ...executionCurrencyDeclaration(saleCurrency),
@@ -566,16 +566,14 @@ function TradeManagementContext({ tradeId }: { tradeId: string }) {
 
   async function recordSale(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
-    const quantity = Number(saleQuantity);
-
-    await submitSale(quantity, 'Teilverkauf wurde erfasst und die Position neu projiziert.');
+    await submitSale(saleQuantity, 'Teilverkauf wurde erfasst und die Position neu projiziert.');
   }
 
   async function closePosition() {
     if (!position || position.is_closed || position.open_quantity <= 0) return;
 
     await submitSale(
-      position.open_quantity,
+      String(position.open_quantity),
       'Vollständiger Verkauf wurde erfasst und die Position neu projiziert.',
     );
   }

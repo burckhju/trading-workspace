@@ -670,10 +670,17 @@ test("visible validation feedback identifies blocked fields and preserves the dr
   await page.getByLabel("Einstiegspreis").fill("100");
   await page.getByLabel("Technischer Stop").fill("falsch");
   await save.click();
+  await expect(page.getByLabel("Technischer Stop")).toHaveAttribute("aria-invalid", "true");
+  await expect(page.getByText("Bitte einen positiven Preis eingeben.")).toBeVisible();
+  await expect(page.getByLabel("Technischer Stop")).toHaveValue("falsch");
+  expect(writes).toBe(0);
+  // A positive decimal can still be rejected by the backend, e.g. for precision.
+  await page.getByLabel("Technischer Stop").fill("95.00000000001");
+  await save.click();
   const failure = page.getByRole("alert").filter({hasText: "Technischer Stop: Bitte eine gültige Dezimalzahl eingeben."});
   await expect(failure).toBeInViewport();
   await expect(failure).toContainText("Bitte prüfen");
-  await expect(page.getByLabel("Technischer Stop")).toHaveValue("falsch");
+  await expect(page.getByLabel("Technischer Stop")).toHaveValue("95.00000000001");
   await expect(save).toBeEnabled();
   expect(writes).toBe(1);
 });
