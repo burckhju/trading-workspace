@@ -6,6 +6,7 @@ from uuid import UUID
 
 from pydantic import BaseModel
 
+from app.features.product.domain.review_evidence import VenueTradingDay
 from app.features.trade_position.service.valuation_basis import PositionValuationBasis
 
 
@@ -33,7 +34,19 @@ class OperationalWorkspaceResponse(BaseModel):
     actions: list[OperationalActionResponse]
 
 
+class ProductDates(BaseModel):
+    warrant_id: UUID
+    product_end_on: date | None
+    payment_on: date | None
+    payment_qualifier: str | None
+    product_document_source_reference: str | None
+    product_document_revision_id: UUID | None
+    trading_days: tuple[VenueTradingDay, ...]
+    reasons: tuple[str, ...]
+
+
 class OperationalPositionResponse(BaseModel):
+    product_dates: ProductDates | None = None
     trade_id: UUID
     position_id: UUID
     product_id: UUID | None = None

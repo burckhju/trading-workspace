@@ -15,6 +15,9 @@ export function ProductDeadlineContext({
   dataUnavailable: boolean;
 }) {
   const dayOnly = context?.calendar_precision === 'DAY_ONLY';
+  // Old data gaps can pair a personal preference with an unrelated venue's date.
+  const venue =
+    context?.last_trading_venue_mic ?? (dataUnavailable ? null : context?.exit_venue_mic);
   return (
     <div className="mt-2 space-y-2 text-sm text-slate-400">
       <p>
@@ -34,11 +37,15 @@ export function ProductDeadlineContext({
         </div>
         <div>
           <dt>Letzter Handelstag laut Produktbeleg</dt>
-          <dd>{context?.last_trading_on ?? 'Nicht belegt'}</dd>
+          <dd>{(venue && context?.last_trading_on) || 'Nicht belegt'}</dd>
         </div>
         <div>
-          <dt>Festgelegter Ausstiegshandelsplatz</dt>
-          <dd>{context?.exit_venue_mic ?? 'Nicht belegt'}</dd>
+          <dt>Handelsplatz des Terminbelegs</dt>
+          <dd>{venue ?? 'Nicht belegt'}</dd>
+        </div>
+        <div>
+          <dt>Produktende laut Beleg</dt>
+          <dd>{context?.maturity_on ?? 'Nicht belegt'}</dd>
         </div>
         <div>
           <dt>Kalendersitzung für die Erinnerung</dt>
@@ -62,6 +69,10 @@ export function ProductDeadlineContext({
           </>
         )}
       </dl>
+      <p>
+        Der Termin am genannten Handelsplatz ist eine Orientierung und keine allgemeine
+        Verkaufsfrist.
+      </p>
       <p className="text-amber-200">
         {dayOnly
           ? 'Der Tageskalender belegt keine Eröffnungs- oder Schlussuhrzeit und keine produktbezogene letzte Handelsuhrzeit.'

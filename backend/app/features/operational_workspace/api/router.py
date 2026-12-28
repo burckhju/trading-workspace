@@ -17,6 +17,7 @@ from app.features.operational_workspace.api.dtos import (
     OperationalPositionsResponse,
     OperationalWorkspaceResponse,
 )
+from app.features.operational_workspace.api.product_dates import add_product_dates
 from app.features.operational_workspace.service import OperationalWorkspaceReadModel
 from app.features.operational_workspace.service.position_snapshot import (
     OperationalPositionSnapshotService,
@@ -82,8 +83,10 @@ async def list_operational_positions(
         health_reader=_health_service(container).for_trade,
         valuation_reader=_valuation_service(container).for_trade,
     )
-    positions = await service.list_positions(workspace_id=WORKSPACE_ID)
+    snapshots = await service.list_positions(workspace_id=WORKSPACE_ID)
+    positions = [OperationalPositionResponse(**asdict(item)) for item in snapshots]
+    await add_product_dates(session, positions, workspace_id=WORKSPACE_ID)
     return OperationalPositionsResponse(
         generated_at=datetime.now(UTC),
-        positions=[OperationalPositionResponse(**asdict(position)) for position in positions],
+        positions=positions,
     )

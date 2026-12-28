@@ -192,7 +192,7 @@ def test_all_preflight_finishes_before_any_write_and_original_bytes_survive_repe
     output = capsys.readouterr().out
     assert "vorhandener Beleg wiederverwendet" in output
     assert "keine unabhängige Systemverifikation" in output
-    assert "Ausstiegslisting" in output
+    assert "Handelsplatz des Belegs" in output and "Ausstiegslisting" not in output
     assert "vollständige B05/B20-Überwachung" in output
 
 

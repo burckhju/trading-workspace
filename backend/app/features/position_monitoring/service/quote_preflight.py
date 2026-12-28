@@ -66,13 +66,7 @@ from app.features.position_monitoring.service.product_valuation import (
 )
 from app.features.position_monitoring.service.subjects import SqlAlchemyMonitoringSubjectReader
 from app.features.product.domain.listing_unit_evidence import ListingUnitRoute
-from app.features.product.persistence.deadline_choice import (
-    ProductDeadlineExitChoiceModel,
-)
 from app.features.product.persistence.models import WarrantListingModel, WarrantModel
-from app.features.product.service.deadline_choice import (
-    read_product_deadline_exit_choice,
-)
 from app.features.product.service.price_scale_evidence import (
     ProductPriceScaleEvidenceReader,
 )
@@ -314,36 +308,8 @@ class PositionQuotePreflightReader:
                 # confirmed providers for that same listing may be considered.
                 eligible = tuple(item for item in eligible if item.listing_id == listing.id)
 
-        # A recorded personal exit choice is a constraint, never permission to
-        # infer another venue. Do not require a choice when none was recorded.
-        has_choice = await session.scalar(
-            select(ProductDeadlineExitChoiceModel.id)
-            .where(
-                ProductDeadlineExitChoiceModel.workspace_id == trade.workspace_id,
-                ProductDeadlineExitChoiceModel.warrant_id == warrant.id,
-                ProductDeadlineExitChoiceModel.recorded_at <= now,
-            )
-            .limit(1)
-        )
-        if has_choice is not None:
-            choice = await read_product_deadline_exit_choice(
-                session,
-                workspace_id=trade.workspace_id,
-                warrant_id=warrant.id,
-                known_at=now,
-            )
-            if choice.status != "AVAILABLE":
-                eligible = ()
-                reasons.extend(choice.reasons)
-            else:
-                eligible = tuple(
-                    item
-                    for item in eligible
-                    if item.listing_id == choice.exit_listing_id
-                    and item.mic == choice.exit_venue_mic
-                )
-                if not eligible:
-                    reasons.append("NO_CONFIRMED_ROUTE_ON_FIXED_VENUE")
+        # Historical exit preferences affect neither the confirmed quote
+        # source nor the price binding. They never document a sale.
         if purpose is QuotePurpose.INDICATIVE_RULE:
             resolved = await SqlAlchemyMonitoringSubjectReader(
                 session, for_rule_evaluation=True, workspace_id=trade.workspace_id

@@ -146,11 +146,11 @@ def test_no_bare_dates_without_original_owner_provenance(field, value):
     [
         ("maturity_on", "PRODUCT_MATURITY_EVIDENCE_MISSING"),
         ("last_trading_on", "PRODUCT_LAST_TRADING_DAY_EVIDENCE_MISSING"),
-        ("exit_listing_id", "PRODUCT_EXIT_LISTING_MISSING"),
-        ("exit_venue_mic", "PRODUCT_EXIT_LISTING_MISSING"),
+        ("exit_listing_id", "PRODUCT_CALENDAR_LISTING_MISSING_OR_AMBIGUOUS"),
+        ("exit_venue_mic", "PRODUCT_CALENDAR_LISTING_MISSING_OR_AMBIGUOUS"),
     ],
 )
-def test_each_necessary_date_and_personal_listing_is_required(field, reason):
+def test_each_necessary_date_and_calendar_listing_is_required(field, reason):
     assert reason in problems(replace(product(), **{field: None}))
 
 
@@ -203,5 +203,6 @@ def test_data_problem_notice_has_no_actionable_event_key():
     result = decision(value)
     assert product_deadline_event_key(value, result) is None
     context = product_deadline_context(value, result, "DATA_UNAVAILABLE", uuid4(), uuid4(), NOW)
+    assert context["last_trading_venue_mic"] == "XFRA"
     assert context["deadline_event_key"] is None
     assert context["data_problem_reasons"] == "PRODUCT_DEADLINE_EVIDENCE_UNAVAILABLE"

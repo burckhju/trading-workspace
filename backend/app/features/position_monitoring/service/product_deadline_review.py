@@ -439,6 +439,7 @@ def product_deadline_context(
         "relevant_product_date": dates.get("relevant_product_date"),
         "maturity_on": evidence.get("maturity_on"),
         "last_trading_on": evidence.get("last_trading_on"),
+        "last_trading_venue_mic": evidence.get("exit_venue_mic"),
         "exit_listing_id": evidence.get("exit_listing_id"),
         "exit_venue_mic": evidence.get("exit_venue_mic"),
         "exit_session_date": dates.get("exit_session_date"),

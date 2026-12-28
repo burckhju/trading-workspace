@@ -388,9 +388,9 @@ async def test_maturity_alone_does_not_invent_last_trading_day_or_personal_exit_
         known_at=NOW,
     )
     assert report.status == "MISSING"
-    assert report.maturity_on == date(2027, 1, 15)
+    assert report.product_end_on == report.maturity_on == date(2027, 1, 15)
     assert report.last_trading_on is None and report.exit_listing_id is None
-    assert "PRODUCT_EXIT_LISTING_MISSING" in report.reasons
+    assert "PRODUCT_EXIT_LISTING_MISSING" not in report.reasons
     assert "PRODUCT_LAST_TRADING_DAY_EVIDENCE_MISSING" in report.reasons
 
 

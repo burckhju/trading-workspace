@@ -284,7 +284,7 @@ def test_incomplete_or_conflicted_days_are_not_weekends_or_zero_sessions(kind):
     [
         ({"maturity_on": None}, "PRODUCT_MATURITY_EVIDENCE_MISSING"),
         ({"last_trading_on": None}, "PRODUCT_LAST_TRADING_DAY_EVIDENCE_MISSING"),
-        ({"exit_listing_id": None}, "PRODUCT_EXIT_LISTING_MISSING"),
+        ({"exit_listing_id": None}, "PRODUCT_CALENDAR_LISTING_MISSING_OR_AMBIGUOUS"),
         ({"calendar": None}, "PRODUCT_SESSION_EVIDENCE_MISSING"),
         ({"last_trading_on": date.min}, "PRODUCT_DATE_HAS_NO_PRECEDING_SESSION_RANGE"),
         ({"exit_listing_id": UUID(int=999)}, "PRODUCT_SESSION_SCOPE_MISMATCH"),

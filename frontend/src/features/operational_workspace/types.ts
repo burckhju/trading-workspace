@@ -1,3 +1,4 @@
+import type { ProductDateReport } from '../product/deadlineExitListing';
 export type OperationalPriority = 'ACTION' | 'REVIEW' | 'BLOCKED';
 export type OperationalState = 'ACTIONABLE' | 'BLOCKED';
 export type PositionAttentionState = 'ALERT' | 'DATA_HEALTH' | 'OK';
@@ -44,6 +45,7 @@ export interface OperationalWorkspaceResponse {
 }
 
 export interface OperationalPosition {
+  product_dates?: ProductDateReport | null;
   trade_id: string;
   position_id: string;
   product_id?: string | null;

@@ -14,6 +14,11 @@ export const operationalWorkspaceApiClient = {
     requestJson<OperationalWorkspaceResponse>(`${baseUrl}/actions`, { signal }),
   getPositions: (signal?: AbortSignal): Promise<OperationalPositionsResponse> =>
     requestJson<OperationalPositionsResponse>(`${baseUrl}/positions`, { signal }),
+  getDeadlineHistory: (tradeId: string, positionId: string, signal: AbortSignal) =>
+    requestJson<unknown>(
+      `${monitoringBaseUrl}/trades/${encodeURIComponent(tradeId)}/product-deadline-review?${new URLSearchParams({ position_id: positionId })}`,
+      { signal },
+    ),
   getPositionAlertProjection: (
     tradeId: string,
     signal?: AbortSignal,

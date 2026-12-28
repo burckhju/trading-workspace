@@ -20,3 +20,21 @@ export interface DeadlineExitListingReport {
   available_listings: DeadlineExitListingOption[];
   definition_version: 'product-deadline-exit-choice-v1';
 }
+
+/** Independently documented product dates. Never a source of execution data. */
+export interface ProductDateReport {
+  warrant_id: string;
+  product_end_on: string | null;
+  payment_on: string | null;
+  payment_qualifier: 'DOCUMENTED_DATE' | 'EXPECTED' | 'EXPECTED_LATEST' | null;
+  product_document_source_reference: string | null;
+  product_document_revision_id: string | null;
+  trading_days: {
+    venue_mic: string;
+    last_trading_on: string;
+    source_reference: string;
+    revision_id: string;
+    verification: string;
+  }[];
+  reasons: string[];
+}

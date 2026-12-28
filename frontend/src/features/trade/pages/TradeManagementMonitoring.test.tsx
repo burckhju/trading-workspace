@@ -233,7 +233,7 @@ it('keeps every monitoring owner reachable once and links product maintenance to
   expect(screen.getByText('Risikosignale und Warnregeln')).toBeVisible();
   const href = screen
     .getByRole('link', {
-      name: 'Produkttermine und Handelsplatz am Optionsschein prüfen',
+      name: 'Produktbelege am Optionsschein ansehen',
     })
     .getAttribute('href')!;
   const target = new URL(href, 'http://workspace.test');
@@ -297,7 +297,7 @@ it('uses one shared navigation guard for a qualification draft and clears it onl
   await user.type(reference(), 'Privater Beleg für A');
   await user.click(
     screen.getByRole('link', {
-      name: 'Produkttermine und Handelsplatz am Optionsschein prüfen',
+      name: 'Produktbelege am Optionsschein ansehen',
     }),
   );
   expect(screen.getAllByRole('alertdialog')).toHaveLength(1);

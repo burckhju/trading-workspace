@@ -138,11 +138,6 @@ def context(monkeypatch):
         "verified_candidates",
         AsyncMock(side_effect=lambda *_: state.candidates),
     )
-    monkeypatch.setattr(
-        module,
-        "read_product_deadline_exit_choice",
-        AsyncMock(side_effect=lambda *_, **__: state.choice),
-    )
     basis = executions.execution_basis([executions.fact(20, quantity=100)])
     monkeypatch.setattr(module, "read_position_execution_basis", AsyncMock(return_value=basis))
     monkeypatch.setattr(
@@ -289,13 +284,16 @@ async def test_rule_preflight_separates_refreshable_quote_gap_from_owner_unit_ga
 
 
 @pytest.mark.asyncio
-async def test_explicit_venue_and_provenance_listing_cannot_be_bypassed(context):
+async def test_historical_exit_choice_does_not_replace_purchase_provenance(context):
     context.state.selection = None
     context.state.choice = SimpleNamespace(
         status="AVAILABLE", exit_listing_id=context.first.listing_id, exit_venue_mic="MUND"
     )
     result = await read(context)
-    assert [item.listing_id for item in result.routes] == [context.first.listing_id]
+    assert {route.listing_id for route in result.routes} == {
+        context.first.listing_id,
+        context.other.listing_id,
+    }
 
     context.state.choice = None
     context.trade.product_evaluation_id = uuid4()
@@ -317,15 +315,11 @@ async def test_explicit_venue_and_provenance_listing_cannot_be_bypassed(context)
 
 
 @pytest.mark.asyncio
-@pytest.mark.parametrize("change", ["selection", "exit_venue", "unit", "position"])
+@pytest.mark.parametrize("change", ["selection", "unit", "position"])
 async def test_constraints_are_rechecked_after_provider_work(context, change):
     initial = await read(context)
     if change == "selection":
         context.state.selection.id = uuid4()
-    elif change == "exit_venue":
-        context.state.choice = SimpleNamespace(
-            status="AVAILABLE", exit_listing_id=context.other.listing_id, exit_venue_mic="XFRA"
-        )
     elif change == "unit":
         context.state.current_unit = replace(
             context.state.current_unit,
@@ -411,7 +405,7 @@ async def test_closed_position_is_not_an_acquisition_subject(context):
 
 
 @pytest.mark.asyncio
-async def test_negative_selection_and_withdrawn_venue_keep_explicit_blockers(context):
+async def test_only_negative_source_selection_blocks_prices_not_withdrawn_exit_choice(context):
     context.state.selection.selection_status = "AMBIGUOUS_SOURCE"
     context.state.selection.selection_reason = "MULTIPLE_VERIFIED_QUOTE_SOURCES"
     result = await read(context)
@@ -422,8 +416,8 @@ async def test_negative_selection_and_withdrawn_venue_keep_explicit_blockers(con
         status="UNSUITABLE", reasons=("PRODUCT_EXIT_LISTING_WITHDRAWN",)
     )
     result = await read(context)
-    assert result.routes == ()
-    assert result.prerequisite_reasons == ("PRODUCT_EXIT_LISTING_WITHDRAWN",)
+    assert len(result.routes) == 2
+    assert result.prerequisite_reasons == ()
 
 
 @pytest.mark.asyncio
