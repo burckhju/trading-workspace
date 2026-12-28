@@ -652,3 +652,12 @@ async def test_passive_xstu_calendar_requires_concrete_listing_and_keeps_day_pre
     assert not values(evidence, "last_trading_on")
     assert not values(evidence, "exit_venue_mic")
     assert context.requests == []
+
+
+async def test_known_issuer_dz_route_does_not_displace_speculative_sources(context):
+    context.references.list_active_issuers.return_value = [
+        issuer("DZ BANK AG", UUID(int=2108)),
+        issuer(),
+    ]
+    await collector(context).collect(WORKSPACE, ISIN)
+    assert [str(request.url) for request in context.requests] == [BNP_URL]

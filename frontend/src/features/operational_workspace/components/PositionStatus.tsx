@@ -1,11 +1,11 @@
 import type { OperationalPosition } from '../types';
 import { statusLabel } from '../services/statusLabels';
-import { positionTone, timeLabel } from '../services/positionsView';
+import { positionTone, timeLabel, referenceOnly } from '../services/positionsView';
 
 const tones = {
   critical: 'border-rose-700 bg-rose-950/50 text-rose-200',
   attention: 'border-amber-700 bg-amber-950/40 text-amber-200',
-  data: 'border-amber-800 bg-amber-950/30 text-amber-200',
+  data: 'border-slate-700 bg-slate-900/30 text-slate-300',
   ok: 'border-emerald-800 bg-emerald-950/30 text-emerald-200',
   indicative: 'border-sky-800 bg-sky-950/40 text-sky-200',
   missing: 'border-slate-600 bg-slate-800 text-slate-200',
@@ -31,9 +31,9 @@ export function PositionStatus({ position: p }: { position: OperationalPosition 
     tone === 'critical'
       ? '! Kritischer Hinweis'
       : tone === 'attention'
-        ? '! Fachlicher Hinweis'
+        ? 'Prüfen'
         : tone === 'data'
-          ? '? Daten prüfen'
+          ? 'Prüfung unvollständig'
           : '✓ Unauffällig';
   return <StatusBadge tone={tone}>{label}</StatusBadge>;
 }
@@ -61,23 +61,35 @@ export function QuoteStatus({ position: p }: { position: OperationalPosition }) 
   ) {
     label = 'Indikativer Kurs';
   }
-  if (p.quote_source === 'SPARCERO') {
+  const stale =
+    p.quote_age_limit_exceeded === true ||
+    (p.quote_source === 'SPARCERO' &&
+      p.analysis_warning === 'OUTDATED_QUOTE_INDICATIVE_ANALYSIS_ONLY') ||
+    p.valuation_status === 'STALE';
+  if (referenceOnly(p)) {
     label =
       p.quote_reference_price_type === 'PREVIOUS_CLOSE'
         ? 'Schlusskurs (indikativ)'
-        : 'Letzter Umsatz (indikativ)';
-    if ((p.quote_age_seconds ?? 0) > 3600) label += ', veraltet';
+        : p.quote_reference_price_type === 'LAST_TRADE'
+          ? 'Letzter Umsatz (indikativ)'
+          : 'Indikative Bewertung';
+    if (stale) label += ', veraltet';
+  } else if (p.valuation_status === 'AVAILABLE' && (stale || p.analysis_warning)) {
+    label = stale ? 'Veraltet' : 'Indikative Bewertung';
   }
   const tone =
-    p.valuation_status === 'STALE' ||
+    referenceOnly(p) ||
+    p.valuation_status === 'INDICATIVE' ||
     p.valuation_status === 'LAST_AVAILABLE' ||
-    (p.quote_source === 'SPARCERO' && (p.quote_age_seconds ?? 0) > 3600)
-      ? 'data'
-      : p.valuation_status === 'AVAILABLE' && qualifiedAge && !p.analysis_warning && !delayed
+    stale
+      ? 'indicative'
+      : p.valuation_status === 'AVAILABLE' &&
+          qualifiedAge &&
+          !p.analysis_warning &&
+          !delayed &&
+          p.quote_reference_price_type === 'BID'
         ? 'ok'
-        : p.valuation_status === 'INDICATIVE' || p.valuation_status === 'AVAILABLE'
-          ? 'indicative'
-          : 'missing';
+        : 'missing';
   return <StatusBadge tone={tone}>Produktkurs: {label}</StatusBadge>;
 }
 

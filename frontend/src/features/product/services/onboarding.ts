@@ -5,8 +5,10 @@ import type { OnboardingPreview, OnboardingResult } from '../types/onboarding';
 const proposalsUrl = `${environment.apiBaseUrl}/api/v1/warrants/proposals`;
 
 export const warrantOnboardingClient = {
-  prepare: (request: { isin?: string; import_row_id?: string }, signal?: AbortSignal) =>
-    requestJson<OnboardingPreview>(proposalsUrl, { method: 'POST', body: request, signal }),
+  prepare: (
+    request: { isin?: string; wkn?: string; import_row_id?: string },
+    signal?: AbortSignal,
+  ) => requestJson<OnboardingPreview>(proposalsUrl, { method: 'POST', body: request, signal }),
   get: (proposalId: string, signal?: AbortSignal) =>
     requestJson<OnboardingPreview>(`${proposalsUrl}/${proposalId}`, { signal }),
   review: (

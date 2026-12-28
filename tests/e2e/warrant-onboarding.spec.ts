@@ -212,7 +212,7 @@ for (const width of [1280, 390]) {
       .getByRole("button", { name: "Neues Produkt", exact: true })
       .click();
     await expect(page.getByLabel("Anzeigename *")).toHaveCount(0);
-    await page.getByLabel("ISIN des Optionsscheins").fill(proposal.isin);
+    await page.getByLabel("ISIN oder WKN des Optionsscheins").fill(proposal.isin);
     await page
       .getByRole("button", { name: "Daten zur ISIN vorbereiten" })
       .click();
@@ -316,6 +316,15 @@ for (const width of [1280, 390]) {
       "/api/v1/warrants/proposals/proposal-1/confirm",
       "/api/v1/trade-position/purchases/external",
     ]);
+    await page.goto("/executions");
+    await page.getByLabel("ISIN oder WKN des Optionsscheins").fill("SYN001");
+    await page.getByRole("button", { name: "Optionsschein öffnen" }).click();
+    await expect(page.getByLabel("Kaufmenge")).toBeVisible();
+    await expect(page.getByLabel("ISIN oder WKN des Optionsscheins")).toHaveCount(0);
+    await page.getByRole("button", { name: "Externen Kauf bestätigen und buchen" }).click();
+    await expect(page.getByLabel("Kaufpreis", { exact: true })).toHaveAttribute("aria-invalid", "true");
+    await expect(page.getByRole("alert")).toContainText("Stückzahl");
+    expect(writes).toHaveLength(4);
     expect(unexpected).toEqual([]);
   });
 }

@@ -284,6 +284,7 @@ class TradeManagementStateResponse(BaseModel):
 
 
 class TradeTimelineEntryResponse(BaseModel):
+    execution_venue_mic: str | None = None
     currency_confirmation: ExecutionCurrencyConfirmationResponse | None = None
     currency_resolution: ExecutionCurrencyResolutionResponse | None = None
     price_binding: PriceBinding | None = None

@@ -62,7 +62,22 @@ class ProductReviewEvidence:
 
 
 @dataclass(frozen=True, slots=True)
+class VenueTradingDay:
+    venue_mic: str
+    last_trading_on: date
+    source_reference: str
+    revision_id: UUID
+    verification: str
+
+
+@dataclass(frozen=True, slots=True)
 class ProductDeadlineEvidence:
+    """The persisted exit_* keys now identify only the original's calendar scope.
+
+    They are never a personal choice, price source or executed venue. Dates
+    in trading_days remain available without a matching calendar listing.
+    """
+
     workspace_id: UUID
     warrant_id: UUID
     known_at: datetime
@@ -81,6 +96,7 @@ class ProductDeadlineEvidence:
     product_document_revision_id: UUID | None = None
     listing_terms_revision_id: UUID | None = None
     exit_choice_revision_id: UUID | None = None
+    trading_days: tuple[VenueTradingDay, ...] = ()
     product_document_source_reference: str | None = None
     product_end_on: date | None = None
     product_end_basis: ProductEndBasis | None = None

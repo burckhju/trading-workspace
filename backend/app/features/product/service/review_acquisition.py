@@ -25,7 +25,7 @@ from app.features.product.service.review_evidence import (
     reparse_saved_original_kid,
 )
 from app.features.trade_position.service.open_position_reader import OpenPositionReader
-from app.providers.product_review_documents import fetch_original, kid_url
+from app.providers.product_review_documents import fetch_original, kid_fetch_url
 
 logger = logging.getLogger(__name__)
 
@@ -99,7 +99,7 @@ class ProductReviewReadiness:
                 )
             ).one()
             warrant, issuer = row
-            url = kid_url(issuer.legal_name, warrant.isin)
+            url = kid_fetch_url(issuer.legal_name, warrant.isin)
             if attempt is None:
                 attempt = ProductReviewAcquisitionModel(
                     workspace_id=workspace_id, warrant_id=warrant_id

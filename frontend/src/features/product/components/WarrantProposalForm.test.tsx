@@ -26,7 +26,7 @@ beforeEach(() => {
 });
 
 async function prepareIsin() {
-  fireEvent.change(screen.getByLabelText('ISIN des Optionsscheins'), {
+  fireEvent.change(screen.getByLabelText('ISIN oder WKN des Optionsscheins'), {
     target: { value: 'de000syn0013' },
   });
   fireEvent.click(screen.getByRole('button', { name: 'Daten zur ISIN vorbereiten' }));
@@ -52,6 +52,22 @@ function underlyingIsinField(overrides: Partial<OnboardingField> = {}): Onboardi
 }
 
 describe('shared exact-ISIN product proposal', () => {
+  it('submits a WKN on its own and keeps the entry when the proposed identity is not proven', async () => {
+    render(
+      <MemoryRouter>
+        <WarrantProposalForm />
+      </MemoryRouter>,
+    );
+    const field = screen.getByLabelText('ISIN oder WKN des Optionsscheins');
+    fireEvent.change(field, { target: { value: 'tst001' } });
+    fireEvent.click(screen.getByRole('button', { name: 'Daten zur WKN vorbereiten' }));
+    expect(await screen.findByRole('alert')).toHaveTextContent('ISIN vom Beleg');
+    expect(field).toHaveValue('TST001');
+    expect(field).toHaveAttribute('aria-invalid', 'true');
+    expect(client.prepare).toHaveBeenCalledWith({ wkn: 'TST001' }, expect.any(AbortSignal));
+    expect(client.confirm).not.toHaveBeenCalled();
+  });
+
   it('prepares from one ISIN, separates the three readiness states and saves once without a quote', async () => {
     const onConfirmed = vi.fn();
     let accept!: (result: OnboardingResult) => void;
@@ -593,14 +609,14 @@ describe('shared exact-ISIN product proposal', () => {
         <WarrantProposalForm onGuardChange={guard} onCancel={cancel} />
       </MemoryRouter>,
     );
-    fireEvent.change(screen.getByLabelText('ISIN des Optionsscheins'), {
+    fireEvent.change(screen.getByLabelText('ISIN oder WKN des Optionsscheins'), {
       target: { value: 'DE000SYN0013' },
     });
     fireEvent.click(screen.getByRole('button', { name: 'Daten zur ISIN vorbereiten' }));
     expect(await screen.findByRole('alert')).toHaveTextContent(
       'Quelle vorübergehend nicht verfügbar',
     );
-    expect(screen.getByLabelText('ISIN des Optionsscheins')).toHaveValue('DE000SYN0013');
+    expect(screen.getByLabelText('ISIN oder WKN des Optionsscheins')).toHaveValue('DE000SYN0013');
     expect(guard).toHaveBeenCalledWith({ dirty: true, busy: true });
     fireEvent.click(screen.getByRole('button', { name: 'Vorbereitung abbrechen' }));
     expect(cancel).toHaveBeenCalledTimes(1);
@@ -618,7 +634,7 @@ describe('shared exact-ISIN product proposal', () => {
         <WarrantProposalForm key="first" />
       </MemoryRouter>,
     );
-    fireEvent.change(screen.getByLabelText('ISIN des Optionsscheins'), {
+    fireEvent.change(screen.getByLabelText('ISIN oder WKN des Optionsscheins'), {
       target: { value: 'DE000SYN0013' },
     });
     fireEvent.click(screen.getByRole('button', { name: 'Daten zur ISIN vorbereiten' }));

@@ -233,7 +233,7 @@ it('keeps every monitoring owner reachable once and links product maintenance to
   expect(screen.getByText('Risikosignale und Warnregeln')).toBeVisible();
   const href = screen
     .getByRole('link', {
-      name: 'Produkttermine und Handelsplatz am Optionsschein prüfen',
+      name: 'Produktbelege am Optionsschein ansehen',
     })
     .getAttribute('href')!;
   const target = new URL(href, 'http://workspace.test');
@@ -294,10 +294,11 @@ it('uses one shared navigation guard for a qualification draft and clears it onl
   const user = userEvent.setup();
   const { router } = show();
   await openEvidence(user);
-  await user.type(reference(), 'Privater Beleg für A');
+  await user.click(reference());
+  await user.paste('Privater Beleg für A');
   await user.click(
     screen.getByRole('link', {
-      name: 'Produkttermine und Handelsplatz am Optionsschein prüfen',
+      name: 'Produktbelege am Optionsschein ansehen',
     }),
   );
   expect(screen.getAllByRole('alertdialog')).toHaveLength(1);
@@ -323,7 +324,8 @@ it('keeps an in-flight qualification mounted, blocks competing writes and preven
   vi.mocked(assessHebeltraderTargets).mockReturnValueOnce(write.promise);
   show();
   await openEvidence(user);
-  await user.type(reference(), 'Beleg für den laufenden Prüfauftrag');
+  await user.click(reference());
+  await user.paste('Beleg für den laufenden Prüfauftrag');
   await user.click(confirm());
   const signal = vi.mocked(assessHebeltraderTargets).mock.calls[0][2];
   expect(confirm()).toBeDisabled();
@@ -358,7 +360,8 @@ it('retains an unknown frozen request through a failed and successful same-trade
   );
   show();
   await openEvidence(user);
-  await user.type(reference(), 'Erhaltener Beleg bei Aktualisierung');
+  await user.click(reference());
+  await user.paste('Erhaltener Beleg bei Aktualisierung');
   await user.click(confirm());
   await screen.findByText('Unbestätigter Schreibausgang');
   const original = vi.mocked(assessHebeltraderTargets).mock.calls[0][1];
@@ -386,7 +389,8 @@ it('blocks monitoring commands while a sale owns the shared write lock', async (
   api.sell.mockReturnValueOnce(sale.promise);
   show();
   await openEvidence(user);
-  await user.type(reference(), 'Geprüfte historische Referenz');
+  await user.click(reference());
+  await user.paste('Geprüfte historische Referenz');
   await user.click(screen.getByRole('link', { name: 'Buchungen' }));
   fireEvent.change(screen.getByLabelText('Verkaufsmenge'), { target: { value: '3' } });
   fireEvent.change(screen.getByLabelText('Verkaufspreis'), { target: { value: '2.75' } });

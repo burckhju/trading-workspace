@@ -153,6 +153,11 @@ test("successful BUY hands off to the operational workspace without a hard reloa
         product_selection_id: selectionId,
         quantity: 10,
         price_per_unit: "2.40",
+        currency_confirmation: {
+          currency_code: "EUR",
+          source: "USER_CONFIRMED",
+          note: null,
+        },
         executed_on: "2026-08-17",
         execution_timezone: "Europe/Berlin",
         request_id: expect.stringMatching(
@@ -246,6 +251,16 @@ test("successful BUY hands off to the operational workspace without a hard reloa
   await page.getByLabel("Kaufdatum", { exact: true }).fill("2026-08-17");
   await page.getByLabel("Kaufmenge").fill("10");
   await page.getByLabel("Kaufpreis").fill("2.40");
+  // Neither listings nor a receipt are available for this synthetic purchase.
+  const currency = page.getByLabel("Ausführungswährung (Code)");
+  await expect(currency).toHaveValue("");
+  await page
+    .getByRole("button", { name: "Kauf erfassen und Position eröffnen" })
+    .click();
+  await expect(currency).toHaveAttribute("aria-invalid", "true");
+  await expect(page.getByLabel("Kaufpreis")).toHaveValue("2.40");
+  expect(purchasePosts).toBe(0);
+  await currency.fill("EUR");
   await page
     .getByRole("button", { name: "Kauf erfassen und Position eröffnen" })
     .click();

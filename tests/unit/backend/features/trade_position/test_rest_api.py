@@ -645,6 +645,7 @@ def test_trade_timeline_keeps_sale_as_execution_only() -> None:
             "recorded_at": NOW.isoformat().replace("+00:00", "Z"),
             "kind": "EXECUTION",
             "execution_side": "SELL",
+            "execution_venue_mic": None,
             "management_event_type": None,
             "price_binding": None,
             "currency_confirmation": None,

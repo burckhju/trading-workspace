@@ -10,6 +10,7 @@ from uuid import UUID
 from sqlalchemy import and_, select
 from sqlalchemy.ext.asyncio import AsyncSession
 from sqlalchemy.orm import aliased
+from sqlalchemy.sql.selectable import Exists
 
 from app.features.product.persistence.models import WarrantModel
 from app.features.trade_plan.persistence.models import TradePlanVersionModel
@@ -79,16 +80,8 @@ def summarize_status(trades: tuple[PlanTradeOverview, ...]) -> PurchaseStatus:
     return PurchaseStatus.CANCELLED
 
 
-async def read_execution_overviews(
-    session: AsyncSession,
-    *,
-    workspace_id: UUID,
-    current_versions: dict[UUID, UUID],
-) -> dict[UUID, PlanExecutionOverview]:
-    """One set-based read for all plans/versions, using explicit trade provenance only."""
-    grouped: dict[UUID, list[PlanTradeOverview]] = {plan_id: [] for plan_id in current_versions}
-    if not grouped:
-        return {}
+def has_current_buy() -> Exists:
+    """Match the current, unsuperseded execution on the exact trade and product."""
     replacement = aliased(ExecutionRecordModel)
     superseded = (
         select(replacement.id)
@@ -96,7 +89,7 @@ async def read_execution_overviews(
         .correlate(ExecutionRecordModel)
         .exists()
     )
-    has_buy = (
+    return (
         select(ExecutionRecordModel.id)
         .where(
             ExecutionRecordModel.trade_id == TradeModel.id,
@@ -107,6 +100,18 @@ async def read_execution_overviews(
         .correlate(TradeModel)
         .exists()
     )
+
+
+async def read_execution_overviews(
+    session: AsyncSession,
+    *,
+    workspace_id: UUID,
+    current_versions: dict[UUID, UUID],
+) -> dict[UUID, PlanExecutionOverview]:
+    """One set-based read for all plans/versions, using explicit trade provenance only."""
+    grouped: dict[UUID, list[PlanTradeOverview]] = {plan_id: [] for plan_id in current_versions}
+    if not grouped:
+        return {}
     rows = (
         await session.execute(
             select(
@@ -116,7 +121,7 @@ async def read_execution_overviews(
                 WarrantModel.display_name,
                 WarrantModel.isin,
                 WarrantModel.wkn,
-                has_buy,
+                has_current_buy(),
             )
             .select_from(TradeModel)
             .outerjoin(

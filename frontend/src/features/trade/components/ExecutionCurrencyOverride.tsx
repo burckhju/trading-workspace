@@ -1,9 +1,11 @@
+import type { CaptureValidation } from '../services/useCaptureValidation';
 import { useState, type ReactNode } from 'react';
 
 import { emptyExecutionCurrency, type ExecutionCurrencyDraft } from '../services/executionCurrency';
 import { ExecutionCurrencyInput } from './ExecutionCurrencyInput';
 
 export function ExecutionCurrencyOverride({
+  validation,
   value,
   onChange,
   disabled = false,
@@ -11,6 +13,7 @@ export function ExecutionCurrencyOverride({
   guidance,
   showInput = false,
 }: {
+  validation?: CaptureValidation;
   value: ExecutionCurrencyDraft;
   onChange: (value: ExecutionCurrencyDraft) => void;
   disabled?: boolean;
@@ -46,7 +49,12 @@ export function ExecutionCurrencyOverride({
         </button>
       )}
       {inputVisible && (
-        <ExecutionCurrencyInput value={value} onChange={onChange} disabled={disabled} />
+        <ExecutionCurrencyInput
+          validation={validation}
+          value={value}
+          onChange={onChange}
+          disabled={disabled}
+        />
       )}
     </div>
   );

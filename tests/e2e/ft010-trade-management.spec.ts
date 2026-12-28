@@ -249,6 +249,7 @@ test("manages partial/full exit and explicit management decisions without provid
   await page.getByLabel("Verkaufsmenge").fill("40");
   await page.getByLabel("Verkaufspreis").fill("2.50");
   await page.getByLabel("Verkaufsdatum", { exact: true }).fill("2026-08-17");
+  await page.getByText("Verkaufsdatum · Uhrzeit (optional)", { exact: true }).click();
   await page.getByLabel("Verkaufsdatum Uhrzeit").fill("09:30");
   const receiptPromise = page.waitForResponse(
     (response) =>

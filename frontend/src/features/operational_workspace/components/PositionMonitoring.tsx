@@ -6,6 +6,7 @@ import { HebeltraderLoss } from './HebeltraderLoss';
 import { HebeltraderOriginalBid } from './HebeltraderOriginalBid';
 import { HebeltraderSessions } from './HebeltraderSessions';
 import { HebeltraderTargetHistory } from './HebeltraderTargetHistory';
+import { ProductCalendarHistory } from './ProductCalendarHistory';
 import { IndicativeEntryObservation } from './IndicativeEntryObservation';
 
 /** Host navigation contract only; the existing monitoring owners keep all facts and commands. */
@@ -78,21 +79,19 @@ export function PositionMonitoring({
   return (
     <div className="min-w-0 space-y-5" aria-label="Überwachungsbelege der Position">
       <IndicativeEntryObservation {...context} />
-      <section
-        className="rounded-xl border border-slate-700 p-4"
-        aria-label="Produkttermine und Ausstiegshandelsplatz"
-      >
-        <h3 className="font-semibold">Produkttermine und Ausstiegshandelsplatz</h3>
+      <section className="rounded-xl border border-slate-700 p-4" aria-label="Produkttermine">
+        <h3 className="font-semibold">Produkttermine</h3>
         <p className="mt-2 text-sm text-slate-300">
-          Die dokumentierten Fristen und ihre Prüfgrenzen stehen bei den Positionshinweisen. Den
-          festen Ausstiegshandelsplatz und die Produktbelege bearbeitest du am Optionsschein.
+          Die Übersicht der offenen Positionen zeigt belegte Termine. Ein letzter Handelstag gilt
+          nur für den genannten Handelsplatz. Die Kalendererinnerung setzt passende Belege voraus.
         </p>
         <Link
           className="mt-3 inline-block rounded text-sky-300 underline focus-visible:outline-2 focus-visible:outline-sky-300"
           to={productDetailsHref}
         >
-          Produkttermine und Handelsplatz am Optionsschein prüfen
+          Produktbelege am Optionsschein ansehen
         </Link>
+        <ProductCalendarHistory {...context} />
       </section>
       <details className="min-w-0 rounded-xl border border-slate-700 p-4">
         <summary className="cursor-pointer rounded font-semibold focus-visible:outline-2 focus-visible:outline-sky-300">

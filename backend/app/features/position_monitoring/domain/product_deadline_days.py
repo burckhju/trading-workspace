@@ -66,7 +66,7 @@ def calculate_product_day_deadline(
     if last_trading_on is None:
         problems.append("PRODUCT_LAST_TRADING_DAY_EVIDENCE_MISSING")
     if exit_listing_id is None or not exit_venue_mic:
-        problems.append("PRODUCT_EXIT_LISTING_MISSING")
+        problems.append("PRODUCT_CALENDAR_LISTING_MISSING_OR_AMBIGUOUS")
     if terminal == date.min:
         problems.append("PRODUCT_DATE_HAS_NO_PRECEDING_SESSION_RANGE")
     if calendar is None:

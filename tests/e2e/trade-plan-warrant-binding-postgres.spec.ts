@@ -45,6 +45,7 @@ test("two warrants on one underlying retain independent plans through purchase c
       underlying_id: underlying.id,
       display_name: `Synthetic call ${label} ${token}`,
       isin: syntheticIsin(),
+      wkn: label + token.slice(0, 5).toUpperCase(),
       option_direction: "CALL",
       strike: "100",
       strike_currency_code: "EUR",
@@ -57,18 +58,37 @@ test("two warrants on one underlying retain independent plans through purchase c
     });
     warrants.push(warrant);
   }
+  // Both entry points must reuse the exact existing product without another proposal.
+  const proposalWrites: string[] = [];
+  page.on("request", (r) => {
+    if (r.method() === "POST" && r.url().includes("/warrants/proposals"))
+      proposalWrites.push(r.url());
+  });
+  const identifier = page.getByLabel("ISIN oder WKN des Optionsscheins");
+  const open = page.getByRole("button", { name: "Optionsschein öffnen" });
+  await page.goto("/executions");
+  await identifier.fill(warrants[0].isin);
+  await open.click();
+  await expect(page).toHaveURL(`/executions?product_id=${warrants[0].id}`);
+  await expect(page.getByLabel("Kaufmenge")).toBeVisible();
+  await expect(identifier).toHaveCount(0);
+  const purchaseDate = page.getByLabel("Kaufdatum", { exact: true });
+  await purchaseDate.fill("2026-08-17");
+  await expect(page.getByLabel("Ausführungswährung (Code)")).toHaveValue("EUR");
+  await purchaseDate.clear();
   const plans = [];
   for (const [index, warrant] of warrants.entries()) {
-    await page.goto(
-      index === 0
-        ? `/trade-plans?underlying_id=${underlying.id}`
-        : `/trade-plans?warrant_id=${warrant.id}`,
-    );
     const product = page.getByLabel("Optionsschein für diesen Tradeplan");
     if (index === 0) {
+      await page.goto(`/trade-plans?underlying_id=${underlying.id}`);
       await expect(product).toHaveValue("");
       await product.selectOption(warrant.id);
     } else {
+      await page.goto("/trade-plans");
+      await identifier.fill(warrant.wkn);
+      await open.click();
+      await expect(page).toHaveURL(`/trade-plans?warrant_id=${warrant.id}`);
+      await expect(identifier).toHaveCount(0);
       await expect(product).toBeDisabled();
     }
     await expect(product).toHaveValue(warrant.id);
@@ -76,7 +96,7 @@ test("two warrants on one underlying retain independent plans through purchase c
     await page
       .getByLabel("Handelsidee und Begründung")
       .fill(warrant.display_name);
-    await page.getByLabel("Währung", { exact: true }).fill("EUR");
+    await expect(page.getByLabel("Währung", { exact: true })).toHaveValue("EUR");
     await page.getByLabel("Einstiegspreis").fill(String(4 + index));
     await page.getByLabel("Technischer Stop").fill("3");
     await page.getByLabel("Kursziel 1", { exact: true }).fill("8");
@@ -179,4 +199,5 @@ test("two warrants on one underlying retain independent plans through purchase c
     await expect(page.getByLabel("Kaufmenge")).toBeVisible();
   }
   expect(captureWrites).toEqual([]);
+  expect(proposalWrites).toEqual([]);
 });

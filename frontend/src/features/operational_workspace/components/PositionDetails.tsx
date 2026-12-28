@@ -15,7 +15,7 @@ import { HebeltraderSessions } from './HebeltraderSessions';
 import { HebeltraderOriginalBid } from './HebeltraderOriginalBid';
 import { HebeltraderLoss } from './HebeltraderLoss';
 import { IndicativeEntryObservation } from './IndicativeEntryObservation';
-import { DeadlineExitListingChoice } from '../../product/deadlineExitListing';
+import { ProductDates } from '../../product/deadlineExitListing';
 import type { QualificationSessions } from '../hooks/useHebeltraderQualificationSessions';
 
 const staleValuationNotice =
@@ -95,7 +95,7 @@ export function PositionDetails({
           `${p.open_quantity}:${p.cost_basis}:${p.average_entry_price}`
         }
       />
-      {productId && <DeadlineExitListingChoice warrantId={productId} />}
+      {productId && <ProductDates warrantId={productId} dates={p.product_dates} />}
       <HebeltraderEvidenceCoverage
         tradeId={p.trade_id}
         positionId={p.position_id}

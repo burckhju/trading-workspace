@@ -556,3 +556,51 @@ def test_concurrent_source_corrections_have_one_current_successor(evidence_datab
             assert len((await client.get(endpoint)).json()["history"]) == 2
 
     asyncio.run(exercise())
+
+
+def test_sale_venue_requires_the_exact_active_execution_document(evidence_database):
+    _migrate(evidence_database, "head")
+
+    async def exercise():
+        async with _client(evidence_database) as client:
+            pid, bought, sale = await capture_unconfirmed_cycle(client)
+            before = await business_rows(evidence_database)
+            trade_id = bought["trade"]["id"]
+            execution_id = sale["execution"]["id"]
+            endpoint = evidence_url(pid)
+            vid = await venue(client)
+
+            async def venues():
+                result = await client.get(f"{BASE}/trades/{trade_id}/timeline")
+                assert result.status_code == 200, result.text
+                return {item["id"]: item["execution_venue_mic"] for item in result.json()}
+
+            assert (await client.post(endpoint, json=historical(vid))).status_code == 201
+            assert (await venues())[execution_id] is None
+            body = {
+                "kind": "EXECUTION_DOCUMENT",
+                "source_reference": "synthetic sale confirmation",
+                "request_id": str(uuid4()),
+                "confirmation": "CONFIRM_SOURCE_REVIEW",
+                "trade_id": trade_id,
+                "execution_id": execution_id,
+                "trading_venue_id": vid,
+            }
+            document = await client.post(endpoint, json=body)
+            assert document.status_code == 201, document.text
+            assert (await venues())[execution_id] == "XETR"
+            assert (await venues())[bought["execution"]["id"]] is None
+            revoked = await client.post(
+                endpoint,
+                json={
+                    **body,
+                    "request_id": str(uuid4()),
+                    "revoked": True,
+                    "supersedes_evidence_id": document.json()["id"],
+                },
+            )
+            assert revoked.status_code == 201, revoked.text
+            assert (await venues())[execution_id] is None
+            assert await business_rows(evidence_database) == before
+
+    asyncio.run(exercise())

@@ -1,14 +1,18 @@
+import { useEffect } from 'react';
 import { Link } from 'react-router-dom';
 
+import { ActionCard, DeliveryHistory, SupplyNotices } from '../components/WorkspaceNotices';
+import { useEvidenceExpiry } from '../hooks/useEvidenceExpiry';
 import { useWorkspaceActions } from '../hooks/useWorkspaceActions';
-import { workspaceActionTarget } from '../services/workspaceActionTarget';
-import type { OperationalAction, OperationalPriority } from '../types';
+import { workspaceNotices } from '../services/workspaceNotices';
+import type { OperationalPriority } from '../types';
 
 const sections: { priority: OperationalPriority; title: string; description: string }[] = [
   {
     priority: 'ACTION',
     title: 'Jetzt prüfen',
-    description: 'Positionshinweise, Datenprobleme und nächste verfügbare Schritte.',
+    description:
+      'Offene Entscheidungen und bestätigte Hinweise. Pro Position steht der wichtigste Schritt zuerst.',
   },
   {
     priority: 'REVIEW',
@@ -22,87 +26,26 @@ const sections: { priority: OperationalPriority; title: string; description: str
   },
 ];
 
-const actionLabels: Record<string, string> = {
-  POSITION_ALERT: 'Positionshinweis',
-  POSITION_DATA_HEALTH: 'Datenqualität',
-  NOTIFICATION_DELIVERY_FAILURE: 'Benachrichtigung',
-  INITIAL_PURCHASE: 'Kauferfassung',
-  OPEN_POSITION_MANAGEMENT: 'Offene Position',
-  POST_TRADE_OBSERVATION: 'Nachbeobachtung',
-  EXIT_REVIEW: 'Exit Review',
-};
-
-function ActionCard({ action }: { action: OperationalAction }) {
-  const productName = action.product_name?.replace(/\s+/g, ' ').trim();
-  const hasProduct = action.product_id || Object.hasOwn(actionLabels, action.action_type);
-  const target = workspaceActionTarget(action);
-  return (
-    <li className="min-w-0 rounded-xl border border-slate-800 bg-slate-900/50 p-4 sm:p-5">
-      <div className="flex flex-wrap items-start justify-between gap-2">
-        <div className="min-w-0">
-          <p className="text-xs font-medium text-slate-400">
-            {actionLabels[action.action_type] ?? 'Weiterer Hinweis'}
-          </p>
-          <h3 className="mt-1 break-words text-lg font-semibold text-white">{action.title}</h3>
-        </div>
-        <span className="rounded-full border border-slate-700 px-2.5 py-1 text-xs text-slate-300">
-          {action.state === 'BLOCKED' ? 'Voraussetzung offen' : 'Bearbeitbar'}
-        </span>
-      </div>
-      {productName && <p className="mt-2 break-words font-medium text-slate-200">{productName}</p>}
-      {hasProduct && !productName && (
-        <p className="mt-2 text-sm text-slate-400">Optionsschein: Name nicht verfügbar</p>
-      )}
-      {hasProduct && (
-        <p className="mt-1 break-words text-xs text-slate-400">
-          WKN: {action.product_wkn || '—'} · ISIN: {action.product_isin || '—'}
-        </p>
-      )}
-      <p className="mt-3 text-sm leading-6 text-slate-300">{action.detail}</p>
-      <div className="mt-4 flex flex-wrap items-center justify-between gap-3">
-        <p className="text-sm text-slate-400">{action.next_action}</p>
-        <Link
-          to={target}
-          aria-label={`${action.next_action}: ${action.title}`}
-          className="rounded-lg bg-slate-100 px-3 py-2 text-sm font-medium text-slate-950 hover:bg-white focus-visible:outline-2 focus-visible:outline-sky-400"
-        >
-          Öffnen
-        </Link>
-      </div>
-      <details className="mt-4 text-xs text-slate-500">
-        <summary className="cursor-pointer">Herkunft und Zeitpunkt</summary>
-        <dl className="mt-2 grid gap-1 break-words">
-          <div>
-            <dt className="inline">Bereich: </dt>
-            <dd className="inline">{action.source_feature}</dd>
-          </div>
-          <div>
-            <dt className="inline">Referenz: </dt>
-            <dd className="inline">
-              {action.resource_type} · {action.resource_id}
-            </dd>
-          </div>
-          <div>
-            <dt className="inline">Zeitpunkt: </dt>
-            <dd className="inline">
-              {action.occurred_at
-                ? new Date(action.occurred_at).toLocaleString('de-DE')
-                : 'Nicht verfügbar'}
-            </dd>
-          </div>
-        </dl>
-      </details>
-    </li>
-  );
-}
-
 export function TodayPage() {
   const { response, loading, error, reload } = useWorkspaceActions();
-  const actions = response?.actions ?? [];
+  useEffect(() => {
+    // On return from another app or tab, re-read saved facts without polling providers.
+    const onReturn = () => {
+      if (!loading && document.visibilityState === 'visible') void reload();
+    };
+    document.addEventListener('visibilitychange', onReturn);
+    return () => document.removeEventListener('visibilitychange', onReturn);
+  }, [loading, reload]);
+  const actions = useEvidenceExpiry(response?.actions ?? []);
+  const { items, supply, deliveryHistory } = workspaceNotices(actions);
   const groups = sections
     .map((section) => ({
       ...section,
-      items: actions.filter((action) => action.priority === section.priority),
+      items: items.filter(({ steps }) => {
+        const { action } = steps[0];
+        const priority = action.action_type === 'TRADE_PLAN_REVIEW' ? 'ACTION' : action.priority;
+        return priority === section.priority;
+      }),
     }))
     .filter(({ items }) => items.length > 0);
   const groupColumns =
@@ -148,21 +91,28 @@ export function TodayPage() {
           className="rounded-xl border border-rose-800 bg-rose-950/30 p-4 text-sm text-rose-200"
         >
           <p>{error}</p>
+          {response && (
+            <p>Der letzte geladene Stand bleibt sichtbar. Die aktuelle Lage ist ungeprüft.</p>
+          )}
           <button type="button" onClick={() => void reload()} className="mt-2 underline">
             Erneut versuchen
           </button>
         </div>
       )}
-      {!loading && !error && actions.length === 0 && (
+      {!loading && !error && items.length === 0 && (
         <section className="rounded-xl border border-slate-800 bg-slate-900/50 p-6">
-          <h2 className="text-xl font-semibold">Aktuell keine offenen Hinweise</h2>
+          <h2 className="text-xl font-semibold">
+            {supply.length ? 'Aktuell keine persönliche Aufgabe' : 'Aktuell keine offenen Hinweise'}
+          </h2>
           <p className="mt-2 text-sm text-slate-400">
-            Eine leere Hinweisliste bestätigt keine vollständige Überwachung. Den
-            Überwachungszustand jeder Position findest du im Depot.
+            {supply.length
+              ? 'Einzelne Prüfungen können dennoch ausstehen.'
+              : 'Eine leere Hinweisliste bestätigt keine vollständige Überwachung.'}{' '}
+            Den Überwachungszustand jeder Position findest du im Depot.
           </p>
         </section>
       )}
-      {!error && groups.length > 0 && (
+      {groups.length > 0 && (
         <div className={`grid items-start gap-6 ${groupColumns}`}>
           {groups.map(({ priority, title, description, items }) => (
             <section key={priority} aria-labelledby={`today-${priority}`} className="min-w-0">
@@ -171,25 +121,23 @@ export function TodayPage() {
               </h2>
               <p className="mt-1 text-sm text-slate-400">{description}</p>
               <ul className={`mt-3 grid gap-3 ${groups.length === 1 ? 'xl:grid-cols-2' : ''}`}>
-                {items.map((action) => (
-                  <ActionCard key={action.id} action={action} />
+                {items.map((task) => (
+                  <ActionCard key={task.key} task={task} />
                 ))}
               </ul>
             </section>
           ))}
         </div>
       )}
-      <aside className="rounded-xl border border-slate-800 px-4 py-3 text-sm text-slate-400">
-        <p>
-          Hinweise zu einzelnen Positionen stehen oben und im Depot. Den übergreifenden Datenstand,
-          Kurshistorien und Providerdiagnosen findest du unter{' '}
-          <Link to="/data-sources" className="text-sky-300 underline">
-            Datenquellen &amp; Diagnose
-          </Link>
-          .
-        </p>
-      </aside>
-      {response && !error && (
+      {supply.length > 0 ? (
+        <SupplyNotices groups={supply} />
+      ) : (
+        <Link to="/data-sources" className="inline-block text-sm text-sky-300 underline">
+          Datenquellen &amp; Diagnose
+        </Link>
+      )}
+      {deliveryHistory.length > 0 && <DeliveryHistory actions={deliveryHistory} />}
+      {response && (
         <p className="text-xs text-slate-500">
           Stand der Hinweise: {new Date(response.generated_at).toLocaleString('de-DE')}
         </p>

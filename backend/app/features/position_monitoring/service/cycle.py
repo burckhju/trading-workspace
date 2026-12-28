@@ -228,6 +228,12 @@ class PositionMonitoringCycleService:
                     continue
                 finally:
                     checks[-1]["evaluation_seconds"] = f"{monotonic() - evaluation_started:.3f}"
+                # Expose only completed evaluations to the passive depot read model.
+                checks[-1]["transition"] = evaluation.transition.value
+                if result.bid_valid_until is not None:
+                    checks[-1]["bid_valid_until"] = result.bid_valid_until.isoformat()
+                elif subject.mapping_id is not None:
+                    checks[-1]["mapping_id"] = str(subject.mapping_id)
                 position_checked = True
                 rules_evaluated += 1
                 if evaluation.alert is not None:

@@ -90,9 +90,7 @@ it('rejects foreign reports and inconsistent usable selections without selecting
     { ...report, available_listings: [{ ...report.available_listings[0], venue_version: null }] },
   ];
   for (const value of invalid)
-    expect(() => verifyDeadlineExitListing(value, report.warrant_id)).toThrow(
-      /Ausstiegshandelsplatz/,
-    );
+    expect(() => verifyDeadlineExitListing(value, report.warrant_id)).toThrow(/Handelsplatzangabe/);
   const withdrawn = deadlineExitReport({
     reasons: ['PRODUCT_EXIT_LISTING_WITHDRAWN'],
     revision_number: 2,

@@ -4,6 +4,8 @@ import { useEffect, useRef, useState, type FormEvent } from 'react';
 import { Link } from 'react-router-dom';
 import { MarketApiError, MarketTransportError } from '../../market/services/http';
 import type { ProductFormGuard } from '../hooks/useProductNavigationGuard';
+import { PendingNavigationGuard } from '../../../components/PendingNavigationGuard';
+import { warrantApiClient } from '../services/client';
 import { warrantOnboardingClient } from '../services/onboarding';
 import type {
   ConfirmedWarrant,
@@ -111,6 +113,7 @@ function displayValue(field: OnboardingField, value: string | null): string {
 
 /** Shared product-owned review flow. Import consumers hand in a row identity, never copied facts. */
 export function WarrantProposalForm({
+  intent,
   initialIsin = '',
   importRowId,
   expectedUnderlyingId,
@@ -118,6 +121,7 @@ export function WarrantProposalForm({
   onCancel,
   onGuardChange,
 }: {
+  intent?: { mode: 'plan' | 'purchase'; onProduct: (id: string) => void };
   initialIsin?: string;
   importRowId?: string;
   expectedUnderlyingId?: string;
@@ -125,7 +129,14 @@ export function WarrantProposalForm({
   onCancel?: () => void;
   onGuardChange?: (guard: ProductFormGuard) => void;
 }) {
+  const continuing = useRef(false);
   const [isin, setIsin] = useState(initialIsin);
+  const identifier = isin.trim().toUpperCase();
+  const useWkn = !importRowId && !initialIsin && /^[0-9A-Z]{6}$/.test(identifier);
+  function openProduct(id: string) {
+    continuing.current = true;
+    intent?.onProduct(id);
+  }
   const [needsIsin, setNeedsIsin] = useState(!initialIsin && !importRowId);
   const [preview, setPreview] = useState<OnboardingPreview | null>(null);
   const [decisions, setDecisions] = useState<Record<string, string>>({});
@@ -193,14 +204,41 @@ export function WarrantProposalForm({
     const signal = begin('prepare');
     if (!signal) return;
     try {
+      if (intent) {
+        if (!useWkn && !/^[A-Z]{2}[A-Z0-9]{9}[0-9]$/.test(identifier)) {
+          throw new Error('Bitte die sechsstellige WKN oder die zwölfstellige ISIN eingeben.');
+        }
+        // Existing products need neither provider acquisition nor a new confirmation.
+        const items = await warrantApiClient.list(signal);
+        if (!mounted.current || signal.aborted) return;
+        const matches = items.filter((item) => (useWkn ? item.wkn : item.isin) === identifier);
+        if (matches.length > 1 || (matches.length === 1 && !matches[0].id))
+          throw new Error('Die Kennung ist nicht eindeutig. Bitte die Produktdaten prüfen.');
+        if (matches.length === 1) {
+          openProduct(matches[0].id);
+          return;
+        }
+      }
       const next = await warrantOnboardingClient.prepare(
         {
-          ...(isin.trim() ? { isin: isin.trim().toUpperCase() } : {}),
+          ...(useWkn ? { wkn: identifier } : identifier ? { isin: identifier } : {}),
           ...(importRowId ? { import_row_id: importRowId } : {}),
         },
         signal,
       );
       if (!mounted.current || signal.aborted) return;
+      if (
+        useWkn &&
+        !next.fields.some(
+          (field) =>
+            field.key === 'wkn' &&
+            field.proposed_value === identifier &&
+            field.status !== 'CONFLICT',
+        )
+      )
+        throw new Error(
+          'Die WKN konnte nicht eindeutig zugeordnet werden. Bitte die ISIN vom Beleg verwenden.',
+        );
       setPreview(next);
       setDecisions({});
     } catch (cause) {
@@ -267,6 +305,7 @@ export function WarrantProposalForm({
         setConfirmed(product);
         guardCallback.current?.({ dirty: false, busy: false });
         onConfirmed?.(product);
+        if (intent) openProduct(product.product_id);
       } else {
         setError(
           'Die Übernahme konnte nicht eindeutig bestätigt werden. Bitte denselben Vorschlag erneut prüfen.',
@@ -300,13 +339,26 @@ export function WarrantProposalForm({
       aria-label="Optionsschein vorbereiten"
       className="min-w-0 space-y-4 rounded-xl border border-slate-800 p-5"
     >
+      {intent && (
+        <PendingNavigationGuard
+          busy={busy}
+          shouldBlock={() => !continuing.current && (busy || Boolean(preview && !confirmed))}
+        />
+      )}
       <header>
-        <h2 className="text-lg font-medium">Optionsschein vorbereiten</h2>
+        <h2 className="text-lg font-medium">
+          {intent?.mode === 'purchase'
+            ? 'Kauf ohne Tradeplan erfassen'
+            : intent?.mode === 'plan'
+              ? 'Mit Optionsschein planen'
+              : 'Optionsschein vorbereiten'}
+        </h2>
         <p className="mt-1 text-sm text-slate-400">
-          {importRowId
-            ? 'Die ISIN wird aus der Importzeile übernommen. '
-            : 'Die ISIN einmal eingeben. '}
-          Gefundene Daten und Quellen prüfen und anschließend gemeinsam bestätigen.
+          {intent
+            ? 'Bekannte Produkte öffnen sich direkt. Neue Produktdaten vor der Übernahme prüfen.'
+            : importRowId
+              ? 'Die ISIN wird aus der Importzeile übernommen. Gefundene Daten gemeinsam bestätigen.'
+              : 'ISIN oder WKN einmal eingeben. Gefundene Daten und Quellen vor der Übernahme prüfen.'}
         </p>
       </header>
       {confirmed ? (
@@ -344,13 +396,17 @@ export function WarrantProposalForm({
           <fieldset disabled={busy} className="min-w-0 space-y-3">
             {needsIsin ? (
               <label className="block text-sm">
-                ISIN des Optionsscheins
+                {importRowId ? 'ISIN des Optionsscheins' : 'ISIN oder WKN des Optionsscheins'}
                 <input
                   required
-                  autoFocus
-                  maxLength={12}
+                  autoFocus={!intent}
+                  aria-invalid={Boolean(error)}
+                  aria-describedby={error ? 'warrant-identifier-issue' : undefined}
                   value={isin}
-                  onChange={(event) => setIsin(event.target.value.toUpperCase())}
+                  onChange={(event) => {
+                    setError('');
+                    setIsin(event.target.value.toUpperCase());
+                  }}
                   className={inputClass}
                   autoComplete="off"
                 />
@@ -358,6 +414,11 @@ export function WarrantProposalForm({
             ) : initialIsin ? (
               <p className="font-mono text-sm">ISIN {initialIsin}</p>
             ) : null}
+            {needsIsin && error && (
+              <p id="warrant-identifier-issue" className="text-sm font-semibold text-rose-300">
+                Kennung prüfen – die Produktdaten konnten nicht übernommen werden.
+              </p>
+            )}
             <button
               disabled={busy}
               className="rounded bg-sky-800 px-4 py-2 text-sm disabled:opacity-50"
@@ -366,7 +427,11 @@ export function WarrantProposalForm({
                 ? 'Daten werden vorbereitet …'
                 : importRowId
                   ? 'Daten aus Import vorbereiten'
-                  : 'Daten zur ISIN vorbereiten'}
+                  : intent
+                    ? 'Optionsschein öffnen'
+                    : useWkn
+                      ? 'Daten zur WKN vorbereiten'
+                      : 'Daten zur ISIN vorbereiten'}
             </button>
           </fieldset>
         </form>
@@ -424,9 +489,8 @@ export function WarrantProposalForm({
             <section aria-label="Belegte Notierungen" className="space-y-3">
               <h3 className="font-semibold">Belegte Notierungen (keine Ausstiegswahl)</h3>
               <p className="text-sm text-slate-400">
-                Referenzmarkt und Ausstiegshandelsplatz benötigen eigene Belege beziehungsweise eine
-                eigene Entscheidung. Verschiedene Notierungen können unterschiedliche Währungen
-                haben.
+                Notierungen können unterschiedliche Währungen haben. Den tatsächlichen
+                Ausführungsplatz belegt erst die Buchung.
               </p>
               <div className="overflow-x-auto">
                 <table className="w-full table-fixed text-left text-sm">
@@ -469,11 +533,13 @@ export function WarrantProposalForm({
             />
           </dl>
           {preview.open_evidence.length > 0 && (
-            <section
+            <details
               aria-label="Offene Belege"
               className="rounded border border-amber-900 p-3 text-sm"
             >
-              <h3 className="font-medium">Offene Belege</h3>
+              <summary className="cursor-pointer font-medium">
+                Offene Belege ({preview.open_evidence.length})
+              </summary>
               <ul className="mt-2 list-inside list-disc space-y-1">
                 {preview.open_evidence.map((item, index) => (
                   <li key={index}>{item}</li>
@@ -483,7 +549,7 @@ export function WarrantProposalForm({
                 Offene optionale Belege können später über die vorhandenen erlaubten Datenwege
                 ergänzt werden. Nur die jeweils betroffene Prüfung bleibt offen.
               </p>
-            </section>
+            </details>
           )}
           {decisionFields.length > 0 && (
             <form

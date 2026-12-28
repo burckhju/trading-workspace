@@ -64,6 +64,22 @@ async function setup(
     analysis_warning: i % 3 ? "INDICATIVE" : null,
     quote_source: "FIXTURE",
     quote_observed_at: "2026-09-11T14:00:00Z",
+    rule_checks:
+      i === 0
+        ? [
+            {
+              kind: "STOP",
+              threshold: "0.25",
+              basis: "WARRANT",
+              currency: "EUR",
+              status: "TRIGGERED",
+              reason: "WARRANT_BID_CHECKED",
+              source: "FIXTURE",
+              checked_at: "2026-09-11T14:01:00Z",
+              observed_at: "2026-09-11T14:00:00Z",
+            },
+          ]
+        : [],
     open_alert_count: i === 0 ? 1 : 0,
     open_alert_types: i === 0 ? ["STOP_REACHED"] : [],
     attention_state: i === 0 ? "ALERT" : "OK",
@@ -1119,4 +1135,67 @@ test("historical qualification preserves a scoped draft and recovers exactly one
   await expect(search).toHaveValue("WK0099");
   expect(assessmentPosts).toBe(1);
   expect(otherWrites()).toBe(0);
+});
+
+test("opening the depot separates turnover, verified dates and rule evidence without choosing a venue", async ({
+  page,
+}) => {
+  const report = {
+    warrant_id: "product-1",
+    product_end_on: "2099-12-30",
+    payment_on: null,
+    payment_qualifier: null,
+    product_document_source_reference: "synthetic KID",
+    product_document_revision_id: "revision-1",
+    reasons: ["CALENDAR_UNAVAILABLE"],
+    trading_days: ["XSTU", "XFRA"].map((venue_mic, index) => ({
+      venue_mic,
+      last_trading_on: index ? "2099-12-28" : "2099-12-29",
+      source_reference: "synthetic venue " + venue_mic,
+      revision_id: "revision-" + index,
+      verification: "VERIFIED",
+    })),
+  };
+  const writes = await setup(page, {
+    1: {
+      product_id: "product-1",
+      product_dates: report,
+      valuation_price: "0.15",
+      valuation_status: "INDICATIVE",
+      quote_source: "SPARCERO",
+      quote_reference_price_type: "LAST_TRADE",
+      quote_age_limit_exceeded: true,
+      quote_age_seconds: 86400,
+      quote_venue_mic: "MUND",
+      quote_retrieved_at: "2026-09-11T15:00:00Z",
+      rule_checks: (["STOP", "TARGET"] as const).map((kind) => ({
+        kind,
+        threshold: kind === "STOP" ? "0.25" : "0.9",
+        basis: "WARRANT",
+        currency: "CHF",
+        status: "UNCHECKED",
+        reason: "WARRANT_RULE_BID_REQUIRED",
+        checked_at: null,
+      })),
+    },
+  });
+  await page.goto("/workspace");
+  await page.getByRole("searchbox").fill("WK0001");
+  const row = page.locator('tr[data-position-id="position-1"]');
+  await expect(row.getByText("0,15 CHF")).toBeVisible();
+  await expect(row.getByText(/Letzter Umsatz .*veraltet/)).toBeVisible();
+  await expect(row.getByText("Nicht geprüft", { exact: true })).toHaveCount(2);
+  await expect(row.getByText("Bestätigter Geldkurs fehlt.")).toBeVisible();
+  await expect(
+    row.getByText(/Letzter Handelstag XFRA 28.12.2099 · nur zur Orientierung/),
+  ).toBeVisible();
+  await expect(row.getByText(/WARRANT_RULE_BID_REQUIRED/).first()).toBeHidden();
+  await row.getByText("Datenherkunft", { exact: true }).click();
+  await expect(
+    row.getByText(/WARRANT_RULE_BID_REQUIRED/).first(),
+  ).toBeVisible();
+  await expect(row.getByText(/Produktende 30.12.2099/)).toBeVisible();
+  await expect(row.getByText(/Letzter Handelstag XSTU/)).toBeVisible();
+  await expect(row.getByRole("combobox")).toHaveCount(0);
+  expect(writes()).toBe(0);
 });

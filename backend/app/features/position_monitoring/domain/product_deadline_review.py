@@ -1,7 +1,7 @@
 """Documented product-date reminders, deliberately short of full B05/B20.
 
 This version has no price or market-status prerequisite. The Product owner
-qualifies the term dates and explicit exit listing; the existing calendar
+qualifies the term dates and matching calendar listing. The existing calendar
 calculation provides the twenty-session boundary and preceding-session warning.
 A session's closing time is disclosed as a calendar fact, never as a verified
 instrument-specific execution cutoff.
