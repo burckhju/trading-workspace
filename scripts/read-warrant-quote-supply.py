@@ -12,6 +12,7 @@ import argparse
 import json
 import re
 import sys
+import time
 from collections.abc import Callable, Mapping
 from datetime import UTC, date, datetime
 from decimal import Decimal, InvalidOperation
@@ -1260,31 +1261,118 @@ def collect(
     }
 
 
+def wait_for_first_pass(
+    read: ReadJson, seconds: int, expected: UUID | None
+) -> tuple[UUID, str]:
+    """Wait for a new scan and held jobs only. Never wake the scheduler or an adapter."""
+    deadline = time.monotonic() + seconds
+    initial = None
+    while True:
+        runtime = read("/market-data/refresh/status")
+        workspace = UUID(identifier(runtime.get("workspace_id")))
+        if expected is not None and workspace != expected:
+            raise ReadError("WORKSPACE_MISMATCH")
+        if runtime.get("enabled") is False:
+            return workspace, "Hintergrundabruf deaktiviert. Gespeicherter Stand folgt."
+        scan = runtime.get("last_scan_at")
+        if initial is None:
+            expected = workspace
+            initial = scan or ""
+        jobs = runtime.get("jobs")
+        if (
+            runtime.get("leader") is True
+            and not runtime.get("last_error")
+            and isinstance(scan, str)
+            and scan
+            and scan != initial
+            and isinstance(jobs, list)
+            and all(_settled_or_unheld(job) for job in jobs)
+        ):
+            return workspace, "Kein offener Erstlauf im Bestand. Kursbelege folgen getrennt."
+        remaining = deadline - time.monotonic()
+        if remaining <= 0:
+            return workspace, "Wartezeit abgelaufen. Zwischenstand folgt."
+        time.sleep(min(15, remaining))
+
+
+def _settled_or_unheld(job: object) -> bool:
+    if not isinstance(job, dict):
+        return False
+    if job.get("held") is False:
+        return True
+    execution = job.get("execution")
+    return (
+        job.get("held") is True
+        and job.get("status") not in (None, "PENDING")
+        and bool(job.get("checked_at"))
+        and isinstance(execution, dict)
+        and execution.get("running") is False
+    )
+
+
 def brief_report(report: JsonObject) -> str:
     """Local support excerpt with no trade IDs, amounts, rule values or provider URLs."""
     totals = object_fields(report["matrix_summary"])
     lane = object_fields(report["warrant_discovery"])
+    rows = cast(list[JsonObject], report["matrix"])
+    fresh_bids = sum(
+        row.get("source_verified") is True
+        and row.get("source_health") == "FRESH_QUOTE"
+        and row.get("bid") is not None
+        and not row.get("refresh_error")
+        for row in rows
+    )
+    pending = running = missing = 0
+    for row in rows:
+        eod = object_fields(row["underlying_eod"])
+        if eod.get("reason") != "NO_ACTIVE_MAPPING":
+            continue
+        missing += 1
+        for job in cast(list[JsonObject], eod.get("refresh_jobs") or []):
+            if str(job.get("job")).startswith("EODHD_MAPPING:"):
+                if job.get("running") is True:
+                    running += 1
+                elif job.get("status") == "PENDING":
+                    pending += 1
     lines = [
         f"Kursprüfung {report['position_coverage_assessed_at']} · {totals['open_positions']} offen"
         f" · {totals['bound_source_verified']} gebunden"
-        f" · {totals['valuation_evidence_available']} bewertbar"
+        f" · {totals['valuation_evidence_available']} mit Bewertungsbeleg"
+        f" · {fresh_bids} mit frischem Geldkurs"
         f" · {totals['rule_bid_suitable']} geeignete Regelgeldkurse"
         f" · {totals['rule_assessment_unknown']} unbekannt",
         f"EODHD {report['underlying_eod_by_position']}",
-        f"WARRANT_DISCOVERY {lane['state']} · wartend={lane.get('pending_jobs', '?')}"
+        f"WARRANT_DISCOVERY {lane['state']} · gesamter Katalog"
+        f" · Erstprüfung offen (inkl. laufend)={lane.get('pending_jobs', '?')}"
         f" · fällig={lane.get('due_jobs', '?')}",
     ]
+    if missing:
+        lines.append(
+            f"EODHD · {missing} Positionen ohne aktive Zuordnung"
+            f" · davon {pending} vor erster Suche und {running} in Prüfung"
+        )
     if report["sparcero"] is not None:
         status = object_fields(report["sparcero"])
         if status["configured"] is True:
+            trades = closes = visible = 0
+            for row in rows:
+                reference = object_fields(row.get("sparcero_reference") or {})
+                if row.get("valuation_evidence") is True:
+                    visible += 1
+                elif reference.get("reference_price") is not None:
+                    visible += 1
+                    trades += reference["reference_price_type"] == "LAST_TRADE"
+                    closes += reference["reference_price_type"] == "PREVIOUS_CLOSE"
             lines.append(
                 f"{ATTRIBUTION} · {report['sparcero_reference_count']} separate Referenzen"
+                f" ({trades} letzter Handel, {closes} früherer Schlusskurs)"
                 " · nur Anzeige, kein Regelgeldkurs"
                 f" · Abruf={status.get('last_status', '?')}"
             )
+            lines.append(f"Preisanzeige einschließlich Referenzen · {visible}/{len(rows)}")
         else:
             lines.append(f"Sparcero · {status.get('read_error', 'nicht eingerichtet')}")
-    for row in cast(list[JsonObject], report["matrix"]):
+    for row in rows:
         rule = object_fields(row["rule_price_check"])
         eod = object_fields(row["underlying_eod"])
         basis = object_fields(eod.get("basis") or {})
@@ -1377,11 +1465,26 @@ def main(argv: list[str] | None = None) -> int:
     parser.add_argument(
         "--position-id", type=UUID, help="Nur eine bestehende offene Position lesen."
     )
+    parser.add_argument(
+        "--warten",
+        type=int,
+        default=0,
+        metavar="SEKUNDEN",
+        help="Bis zu 900 s auf den nächsten Kataloglauf und die Erstprüfungen im Bestand warten.",
+    )
     args = parser.parse_args(argv)
+    if not 0 <= args.warten <= 900:
+        parser.error("--warten benötigt einen Wert zwischen 0 und 900 Sekunden.")
     try:
+        read = BackendReader(args.base_url)
+        workspace = args.workspace_id
+        if args.warten:
+            print("Warte auf reguläre Erstprüfungen im Bestand …", file=sys.stderr)
+            workspace, note = wait_for_first_pass(read, args.warten, workspace)
+            print(note, file=sys.stderr)
         report = collect(
-            BackendReader(args.base_url),
-            workspace_id=args.workspace_id,
+            read,
+            workspace_id=workspace,
             purpose=args.purpose,
             position_id=args.position_id,
             matrix=args.matrix or args.kurz,

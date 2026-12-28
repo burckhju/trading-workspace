@@ -145,6 +145,25 @@ it('shows missing professional evidence and fixed venue without starting more pr
   expect(requestQuoteAcquisition).not.toHaveBeenCalled();
 });
 
+it.each([
+  ['PRODUCT_DOCUMENT_UNDERLYING_AMBIGUOUS', /Basiswert-ISIN prüfen/],
+  ['PRODUCT_REVIEW_UNIT_UNPROVEN', /Preis für einen einzelnen Optionsschein/],
+] as const)('explains %s independently of a missing quote', async (reason, message) => {
+  vi.mocked(readQuoteAcquisition).mockResolvedValue(
+    quoteAcquisition({
+      status: 'BLOCKED',
+      reason,
+      prerequisite_reasons: [reason],
+      stored_bid_suitable: false,
+    }),
+  );
+  show();
+  expect(await screen.findByText(message)).toBeInTheDocument();
+  expect(screen.getByText(/wartet auf die Klärung/)).toBeInTheDocument();
+  expect(screen.queryByText(/ohne geeigneten Kurs/)).not.toBeInTheDocument();
+  expect(requestQuoteAcquisition).not.toHaveBeenCalled();
+});
+
 it('does not present a recent receipt as original quote time', async () => {
   vi.mocked(readQuoteAcquisition).mockResolvedValue(
     quoteAcquisition({ observed_at: null, time_basis: 'ORIGINAL_TIME_UNKNOWN' }),

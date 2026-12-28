@@ -459,6 +459,14 @@ class MarketDataRefreshRuntime:
                     if previous is not None and not previous.done():
                         continue
                     lane_schedule = [job for job in schedule if _job_lane(job[0]) == lane]
+                    if lane is RefreshLane.WARRANT_DISCOVERY and not self.settings.auto_configure:
+                        # Without Frankfurt setup, a held issuer can be checked
+                        # before the first slow gettex file. Keep catalog order.
+                        lane_schedule.sort(
+                            key=lambda job: not (
+                                job[1].held and job[0].startswith("VONTOBEL_MAPPING:")
+                            )
+                        )
                     if lane_schedule:
                         self._lane_tasks[lane] = asyncio.create_task(
                             self._run_lane(lane, lane_schedule),
@@ -476,6 +484,7 @@ class MarketDataRefreshRuntime:
 
     async def _run_lane(self, lane: RefreshLane, schedule: list[ScheduledJob]) -> None:
         self._lane_errors[lane] = None
+        discoveries: dict[UUID, tuple[RefreshInstrument, datetime]] = {}
         flights = getattr(self.container, "quote_flights", None)
         with flights.owner(self) if flights is not None else nullcontext():
             try:
@@ -483,14 +492,18 @@ class MarketDataRefreshRuntime:
                     # A later catalog scan can remove queued inactive instruments.
                     current = self._scheduled_jobs.get(key)
                     if current is not None:
-                        await self._job(*current, catalog_job=True)
+                        completed = await self._job(*current, catalog_job=True)
+                        if lane is RefreshLane.WARRANT_DISCOVERY and completed is not None:
+                            # Acknowledging a gettex setup removes its job on the
+                            # next scan, possibly before this lane has drained.
+                            discoveries[current[1].id] = (current[1], completed)
                         if lane in {
                             RefreshLane.WARRANTS,
                             RefreshLane.ISSUER_QUOTES,
                         } and not (self.jobs.get(key, {}).get("held", False)):
                             await self._recheck_due_held_quotes(lane)
-                if lane is RefreshLane.WARRANT_DISCOVERY:
-                    await self._retry_quotes_after_discovery(schedule)
+                if discoveries:
+                    await self._retry_quotes_after_discovery(discoveries)
             except asyncio.CancelledError:
                 raise
             except Exception as exc:
@@ -517,7 +530,9 @@ class MarketDataRefreshRuntime:
             if current is not None and self.jobs.get(key, {}).get("held", False):
                 await self._job(*current, catalog_job=True)
 
-    async def _retry_quotes_after_discovery(self, schedule: list[ScheduledJob]) -> None:
+    async def _retry_quotes_after_discovery(
+        self, discoveries: dict[UUID, tuple[RefreshInstrument, datetime]]
+    ) -> None:
         """Retry quotes that missed a route before same-cycle discovery succeeded."""
 
         quote_task = self._lane_tasks.get(RefreshLane.WARRANTS)
@@ -525,23 +540,20 @@ class MarketDataRefreshRuntime:
         if quote_task is not None and quote_task is not current_task and not quote_task.done():
             await quote_task
 
-        latest_discovery_success: dict[Any, tuple[RefreshInstrument, datetime]] = {}
-        for key, item, _interval, _operation in schedule:
-            job = self.jobs.get(key)
-            checked_at = None if job is None else job.get("checked_at")
-            if job is None or job.get("status") != "AVAILABLE" or checked_at is None:
-                continue
-            previous = latest_discovery_success.get(item.id)
-            if previous is None or checked_at > previous[1]:
-                latest_discovery_success[item.id] = (item, checked_at)
-
-        for item, discovery_checked_at in latest_discovery_success.values():
+        for item, discovery_checked_at in discoveries.values():
             quote_key = f"WARRANT_QUOTES:{item.id}"
             quote_job = self.jobs.get(quote_key)
+            current = self._scheduled_jobs.get(quote_key)
             if (
                 quote_job is None
+                or current is None
+                or current[1].isin != item.isin
+                or current[1].held != item.held
+                or quote_job.get("isin") != item.isin
                 or quote_job.get("status") != "MISSING"
                 or quote_job.get("reason") != "NO_USABLE_WARRANT_QUOTE"
+                or quote_job.get("retry_after_seconds") is not None
+                or quote_job.get("attempted_route_count", 0) > 0
             ):
                 continue
 
@@ -550,13 +562,35 @@ class MarketDataRefreshRuntime:
                 continue
 
             self._due.pop(quote_key, None)
-            await self._job(
-                quote_key,
-                item,
-                self.settings.warrants_interval_seconds,
-                partial(self._warrant, item),
-                catalog_job=True,
-            )
+            await self._job(*current, catalog_job=True)
+
+    def _release_first_daily_import(
+        self, item: RefreshInstrument, result: dict[str, Any]
+    ) -> None:
+        """Only lift the old missing-mapping deadline for this newly verified stock."""
+        key = f"UNDERLYING_EOD:{item.id}:{item.listing_id}"
+        scheduled = self._scheduled_jobs.get(key)
+        daily = self.jobs.get(key)
+        if (
+            item.held
+            and item.isin
+            and item.listing_id is not None
+            and result.get("reason") == "EODHD_MAPPING_ACTIVE"
+            and result.get("mapping_id")
+            and result.get("isin") == item.isin
+            and scheduled is not None
+            and scheduled[1].held
+            and scheduled[1].isin == item.isin
+            and daily is not None
+            and daily.get("isin") == item.isin
+            and daily.get("status") == "BLOCKED"
+            and daily.get("reason") == "VALIDATED_EODHD_MAPPING_REQUIRED"
+            and daily.get("retry_after_seconds") is None
+        ):
+            # Its ordinary job follows on the same lane. It rechecks the active
+            # mapping and applies the normal provider budget and pacing.
+            self._due.pop(key, None)
+            daily["next_run_at"] = None
 
     async def stop(self) -> None:
         """Cancel and join all workers before the runner releases its leader lock."""
@@ -599,12 +633,13 @@ class MarketDataRefreshRuntime:
         operation: Callable[[], Awaitable[dict[str, Any]]],
         *,
         catalog_job: bool = False,
-    ) -> None:
+    ) -> datetime | None:
+        """Return the completion time only for a successful run in this pass."""
         lane = _job_lane(key)
         # Discovery can retry a quote after its original lane worker finishes.
         # Rescans must leave new work due while that retry owns the quote lane.
         if self._current_jobs[lane] is not None or self.timer() < self._due.get(key, 0):
-            return
+            return None
         previous = self.jobs.get(key, {})
         if (
             key.startswith("GETTEX_MAPPING:")
@@ -620,7 +655,7 @@ class MarketDataRefreshRuntime:
             previous["next_run_at"] = previous["checked_at"] + timedelta(seconds=interval)
             previous.pop("retry_after_seconds")
             if self.timer() < self._due[key]:
-                return
+                return None
         retry_delay: float = interval
         diagnostic_reason: str | None = None
         self._current_jobs[lane] = key
@@ -742,9 +777,12 @@ class MarketDataRefreshRuntime:
         finally:
             self._current_jobs[lane] = None
             self._active_jobs.pop(key, None)
-        if catalog_job and key not in self.jobs:
-            return
         completed = datetime.now(UTC)
+        success = completed if status == "AVAILABLE" else None
+        if catalog_job and key not in self.jobs:
+            return success if key.startswith("GETTEX_MAPPING:") else None
+        if success is not None and key.startswith("EODHD_MAPPING:"):
+            self._release_first_daily_import(item, details)
         held = self.jobs.get(key, {}).get("held", item.held)
         if (
             key.startswith("GETTEX_MAPPING:")
@@ -781,6 +819,8 @@ class MarketDataRefreshRuntime:
                 completed,
             ),
         }
+
+        return success
 
     async def _pace(self) -> None:
         async with self._frankfurt_pacing:
