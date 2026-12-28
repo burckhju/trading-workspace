@@ -37,6 +37,7 @@ from app.features.position_monitoring.domain.indicative_policy import (
 from app.features.position_monitoring.domain.product_deadline_review import (
     RULE_SCOPE as DEADLINE_SCOPE,
 )
+from app.features.position_monitoring.service.hebeltrader_b58_sources import B58SourceRegistry
 from app.features.trade_position.domain.projector import PositionProjector
 from app.features.trade_position.persistence.models import TradeModel
 from app.features.trade_position.persistence.repositories import (
@@ -55,12 +56,14 @@ class SqlAlchemyDurableNotificationDeliveryStore:
         review_delivery_enabled: bool = True,
         deadline_delivery_enabled: bool = False,
         review_scope: ReviewActivationScope = "DISABLED",
+        loss_sources: B58SourceRegistry | None = None,
     ) -> None:
         review_policy(review_scope)  # Unknown configuration must never authorize a send.
         self._database = database
         self._review_delivery_enabled = review_delivery_enabled
         self._deadline_delivery_enabled = deadline_delivery_enabled
         self._review_scope = review_scope
+        self._loss_sources = loss_sources
 
     async def suppress_terminal_review_notifications(
         self, *, now: datetime, page_size: int = 100
@@ -433,6 +436,25 @@ class SqlAlchemyDurableNotificationDeliveryStore:
         if (
             reason is None
             and trade is not None
+            and alert.alert_type == AlertType.HEBELTRADER_B04_LOSS.value
+        ):
+            from app.features.position_monitoring.service.hebeltrader_loss_delivery import (
+                loss_delivery_problem,
+            )
+
+            reason = await loss_delivery_problem(
+                session,
+                sources=self._loss_sources,
+                workspace_id=trade.workspace_id,
+                trade_id=trade.id,
+                position_id=alert.position_id,
+                alert_id=alert.id,
+                price_context=alert.price_context,
+                known_at=now,
+            )
+        elif (
+            reason is None
+            and trade is not None
             and self._is_deadline(alert)
             and self._review_delivery_enabled
             and self._deadline_delivery_enabled
@@ -476,6 +498,8 @@ class SqlAlchemyDurableNotificationDeliveryStore:
                 known_at=now,
             )
         if reason in {
+            "B04_DELIVERY_DISABLED",
+            "B04_INPUTS_UNAVAILABLE",
             "REVIEW_DEADLINE_INPUTS_UNAVAILABLE",
             "REVIEW_INDICATIVE_INPUTS_UNAVAILABLE",
             "REVIEW_INDICATIVE_CONDITION_NOT_CURRENT",
@@ -488,7 +512,7 @@ class SqlAlchemyDurableNotificationDeliveryStore:
                     status=DeliveryStatus.FAILED,
                     retryable=True,
                     error_code=reason,
-                    error_message="Current review premises unavailable; notice stays pending",
+                    error_message="Current premises unavailable; notice stays pending",
                 ),
             )
         if reason is None:

@@ -1,7 +1,7 @@
 """Real economic owner writes and B04 dispatch races in a generated disposable DB."""
 
 import asyncio
-from datetime import UTC, datetime
+from datetime import UTC, datetime, timedelta
 from decimal import Decimal
 from types import SimpleNamespace
 from unittest.mock import AsyncMock, Mock
@@ -11,10 +11,11 @@ import httpx
 import pytest
 from sqlalchemy import event, select, update
 from sqlalchemy.engine import make_url
+from tests.integration.backend.database import test_hebeltrader_loss_postgres as loss
 from tests.integration.backend.learning.test_journal_write_postgres import (
     journal_database as guarded_database,
 )
-from tests.integration.backend.test_realized_gross_report_postgres import _client
+from tests.integration.backend.test_realized_gross_report_postgres import DECLARATION, _client
 from tests.integration.backend.test_trade_capture_safety import (
     BASE,
     WORKSPACE,
@@ -114,21 +115,20 @@ def test_partial_sale_then_concurrent_full_sale_suppresses_pending_before_mock_d
     async def exercise():
         assert make_url(b04_notification_database).database.startswith("tw_currency_ref_test_")
         async with _client(b04_notification_database) as (client, database):
-            warrant = await product(client)
-            bought = await client.post(BASE + "/purchases/external", json=purchase(warrant))
-            assert bought.status_code == 201, bought.text
-            trade = UUID(bought.json()["trade"]["id"])
-            position = UUID(bought.json()["position"]["id"])
+            scope = await loss.prepare(client, database)
+            trade = UUID(scope["capture"]["trade"]["id"])
+            position = UUID(scope["capture"]["position"]["id"])
             sale = {
-                "quantity": 4,
+                "quantity": 40,
                 "price_per_unit": "0.48",
-                "executed_on": "2026-08-18",
+                "executed_on": (scope["anchor"] + timedelta(days=5)).isoformat(),
                 "execution_timezone": "Europe/Berlin",
+                "currency_confirmation": DECLARATION,
                 "request_id": str(uuid4()),
             }
             partial = await client.post(f"{BASE}/trades/{trade}/sales", json=sale)
             assert partial.status_code == 201, partial.text
-            assert partial.json()["position"]["open_quantity"] == 6
+            assert partial.json()["position"]["open_quantity"] == 60
             async with database.session_context() as session:
                 partial_position = await session.get(PositionModel, position)
                 assert partial_position is not None
@@ -137,7 +137,13 @@ def test_partial_sale_then_concurrent_full_sale_suppresses_pending_before_mock_d
                     for column in PositionModel.__table__.columns
                     if column.name not in {"id", "trade_id", "product_id"}
                 }
-            _, already_sent = await pending(database, trade, position)
+            # Exercise the actual B04 proof gate on a partially sold position.
+            at, _ = await loss.supply(database, scope)
+            result = await loss.evaluate(database.engine, scope, at)
+            assert result.outcome == "LOSS" and result.notification_created
+            async with database.session_context() as session:
+                already_sent = (await session.scalars(select(NotificationModel))).one()
+                sent_id = already_sent.id
             adapter = SimpleNamespace(
                 deliver=AsyncMock(
                     return_value=DeliveryResult(
@@ -147,14 +153,16 @@ def test_partial_sale_then_concurrent_full_sale_suppresses_pending_before_mock_d
                     )
                 )
             )
-            store = SqlAlchemyDurableNotificationDeliveryStore(database)
+            store = SqlAlchemyDurableNotificationDeliveryStore(
+                database, loss_sources=loss.synthetic_registry(scope)
+            )
             delivery = DurableNotificationDeliveryService(
                 store=store,
                 adapter=adapter,
                 new_id=uuid4,
                 now=lambda: datetime.now(UTC),
             )
-            assert (await delivery.deliver(already_sent.id)).status is DeliveryStatus.DELIVERED
+            assert (await delivery.deliver(sent_id)).status is DeliveryStatus.DELIVERED
             adapter.deliver.assert_awaited_once()
             adapter.deliver.reset_mock()
 
@@ -172,7 +180,7 @@ def test_partial_sale_then_concurrent_full_sale_suppresses_pending_before_mock_d
             sale_task = asyncio.create_task(
                 client.post(
                     f"{BASE}/trades/{trade}/sales",
-                    json={**sale, "quantity": 6, "request_id": str(uuid4())},
+                    json={**sale, "quantity": 60, "request_id": str(uuid4())},
                 )
             )
             await asyncio.wait_for(sale_ready.wait(), timeout=10)
@@ -209,14 +217,14 @@ def test_partial_sale_then_concurrent_full_sale_suppresses_pending_before_mock_d
             _, stale_projection = await pending(database, trade, position)
             assert (await delivery.deliver(stale_projection.id)).error_code == "B04_POSITION_CLOSED"
             assert (await delivery.deliver(awaiting.id)).error_code == "B04_POSITION_CLOSED"
-            assert (await delivery.deliver(already_sent.id)).status is DeliveryStatus.DELIVERED
+            assert (await delivery.deliver(sent_id)).status is DeliveryStatus.DELIVERED
             adapter.deliver.assert_not_awaited()
             assert await store.list_pending_notification_ids(limit=100) == ()
 
             async with database.session_context() as session:
                 rows = tuple(await session.scalars(select(NotificationModel)))
                 assert {row.id: row.status for row in rows} == {
-                    already_sent.id: "DELIVERED",
+                    sent_id: "DELIVERED",
                     awaiting.id: "FAILED",
                     stale_projection.id: "FAILED",
                 }

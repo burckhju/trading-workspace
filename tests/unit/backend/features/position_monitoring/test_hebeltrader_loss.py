@@ -240,7 +240,9 @@ def durable(tmp_path):
     engine.dispose()
 
 
-async def persist(engine, inputs, value, index, previous=None, duplicate=False):
+async def persist(
+    engine, inputs, value, index, previous=None, duplicate=False, notifications_enabled=True
+):
     with Session(engine, expire_on_commit=False) as raw:
         return await HebeltraderLossService(SqlSession(raw))._persist(
             inputs,
@@ -249,7 +251,7 @@ async def persist(engine, inputs, value, index, previous=None, duplicate=False):
             previous,
             duplicate,
             NOW + timedelta(seconds=index),
-            True,
+            notifications_enabled,
         )
 
 
@@ -340,3 +342,35 @@ def test_ordering_rejects_older_and_conflicting_quotes_but_evaluates_owner_corre
     )
     last.inputs["bid"]["price"] = "1"
     assert HebeltraderLossService._decision(inputs, (), last).outcome == "LOSS"
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize(
+    "unconfirmed",
+    [
+        decision(input_problems=("B58_OPEN_AT_EVALUATION_NOT_PROVEN",)),
+        decision(input_problems=("ORIGINAL_BID_TOO_OLD",)),
+        decision(completed_sessions_at_bid=19),
+    ],
+)
+async def test_enabling_delivery_in_gap_waits_for_confirmed_loss_in_same_episode(
+    durable, unconfirmed
+):
+    engine, inputs = durable
+    first = await persist(engine, inputs, decision(), 1, notifications_enabled=False)
+    assert first.alert_created and not first.notification_created
+    gap = await persist(engine, inputs, unconfirmed, 2, first.assessment_id)
+    replay = await persist(engine, inputs, unconfirmed, 2, gap.assessment_id, True)
+    for result in (gap, replay):
+        assert result.episode_active and result.episode_id == first.episode_id
+        assert not result.alert_created and not result.notification_created
+    with Session(engine) as session:
+        assert session.scalar(select(func.count()).select_from(NotificationModel)) == 0
+    resumed = await persist(engine, inputs, decision(), 3, gap.assessment_id)
+    assert resumed.episode_id == first.episode_id and resumed.notification_created
+    assert not resumed.alert_created
+    with Session(engine) as session:
+        assert session.scalar(select(func.count()).select_from(NotificationModel)) == 1
+        assert (
+            session.scalar(select(func.count()).select_from(NotificationDeliveryAttemptModel)) == 0
+        )

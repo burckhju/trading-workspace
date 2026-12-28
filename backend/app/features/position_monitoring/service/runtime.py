@@ -137,6 +137,9 @@ class PositionMonitoringRuntimeService:
                 review_delivery_enabled=self._review_notifications_enabled,
                 deadline_delivery_enabled=self._deadline_notifications_enabled,
                 review_scope=self._review_scope,
+                loss_sources=(
+                    self._hebeltrader_loss.delivery_sources if self._hebeltrader_loss else None
+                ),
             ),
             adapter=self._delivery_adapter,
             new_id=uuid4,
@@ -155,6 +158,8 @@ class PositionMonitoringRuntimeService:
                 if result.status is DeliveryStatus.DELIVERED:
                     delivered += 1
                 elif result.error_code not in {
+                    "B04_DELIVERY_DISABLED",
+                    "B04_INPUTS_UNAVAILABLE",
                     "REVIEW_DELIVERY_DISABLED",
                     "REVIEW_DEADLINE_INPUTS_UNAVAILABLE",
                     "REVIEW_INDICATIVE_INPUTS_UNAVAILABLE",

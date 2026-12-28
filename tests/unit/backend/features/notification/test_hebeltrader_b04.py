@@ -298,3 +298,20 @@ async def test_late_in_flight_failure_does_not_resurrect_a_suppressed_b04_notifi
     assert attempt.retryable is True  # The actual transport result is preserved.
     assert fixture.notification.status == "FAILED"  # Its later suppression remains terminal.
     fixture.session.commit.assert_awaited_once()
+
+
+async def test_disabled_loss_scope_preserves_pending_notice_without_attempt(monkeypatch):
+    fixture = store_fixture()
+    owner = AsyncMock(return_value=executions(fixture.trade, sold=3))
+    monkeypatch.setattr(SqlAlchemyExecutionRecordRepository, "list_effective_for_trade", owner)
+    fixture.session.scalar.side_effect = [
+        fixture.trade.id,
+        fixture.trade,
+        fixture.notification,
+        fixture.alert,
+    ]
+    result = await fixture.delivery.deliver(fixture.notification.id)
+    assert result.error_code == "B04_DELIVERY_DISABLED" and result.retryable
+    assert fixture.notification.status == "PENDING"
+    fixture.session.add.assert_not_called()
+    fixture.adapter.deliver.assert_not_awaited()
