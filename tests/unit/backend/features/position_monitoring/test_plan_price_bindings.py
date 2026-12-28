@@ -1,4 +1,4 @@
-from datetime import UTC, datetime
+from datetime import UTC, datetime, timedelta
 from decimal import Decimal
 from types import SimpleNamespace
 from unittest.mock import AsyncMock, Mock
@@ -29,18 +29,24 @@ async def test_exact_plan_pair_falls_back_per_side_without_lending_bindings_acro
     warrant = SimpleNamespace(
         id=trade.product_id, underlying_id=uuid4(), isin=None, display_name="Test", wkn=None
     )
-    position = SimpleNamespace(id=uuid4())
+    opening = datetime.now(UTC)
+    position = SimpleNamespace(id=uuid4(), opened_at=opening, opened_on=None)
     warrant_binding = PriceBinding(PriceBasis.WARRANT, warrant.id, "EUR")
     stock_binding = PriceBinding(PriceBasis.UNDERLYING, warrant.underlying_id, "USD")
     version = SimpleNamespace(
         id=trade.trade_plan_version_id,
+        status="APPROVED",
+        created_at=opening - timedelta(days=2),
+        entry_valid_until=None,
         stop_price=Decimal("3.01"),
         stop_price_binding=warrant_binding.as_dict(),
     )
     plan = SimpleNamespace(warrant_id=warrant.id, underlying_id=warrant.underlying_id)
     first_target = SimpleNamespace(price=Decimal("120"), price_binding=stock_binding.as_dict())
     session = AsyncMock()
-    session.execute.return_value = Mock(first=Mock(return_value=(version, plan)))
+    session.execute.return_value = Mock(
+        first=Mock(return_value=(version, plan, opening - timedelta(days=1), None, None))
+    )
     session.scalar.side_effect = [first_target, None, None]
     session.scalars.return_value = [direction] if direction else []
     reader = SqlAlchemyMonitoringSubjectReader(session, for_rule_evaluation=True)

@@ -2,7 +2,6 @@ from __future__ import annotations
 
 from dataclasses import dataclass
 from datetime import UTC, datetime
-from decimal import Decimal
 from enum import StrEnum
 from uuid import UUID
 
@@ -16,6 +15,8 @@ from app.features.market_data.persistence.models import ProviderInstrumentMappin
 from app.features.position_monitoring.domain.models import MonitoringRule, MonitoringRuleType
 from app.features.product.domain.models import OptionDirection
 from app.features.product.persistence.models import WarrantModel, WarrantTermsVersionModel
+from app.features.trade_plan.domain.purchase_time import ApprovalWindow, PurchaseTiming
+from app.features.trade_plan.persistence.approval_windows import approval_windows, opening_timezone
 from app.features.trade_plan.persistence.models import (
     TradePlanModel,
     TradePlanTargetModel,
@@ -132,27 +133,42 @@ class SqlAlchemyMonitoringSubjectReader:
         trade: TradeModel,
         warrant: WarrantModel,
     ) -> MonitoringSubjectResolution:
+        now = datetime.now(UTC)
         events = await self._management_events.list_effective_for_trade(trade.id)
         management = TradeManagementStateProjector.project(
             trade_id=trade.id,
-            events=[event for event in events if event.effective_at <= datetime.now(UTC)],
+            events=[event for event in events if event.effective_at <= now],
         )
         planned_stop = None
         planned_target = None
         planned_stop_binding = None
         planned_target_binding = None
+        plan_timing = None
 
         if trade.trade_plan_version_id is not None:
+            windows = approval_windows()
             plan_row = (
                 await self._session.execute(
-                    select(TradePlanVersionModel, TradePlanModel)
+                    select(
+                        TradePlanVersionModel,
+                        TradePlanModel,
+                        windows.c.approved_at,
+                        windows.c.superseded_at,
+                        opening_timezone(),
+                    )
+                    .select_from(TradePlanVersionModel)
                     .join(
                         TradePlanModel,
                         TradePlanModel.id == TradePlanVersionModel.trade_plan_id,
                     )
+                    .join(windows, windows.c.id == TradePlanVersionModel.id)
+                    .join(PositionModel, PositionModel.id == position.id)
                     .where(
+                        PositionModel.trade_id == trade.id,
+                        PositionModel.product_id == trade.product_id,
                         TradePlanVersionModel.id == trade.trade_plan_version_id,
                         TradePlanModel.id == trade.trade_plan_id,
+                        TradePlanModel.workspace_id == trade.workspace_id,
                     )
                 )
             ).first()
@@ -162,7 +178,7 @@ class SqlAlchemyMonitoringSubjectReader:
                     subject=None,
                     issue=SubjectResolutionIssue.PLAN_VERSION_MISSING,
                 )
-            plan_version, plan = plan_row
+            plan_version, plan, approved_at, superseded_at, zone = plan_row
             if plan.underlying_id != warrant.underlying_id:
                 return MonitoringSubjectResolution(
                     position_id=position.id,
@@ -175,6 +191,15 @@ class SqlAlchemyMonitoringSubjectReader:
                     subject=None,
                     issue=SubjectResolutionIssue.PLAN_WARRANT_MISMATCH,
                 )
+            # FT-010 reprojects the opening from effective BUYs after every
+            # correction. The recorded trade origin survives a timing conflict.
+            plan_timing = ApprovalWindow(
+                plan_version.status,
+                plan_version.created_at,
+                approved_at,
+                superseded_at,
+                plan_version.entry_valid_until,
+            ).assess(position.opened_at, position.opened_on, zone)
             planned_stop = plan_version.stop_price
             planned_stop_binding = PriceBinding.from_dict(plan_version.stop_price_binding)
             target_row = await self._session.scalar(
@@ -191,68 +216,81 @@ class SqlAlchemyMonitoringSubjectReader:
         rules: list[MonitoringRule] = []
         stop = management.stop_price if management.stop_price is not None else planned_stop
         target = management.target_price if management.target_price is not None else planned_target
-        # Existing comparators implement a rising underlying (CALL) setup.
-        # For newly enabled plan fallback, do not arm an underlying rule for
-        # a PUT or when product direction cannot be established.
-        needs_call_check = (
-            management.stop_price is None
-            and planned_stop_binding is not None
-            and planned_stop_binding.basis is PriceBasis.UNDERLYING
-        ) or (
-            management.target_price is None
-            and planned_target_binding is not None
-            and planned_target_binding.basis is PriceBasis.UNDERLYING
+        # An override owns both the number and its binding, even if the
+        # latter is absent. Never borrow the binding of an earlier plan.
+        stop_binding = (
+            management.stop_price_binding
+            if management.stop_price is not None
+            else planned_stop_binding
         )
-        direction_ok = True
-        if needs_call_check:
+        target_binding = (
+            management.target_price_binding
+            if management.target_price is not None
+            else planned_target_binding
+        )
+        directions: set[OptionDirection] = set()
+        if any(b and b.basis is PriceBasis.UNDERLYING for b in (stop_binding, target_binding)):
             directions = set(
                 await self._session.scalars(
                     select(WarrantTermsVersionModel.option_direction).where(
                         WarrantTermsVersionModel.warrant_id == trade.product_id,
-                        WarrantTermsVersionModel.effective_from <= datetime.now(UTC),
+                        WarrantTermsVersionModel.effective_from <= now,
                     )
                 )
             )
-            direction_ok = directions == {OptionDirection.CALL}
-
-        def plan_binding_issue(
-            management_price: Decimal | None, binding: PriceBinding | None
-        ) -> str | None:
-            if (
-                management_price is None
-                and binding is not None
-                and binding.basis is PriceBasis.UNDERLYING
-                and not direction_ok
-            ):
-                return "PLAN_UNDERLYING_RULE_DIRECTION_UNSUPPORTED"
-            return None
-
-        if stop is not None:
-            rules.append(
-                MonitoringRule(
-                    "CURRENT_STOP",
-                    MonitoringRuleType.STOP_REACHED,
-                    stop,
-                    (
-                        management.stop_price_binding
-                        if management.stop_price is not None
-                        else planned_stop_binding
-                    ),
-                    plan_binding_issue(management.stop_price, planned_stop_binding),
+        # The existing daily low/high contract supports rising underlyings
+        # only. Neither historical conflicts nor a PUT authorize this comparison.
+        for key, kind, value, binding, original, event_id in (
+            (
+                "CURRENT_STOP",
+                MonitoringRuleType.STOP_REACHED,
+                stop,
+                stop_binding,
+                planned_stop_binding,
+                management.stop_event_id,
+            ),
+            (
+                "CURRENT_TARGET",
+                MonitoringRuleType.TARGET_REACHED,
+                target,
+                target_binding,
+                planned_target_binding,
+                management.target_event_id,
+            ),
+        ):
+            if value is None:
+                continue
+            issue = direction = None
+            if binding is not None and binding.basis is PriceBasis.UNDERLYING:
+                direction = (
+                    next(iter(directions)).value
+                    if len(directions) == 1
+                    else "CONFLICT" if directions else "UNKNOWN"
                 )
-            )
-        if target is not None:
+                if directions != {OptionDirection.CALL}:
+                    issue = (
+                        "MANAGEMENT_UNDERLYING_RULE_DIRECTION_UNSUPPORTED"
+                        if event_id is not None
+                        else "PLAN_UNDERLYING_RULE_DIRECTION_UNSUPPORTED"
+                    )
+            if (
+                event_id is None
+                and plan_timing is not None
+                and plan_timing is not PurchaseTiming.VALID_AT_EXECUTION
+            ):
+                issue = f"PLAN_PURCHASE_{plan_timing.value}"
             rules.append(
                 MonitoringRule(
-                    "CURRENT_TARGET",
-                    MonitoringRuleType.TARGET_REACHED,
-                    target,
-                    (
-                        management.target_price_binding
-                        if management.target_price is not None
-                        else planned_target_binding
-                    ),
-                    plan_binding_issue(management.target_price, planned_target_binding),
+                    key,
+                    kind,
+                    value,
+                    binding,
+                    issue,
+                    plan_version_id=trade.trade_plan_version_id,
+                    management_event_id=event_id,
+                    plan_binding=original,
+                    plan_purchase_timing=plan_timing,
+                    underlying_direction=direction,
                 )
             )
         if not rules:

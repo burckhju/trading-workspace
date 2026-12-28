@@ -155,6 +155,7 @@ class PositionMonitoringCycleService:
                 subject_errors += 1
                 continue
             position_checked = False
+            daily_hits: dict[str, list[dict[str, str | None]]] = {}
             for rule in subject.rules:
                 check: dict[str, str | None] = {
                     "trade_id": str(subject.trade_id),
@@ -162,6 +163,7 @@ class PositionMonitoringCycleService:
                     "isin": subject.warrant_isin,
                     "rule_key": rule.rule_key,
                     "threshold": str(rule.threshold),
+                    **rule.provenance(),
                     **(rule.price_binding.as_dict() if rule.price_binding else {}),
                 }
                 price_started = monotonic()
@@ -247,6 +249,18 @@ class PositionMonitoringCycleService:
                             warrant_wkn=subject.warrant_wkn,
                         )
                     )
+                trading_date = checks[-1].get("trading_date")
+                if (
+                    trading_date
+                    and checks[-1].get("price_type") in {"DAILY_LOW", "DAILY_HIGH"}
+                    and evaluation.transition
+                    in {TriggerTransition.ENTERED, TriggerTransition.STAYED_TRIGGERED}
+                ):
+                    hits = daily_hits.setdefault(trading_date, [])
+                    hits.append(checks[-1])
+                    if {hit["price_type"] for hit in hits} == {"DAILY_LOW", "DAILY_HIGH"}:
+                        for hit in hits:
+                            hit["intraday_order"] = "STOP_AND_TARGET_ORDER_UNKNOWN"
                 if evaluation.transition is TriggerTransition.STAYED_TRIGGERED:
                     deduplicated += 1
                 elif evaluation.transition is TriggerTransition.EXITED:

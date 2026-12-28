@@ -68,6 +68,7 @@ def valuation(**kwargs):
         isin=SUBJECT.warrant_isin,
         currency="EUR",
         monitoring_usable=True,
+        trading_status="OPEN",
         bid=Decimal("0.24"),
         reference_price=Decimal("0.24"),
         reference_price_type="BID",

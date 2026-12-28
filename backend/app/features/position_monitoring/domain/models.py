@@ -46,6 +46,28 @@ class MonitoringRule:
     threshold: Decimal
     price_binding: PriceBinding | None = None
     binding_issue: str | None = None
+    plan_version_id: UUID | None = None
+    management_event_id: UUID | None = None
+    plan_binding: PriceBinding | None = None
+    underlying_direction: str | None = None
+    plan_purchase_timing: str | None = None
+
+    def provenance(self) -> dict[str, str | None]:
+        """Keep the original plan separate from the effective price binding."""
+        fields: dict[str, str | None] = {}
+        if self.plan_version_id is not None:
+            fields["plan_version_id"] = str(self.plan_version_id)
+            fields["rule_origin"] = "PLAN_VERSION"
+            if self.plan_purchase_timing is not None:
+                fields["plan_purchase_timing"] = self.plan_purchase_timing
+            if self.plan_binding is not None:
+                fields.update({f"plan_{k}": v for k, v in self.plan_binding.as_dict().items()})
+        if self.management_event_id is not None:
+            fields["management_event_id"] = str(self.management_event_id)
+            fields["rule_origin"] = "MANAGEMENT_EVENT"
+        if self.underlying_direction is not None:
+            fields["underlying_direction"] = self.underlying_direction
+        return fields
 
     def __post_init__(self) -> None:
         if not self.rule_key.strip():
