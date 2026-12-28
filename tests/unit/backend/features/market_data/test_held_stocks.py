@@ -155,6 +155,20 @@ async def test_verify_again_before_mapping(monkeypatch, change):
 
 
 @pytest.mark.asyncio
+async def test_switch_removed_during_account_check_stops_catalog_request(monkeypatch):
+    container, _, _, _, _, row, _ = runtime(monkeypatch)
+
+    async def disable(*args, **kwargs):
+        container.settings.market_data.refresh.held_eodhd_enabled = False
+        return ACCOUNT
+
+    container.eodhd.client.get_json.side_effect = disable
+    result = await HeldStockDiscovery(lambda: 0).lookup(container, isin=row.isin, mic="XFRA")
+    assert result.reason == "HELD_STOCK_DISCOVERY_DISABLED"
+    container.eodhd.adapter.stock_catalog.discover_with_search.assert_not_awaited()
+
+
+@pytest.mark.asyncio
 async def test_shared_rate_pause_and_recovery(monkeypatch):
     container, _, _, _, _, row, _ = runtime(monkeypatch)
     timer = Mock(return_value=0)

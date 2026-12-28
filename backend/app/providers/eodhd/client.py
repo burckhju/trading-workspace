@@ -3,8 +3,10 @@
 from __future__ import annotations
 
 from collections.abc import Mapping, Sequence
-from datetime import timedelta
+from datetime import UTC, datetime, timedelta
 from decimal import Decimal
+from email.utils import parsedate_to_datetime
+from time import monotonic
 from typing import Any
 
 import httpx
@@ -35,6 +37,7 @@ class EodhdClient:
     def __init__(self, *, settings: EodhdSettings, client: httpx.AsyncClient) -> None:
         self._settings = settings
         self._client = client
+        self._blocked_until = 0.0
 
     async def get_json(
         self,
@@ -45,6 +48,14 @@ class EodhdClient:
     ) -> Any:
         """Return decoded JSON or raise a provider-independent market-data error."""
         api_key = self._required_api_key()
+        remaining = self._blocked_until - monotonic()
+        if remaining > 0:
+            raise MarketDataRateLimitError(
+                "EODHD_REQUEST_THROTTLED",
+                provider=MarketDataProvider.EODHD,
+                capability=capability,
+                retry_after=timedelta(seconds=remaining),
+            )
         query: dict[str, QueryValue] = dict(params or {})
         query["api_token"] = api_key.get_secret_value()
         query.setdefault("fmt", "json")
@@ -64,7 +75,19 @@ class EodhdClient:
                 capability=capability,
                 retryable=True,
             ) from exc
-        self._raise_for_status(response, capability=capability)
+        try:
+            self._raise_for_status(response, capability=capability)
+        except (MarketDataRateLimitError, MarketDataUnavailableError) as exc:
+            # One deadline across catalog, search, account and EOD reads. Never
+            # let the retry policy truncate a provider-mandated waiting period.
+            if isinstance(exc, MarketDataRateLimitError) and exc.retry_after is None:
+                exc.retry_after = timedelta(minutes=1)
+            if exc.retry_after is not None:
+                delay = exc.retry_after.total_seconds()
+                self._blocked_until = max(self._blocked_until, monotonic() + delay)
+                if delay > self._settings.retry_max_retry_after_seconds:
+                    exc.retryable = False
+            raise
         try:
             return response.json(parse_float=Decimal)
         except ValueError as exc:
@@ -92,10 +115,17 @@ class EodhdClient:
         if raw is None:
             return None
         try:
-            seconds = max(int(raw), 0)
-        except ValueError:
+            if raw.strip().isdigit():
+                delay = timedelta(seconds=int(raw))
+            else:
+                deadline = parsedate_to_datetime(raw)
+                if deadline.tzinfo is None:
+                    return None
+                delay = deadline - datetime.now(UTC)
+            # Ignore implausible header values outside the scheduler's range.
+            return delay if timedelta(0) < delay <= timedelta(days=365) else None
+        except (TypeError, ValueError, OverflowError):
             return None
-        return timedelta(seconds=seconds)
 
     @classmethod
     def _raise_for_status(

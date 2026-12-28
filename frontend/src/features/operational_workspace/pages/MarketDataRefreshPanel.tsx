@@ -438,6 +438,7 @@ function discoveryReason(reason: string): string | null {
       'Das verbleibende EODHD-Kontingent reicht für die Suche mit Sicherheitsreserve nicht aus.',
     EODHD_HELD_DISCOVERY_COOLDOWN:
       'Die Suche pausiert nach einem Anbieterfehler. Der Dienst versucht es später erneut.',
+    EODHD_REQUEST_THROTTLED: 'EODHD hat eine Abrufpause vorgegeben. Der Dienst wartet.',
     EODHD_HELD_STOCK_IDENTITY_CONFLICT:
       'Die EODHD-Daten widersprechen der ISIN, Währung oder Börse der Hauptnotierung.',
     EODHD_ISIN_NOT_FOUND_ON_VENUE: 'EODHD konnte die ISIN an dieser Börse nicht belegen.',

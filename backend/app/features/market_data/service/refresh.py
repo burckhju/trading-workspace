@@ -709,6 +709,7 @@ class MarketDataRefreshRuntime:
                 # while exposing bounded provider codes such as HTTP_403.
                 details["reason"] = safe_reason(str(exc)) or details["reason"]
                 if diagnostic_reason in {
+                    "EODHD_REQUEST_THROTTLED",
                     "GETTEX_DELAYED_REQUEST_THROTTLED",
                     "VONTOBEL_REQUEST_THROTTLED",
                     "STUTTGART_REQUEST_THROTTLED",

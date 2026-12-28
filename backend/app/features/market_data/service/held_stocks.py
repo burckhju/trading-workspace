@@ -117,6 +117,8 @@ class HeldStockDiscovery:
                 issue = await self._budget_issue(container)
                 if issue:
                     return StockCatalogDiscovery(issue)
+                if not container.settings.market_data.refresh.held_eodhd_enabled:
+                    return StockCatalogDiscovery("HELD_STOCK_DISCOVERY_DISABLED")
                 result = await runtime.adapter.stock_catalog.discover_with_search(
                     isin=isin, currency="EUR", mic=mic, current_venue_only=True
                 )
