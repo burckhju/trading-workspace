@@ -1,4 +1,4 @@
-import { render, screen, within } from '@testing-library/react';
+import { fireEvent, render, screen, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { MemoryRouter } from 'react-router-dom';
 import { describe, expect, it, vi } from 'vitest';
@@ -274,6 +274,24 @@ describe('personal steps and supply issues', () => {
       positions[0].target + '#trade-management-state',
     );
     expect(screen.queryByText(/bestätigter Geldkurs fehlt/)).not.toBeInTheDocument();
+  });
+
+  it('refreshes on return without treating a failed read as resolution', async () => {
+    show([
+      action('alert', { action_type: 'POSITION_ALERT', alert_type: 'STOP_REACHED', trade_id: 'p' }),
+    ]);
+    await screen.findByText('Offener Stop-Hinweis');
+    vi.mocked(operationalWorkspaceApiClient.getActions).mockRejectedValueOnce(new Error('Offline'));
+    fireEvent(document, new Event('visibilitychange'));
+    expect(await screen.findByRole('alert')).toHaveTextContent('Die aktuelle Lage ist ungeprüft');
+    expect(screen.getByText('Offener Stop-Hinweis')).toBeVisible();
+    vi.mocked(operationalWorkspaceApiClient.getActions).mockResolvedValueOnce({
+      generated_at: '2026-09-14T12:06:00Z',
+      actions: [],
+    });
+    fireEvent(document, new Event('visibilitychange'));
+    expect(await screen.findByText('Aktuell keine offenen Hinweise')).toBeVisible();
+    expect(screen.queryByText('Offener Stop-Hinweis')).not.toBeInTheDocument();
   });
 
   it('does not infer a missing BID or a user task from an indicative price or a missing cycle', async () => {

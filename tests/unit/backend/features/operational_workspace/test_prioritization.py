@@ -3,7 +3,11 @@ from uuid import uuid4
 
 import pytest
 
-from app.features.operational_workspace.service.prioritization import prioritize_position_monitoring
+from app.features.operational_workspace.service.prioritization import (
+    _product_detail,
+    _product_title,
+    prioritize_position_monitoring,
+)
 from app.features.operational_workspace.service.read_model import OperationalAction
 from app.features.position_monitoring.service.health import (
     MonitoringHealthStatus,
@@ -15,12 +19,21 @@ from app.features.position_monitoring.service.product_valuation import (
 )
 
 
-def test_indicative_price_is_disclosed_as_available_analysis():
-    from app.features.operational_workspace.service.prioritization import (
-        _product_detail,
-        _product_title,
+@pytest.mark.parametrize("price_type", [None, "UNKNOWN", "BID"])
+def test_missing_or_unproven_sparcero_price_type_never_defaults_to_bid(price_type):
+    value = ProductPositionValuation(
+        trade_id=uuid4(),
+        position_id=uuid4(),
+        status=ProductValuationStatus.INDICATIVE,
+        reason="REFERENCE_PRICE_AVAILABLE_FOR_ANALYSIS",
+        analysis_usable=True,
+        reference_price_type=price_type,
+        selected_source="SPARCERO",
     )
+    assert _product_detail(value).startswith("Data by Sparcero · Referenzkurs")
 
+
+def test_indicative_price_is_disclosed_as_available_analysis():
     value = ProductPositionValuation(
         trade_id=uuid4(),
         position_id=uuid4(),

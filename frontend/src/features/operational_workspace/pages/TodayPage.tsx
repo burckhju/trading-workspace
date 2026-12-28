@@ -1,3 +1,4 @@
+import { useEffect } from 'react';
 import { Link } from 'react-router-dom';
 
 import { ActionCard, SupplyNotices } from '../components/WorkspaceNotices';
@@ -26,6 +27,14 @@ const sections: { priority: OperationalPriority; title: string; description: str
 
 export function TodayPage() {
   const { response, loading, error, reload } = useWorkspaceActions();
+  useEffect(() => {
+    // On return from another app or tab, re-read saved facts without polling providers.
+    const onReturn = () => {
+      if (!loading && document.visibilityState === 'visible') void reload();
+    };
+    document.addEventListener('visibilitychange', onReturn);
+    return () => document.removeEventListener('visibilitychange', onReturn);
+  }, [loading, reload]);
   const actions = response?.actions ?? [];
   const { items, supply } = workspaceNotices(actions);
   const groups = sections
@@ -81,6 +90,9 @@ export function TodayPage() {
           className="rounded-xl border border-rose-800 bg-rose-950/30 p-4 text-sm text-rose-200"
         >
           <p>{error}</p>
+          {response && (
+            <p>Der letzte geladene Stand bleibt sichtbar. Die aktuelle Lage ist ungeprüft.</p>
+          )}
           <button type="button" onClick={() => void reload()} className="mt-2 underline">
             Erneut versuchen
           </button>
@@ -99,7 +111,7 @@ export function TodayPage() {
           </p>
         </section>
       )}
-      {!error && groups.length > 0 && (
+      {groups.length > 0 && (
         <div className={`grid items-start gap-6 ${groupColumns}`}>
           {groups.map(({ priority, title, description, items }) => (
             <section key={priority} aria-labelledby={`today-${priority}`} className="min-w-0">
@@ -116,14 +128,14 @@ export function TodayPage() {
           ))}
         </div>
       )}
-      {!error && supply.length > 0 ? (
+      {supply.length > 0 ? (
         <SupplyNotices groups={supply} />
       ) : (
         <Link to="/data-sources" className="inline-block text-sm text-sky-300 underline">
           Datenquellen &amp; Diagnose
         </Link>
       )}
-      {response && !error && (
+      {response && (
         <p className="text-xs text-slate-500">
           Stand der Hinweise: {new Date(response.generated_at).toLocaleString('de-DE')}
         </p>

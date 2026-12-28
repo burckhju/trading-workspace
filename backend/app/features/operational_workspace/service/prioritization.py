@@ -40,17 +40,17 @@ def _health_detail(health: PositionMonitoringHealth) -> str:
     if health.status is MonitoringHealthStatus.STALE:
         age = f" ({health.age_days} Tag(e) alt)" if health.age_days is not None else ""
         return (
-            "Die letzten completed-daily Underlying-Daten sind zu alt"
-            f"{age}. Bis zur Klärung wird daraus kein Stop-/Target-Alert abgeleitet."
+            "Die letzten abgeschlossenen Tagesdaten des Basiswerts sind zu alt"
+            f"{age}. Daraus wird kein Stop-/Target-Alert für den Basiswert abgeleitet."
         )
     if health.status is MonitoringHealthStatus.MISSING:
         return (
-            "Für das Underlying liegen keine completed-daily Marktdaten vor. "
-            "Bis zur Klärung wird daraus kein Stop-/Target-Alert abgeleitet."
+            "Für den Basiswert fehlen abgeschlossene Tagesdaten. "
+            "Daraus wird kein Stop-/Target-Alert für den Basiswert abgeleitet."
         )
     return (
-        "Die Datenbasis für die Stop-/Target-Überwachung konnte nicht verlässlich ausgewertet "
-        "werden. Den technischen Datenzustand im Trade-Management prüfen."
+        "Die Tagesdaten des Basiswerts konnten nicht verlässlich ausgewertet werden. "
+        "Regeln für den Optionsschein werden getrennt geprüft."
     )
 
 
@@ -78,12 +78,15 @@ def _product_title(value: ProductPositionValuation) -> str:
     return "Produktbewertung prüfen"
 
 
-def _currency_problem_detail(value: ProductPositionValuation) -> str | None:
-    reason = (
+def _pnl_reason(value: ProductPositionValuation) -> str:
+    return (
         value.analysis_unrealized_pnl_reason
         if value.analysis_usable
         else value.unrealized_pnl_reason
     )
+
+
+def _currency_problem_detail(value: ProductPositionValuation) -> str | None:
     return {
         "COST_BASIS_CURRENCY_UNKNOWN": (
             "Die Kaufwährung ist für mindestens einen wirksamen Kauf nicht belegt. "
@@ -97,7 +100,7 @@ def _currency_problem_detail(value: ProductPositionValuation) -> str | None:
             "Kaufkostenwährung und Kurswährung stimmen nicht überein. "
             "Gewinn/Verlust ist nicht berechenbar."
         ),
-    }.get(reason)
+    }.get(_pnl_reason(value))
 
 
 def _product_detail(value: ProductPositionValuation) -> str:
@@ -106,14 +109,19 @@ def _product_detail(value: ProductPositionValuation) -> str:
         price_type = {
             "LAST_TRADE": "Letzter Handelspreis",
             "PREVIOUS_CLOSE": "Schlusskurs",
-        }.get(value.reference_price_type or "BID", "Letzter Bid")
+            "BID": (
+                "Letzter Geldkurs"
+                if value.bid is not None and value.selected_source != "SPARCERO"
+                else "Referenzkurs"
+            ),
+        }.get(value.reference_price_type or "", "Referenzkurs")
         age = (
             f"{value.quote_age_seconds} Sek. alt"
             if value.quote_age_seconds is not None
             else "Kurszeitpunkt unbekannt"
         )
         availability = (
-            "Indikative Auswertung und Wert-/P&L-Überwachung sind verfügbar; "
+            "Indikative Auswertung und Wert-/P&L-Überwachung sind verfügbar. "
             if value.analysis_unrealized_pnl_usable
             else "Indikative Marktwertanalyse ist verfügbar. "
             + (currency_problem or "Gewinn/Verlust ist nicht berechenbar.")
@@ -122,7 +130,7 @@ def _product_detail(value: ProductPositionValuation) -> str:
         if value.selected_source == "SPARCERO":
             return (
                 f"Data by Sparcero · {price_type} ({age}). "
-                "Nur indikative Depotbewertung; keine Geldkurswarnung oder Orderfreigabe. "
+                "Nur indikative Depotbewertung. Keine Geldkurswarnung oder Orderfreigabe. "
                 + (currency_problem or "")
             )
         return (
@@ -201,12 +209,7 @@ async def prioritize_position_monitoring(
         product_problem = False
         if valuation is not None:
             if _currency_problem_detail(valuation) is not None:
-                reason = (
-                    valuation.analysis_unrealized_pnl_reason
-                    if valuation.analysis_usable
-                    else valuation.unrealized_pnl_reason
-                )
-                issues.append(ActionIssue("PURCHASE_CURRENCY", reason))
+                issues.append(ActionIssue("PURCHASE_CURRENCY", _pnl_reason(valuation)))
                 product_problem = True
             if valuation.status is ProductValuationStatus.LAST_AVAILABLE:
                 issues.append(ActionIssue("LAST_AVAILABLE", valuation.reason))
