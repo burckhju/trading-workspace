@@ -202,6 +202,11 @@ async def read_product_deadline_inputs(
                     listing_id=evidence.exit_listing_id,
                     venue_mic=evidence.exit_venue_mic,
                     known_at=now,
+                    relevant_on=(
+                        min(evidence.maturity_on, evidence.last_trading_on)
+                        if evidence.maturity_on and evidence.last_trading_on
+                        else None
+                    ),
                 )
                 material["product_day_calendar"] = asdict(day_calendar)
                 if day_calendar.known_at != now:
