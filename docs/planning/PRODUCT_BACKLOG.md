@@ -50,6 +50,23 @@ Der Wechseltest steht außerhalb des Anhangs von #425. Die gemeinsamen
 Dateien mit #419, #421, #425 und #428 vor einer Integration erneut prüfen.
 Keine konkurrierende Lieferung oder neue Version.
 
+**Nachprüfung im [Entwurf #429](https://github.com/burckhju/trading-workspace/pull/429).**
+Bei [Schutz und Korrekturen](https://github.com/burckhju/trading-workspace/commit/74e55b9c5d96345a6f1022d2d17256cb180c38e9)
+bleibt ein strittiger Treffer über Datenlücken sichtbar. Ein künftiger
+Korrekturbeleg verdrängt den gültigen Stop nicht vorzeitig. Ein später
+belegter früherer Zieltag verlangt eine neue Prüfung des Sitzungsbeginns.
+Erneut bestanden 315 Unit- und 389 Frontendfälle. Die 10 PostgreSQL-Fälle
+für Zielhistorie und gebundenen Produktwechsel umfassen auch den Lesezugriff
+auf die gebundene Planversion. [#430](https://github.com/burckhju/trading-workspace/pull/430)
+betrifft den regulären Monitoringpfad auf Basis von #425. Das gemeinsame
+Freigabefenster vor Integration abgleichen.
+Der [Studienvergleich](https://github.com/burckhju/trading-workspace/commit/775693a8eecace276df8db1583413de5baf19a5c)
+prüft zusätzlich die Zuordnung von ISIN und Handelsplatz, den Datenstand
+je Folgeschluss, Vergleichsgruppe und Modellversion. Erneut bestanden
+61 Unit-Fälle zu Scanner, Dateien und persönlicher Liste. Die
+[PR-Prüfungen](https://github.com/burckhju/trading-workspace/pull/429/checks)
+weisen den Stand der vollständigen CI je Revision aus.
+
 **Lieferstatus aller sieben Zeilen.** Dieser Stand ist ein Entwicklungsentwurf.
 Für die P2-Änderungen liegen weder Freigabe und Main-Integration noch ein
 veröffentlichter Tag, eine PC-Installation oder eine reale Datenabnahme vor.
