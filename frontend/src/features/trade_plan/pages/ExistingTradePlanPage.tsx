@@ -15,6 +15,7 @@ import { MarketApiError } from '../../market/services/http';
 import type { UnderlyingDetailResponse } from '../../market/types/api';
 import { PendingNavigationGuard } from '../../../components/PendingNavigationGuard';
 import { planTradeReturnLink } from '../../../shared/trade-workspace-navigation';
+import { EntryDistance } from '../components/EntryDistance';
 import { PlanWarrantIdentity } from '../components/PlanWarrantIdentity';
 import {
   TradePlanProvenance,
@@ -686,6 +687,39 @@ export function ExistingTradePlanPage({
             {!activeEditor && (
               <>
                 <TradePlanVersionContent version={current} />
+                {current.id === detail.latest_version.id &&
+                  current.status !== 'ABANDONED' &&
+                  current.status !== 'SUPERSEDED' && (
+                    <EntryDistance
+                      key={[
+                        current.id,
+                        activeSnapshot.underlying?.primary_listing?.id,
+                        activeSnapshot.warrant?.id,
+                      ].join('/')}
+                      axis={{
+                        underlyingId: detail.plan.underlying_id,
+                        warrantId:
+                          activeSnapshot.warrant?.lifecycle_status === 'ACTIVE'
+                            ? activeSnapshot.warrant.id
+                            : '',
+                        currency:
+                          activeSnapshot.underlying?.lifecycle_status === 'ACTIVE' &&
+                          priceAxes.suggestedCurrencies.UNDERLYING ===
+                            activeSnapshot.underlying.primary_listing?.currency_code
+                            ? (activeSnapshot.underlying.primary_listing?.currency_code ?? '')
+                            : '',
+                        direction: current.direction,
+                        stop: current.invalidation,
+                      }}
+                      listing={[
+                        activeSnapshot.underlying?.name,
+                        activeSnapshot.underlying?.primary_listing?.ticker,
+                        activeSnapshot.underlying?.primary_listing?.trading_venue_mic,
+                      ]
+                        .filter(Boolean)
+                        .join(' · ')}
+                    />
+                  )}
                 <p className="text-sm text-slate-300">
                   Nächster Schritt: {nextStep(current.status, Boolean(detail.plan.warrant_id))}
                 </p>
