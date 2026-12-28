@@ -92,6 +92,56 @@ function target(value: unknown): value is HebeltraderTarget {
   );
 }
 
+function stopMark(value: unknown) {
+  return (
+    object(value) &&
+    text(value.id) &&
+    text(value.effective_at) &&
+    price(value.price) &&
+    member(value.kind, ['PLAN', 'MANAGEMENT', 'PROPOSAL']) &&
+    (value.binding === null ||
+      (object(value.binding) &&
+        text(value.binding.instrument_id) &&
+        member(value.binding.basis, ['WARRANT', 'UNDERLYING']) &&
+        text(value.binding.currency) &&
+        currency(value.binding.currency)))
+  );
+}
+
+function protectionReview(value: unknown) {
+  if (value === undefined || value === null) return true;
+  return (
+    object(value) &&
+    value.version === 'hebeltrader-protection-v1' &&
+    text(value.position_id) &&
+    (value.proposal === null ||
+      (stopMark(value.proposal) &&
+        object(value.proposal) &&
+        value.proposal.kind === 'PROPOSAL' &&
+        object(value.proposal.binding) &&
+        value.proposal.binding.basis === 'UNDERLYING')) &&
+    (value.documented_stop === null ||
+      (stopMark(value.documented_stop) &&
+        object(value.documented_stop) &&
+        value.documented_stop.kind !== 'PROPOSAL')) &&
+    Array.isArray(value.touches) &&
+    value.touches.every(
+      (t) =>
+        object(t) &&
+        text(t.episode_id) &&
+        stopMark(t.mark) &&
+        price(t.low) &&
+        strings(t.group) &&
+        text(t.trading_date) &&
+        text(t.detected_at) &&
+        text(t.source_row_id),
+    ) &&
+    member(value.priority, ['REMAINDER', 'PROTECTION', 'REVIEW', 'NONE']) &&
+    strings(value.issues) &&
+    quantity(value.sessions)
+  );
+}
+
 export function isHebeltraderTargetAssessment(
   value: unknown,
 ): value is HebeltraderTargetAssessment | null {
@@ -113,6 +163,7 @@ export function isHebeltraderTargetAssessment(
     quantity(orientation.assigned_sold_quantity) &&
     orientation.proportion === '0.5' &&
     text(orientation.detail) &&
+    protectionReview(value.protection) &&
     member(protection.status, statuses) &&
     (protection.personal_underlying_entry === null ||
       price(protection.personal_underlying_entry)) &&
@@ -150,6 +201,8 @@ export function verifyHebeltraderTargetsReport(
     !count(value.inputs.available_price_rows) ||
     !strings(value.inputs.issues) ||
     !isHebeltraderTargetAssessment(value.latest_assessment) ||
+    (value.latest_assessment?.protection &&
+      value.latest_assessment.protection.position_id !== positionId) ||
     (value.currentness === 'NO_ASSESSMENT') !== (value.latest_assessment === null) ||
     (value.assessment_count === 0) !== (value.latest_assessment === null)
   ) {

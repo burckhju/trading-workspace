@@ -438,7 +438,7 @@ def review_hebeltrader_target_inputs(
     )
 
 
-def _usable_rows(
+def qualified_target_rows(
     position: TargetPositionBasis,
     source: TargetSourceBasis | None,
     history: TargetHistoryBasis,
@@ -664,7 +664,7 @@ def evaluate_hebeltrader_targets(
             "qualification": asdict(qualification) if qualification else None,
         }
     )
-    rows, reasons = _usable_rows(position, source, history, qualification, assessed_at)
+    rows, reasons = qualified_target_rows(position, source, history, qualification, assessed_at)
     previous_results: tuple[tuple[Literal["Z1", "Z2"], TargetResult | None], ...] = (
         ("Z1", previous.z1 if previous else None),
         ("Z2", previous.z2 if previous else None),

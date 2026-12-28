@@ -482,8 +482,7 @@ def assessment_view(
         ),
     }[protection.status]
     protection_detail += (
-        " Bekanntgabe, höherer Schutzboden und Stopüberwachung gehören zum folgenden "
-        "F207-2-Schnitt."
+        " Die Einstandsgrundlage allein ist kein bekanntgegebener Schutzvorschlag."
     )
     return TargetAssessmentView(
         id=assessment.assessment_id,

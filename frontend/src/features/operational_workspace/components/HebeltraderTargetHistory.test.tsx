@@ -340,3 +340,55 @@ it('uses the existing details host and invalidates after its economic basis chan
   expect(vi.mocked(readHebeltraderTargets).mock.calls[0][2]?.aborted).toBe(true);
   expect(assessHebeltraderTargets).not.toHaveBeenCalled();
 });
+
+it('separates durable proposals, confirmed marks and unordered simultaneous touches', async () => {
+  const mark = {
+    id: 's',
+    price: '97',
+    effective_at: '2026-09-01T10:00:00Z',
+    kind: 'MANAGEMENT' as const,
+    binding: { currency: 'USD', basis: 'UNDERLYING' as const, instrument_id: 'stock' },
+  };
+  const latest_assessment = targetAssessment({
+    protection: {
+      position_id: 'position-1',
+      version: 'hebeltrader-protection-v1',
+      documented_stop: mark,
+      proposal: { ...mark, id: 'p', kind: 'PROPOSAL', price: '100' },
+      sessions: 20,
+      priority: 'REMAINDER',
+      issues: [],
+      touches: [
+        {
+          episode_id: 'event',
+          mark,
+          low: '96',
+          trading_date: '2026-09-09',
+          detected_at: '2026-09-11T12:00:00Z',
+          source_row_id: 'quote',
+          group: ['STOP', 'Z2', 'Z1'],
+        },
+      ],
+    },
+  });
+  vi.mocked(readHebeltraderTargets).mockResolvedValue(
+    targetReport({ latest_assessment, currentness: 'CURRENT' }),
+  );
+  const { unmount } = render(
+    <HebeltraderTargetHistory tradeId="trade-1" positionId="position-1" />,
+  );
+  const section = await screen.findByRole('region', { name: 'Schutz und Stopereignisse' });
+  expect(section).toHaveTextContent('Restausstieg zuerst prüfen');
+  expect(section).toHaveTextContent('Bestätigter Stop');
+  expect(section).toHaveTextContent('100 USD');
+  expect(section).toHaveTextContent('STOP · Z2 · Z1');
+  expect(section).toHaveTextContent('ohne Zeitfolge');
+  unmount();
+  vi.mocked(readHebeltraderTargets).mockResolvedValue(
+    targetReport({ latest_assessment, position_state: 'CLOSED' }),
+  );
+  render(<HebeltraderTargetHistory tradeId="trade-1" positionId="position-1" />);
+  expect(
+    await screen.findByRole('region', { name: 'Schutz und Stopereignisse' }),
+  ).not.toHaveTextContent('Restausstieg zuerst prüfen');
+});

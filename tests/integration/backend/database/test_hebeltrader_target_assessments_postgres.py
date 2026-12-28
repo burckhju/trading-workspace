@@ -820,6 +820,11 @@ def test_qualification_preview_and_exact_request_receipt_are_read_only_across_la
             assert first.status_code == 200, first.text
             first_assessment = first.json()["latest_assessment"]
             assert first_assessment["targets"][0]["status"] == "NOT_ASSESSABLE"
+            protection = first_assessment["protection"]
+            assert protection["position_id"] == position_id
+            assert protection["version"] == "hebeltrader-protection-v1"
+            assert protection["priority"] == "REVIEW"
+            assert protection["proposal"] is None and protection["touches"] == []
             after_command = await state(target_database)
             assert len(after_command["hebeltrader_target_assessments"]) == 1
             assert len(after_command["hebeltrader_target_requests"]) == 1

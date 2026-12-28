@@ -27,7 +27,35 @@ export interface HebeltraderTarget {
 
 type BasisStatus = 'AVAILABLE' | 'NOT_ASSESSABLE' | 'NOT_APPLICABLE';
 
+interface StopMark {
+  id: string;
+  kind: 'PLAN' | 'MANAGEMENT' | 'PROPOSAL';
+  effective_at: string;
+  price: string;
+  binding: { currency: string; basis: 'UNDERLYING' | 'WARRANT'; instrument_id: string } | null;
+}
+
+export interface ProtectionReview {
+  position_id: string;
+  version: 'hebeltrader-protection-v1';
+  proposal: StopMark | null;
+  documented_stop: StopMark | null;
+  touches: {
+    episode_id: string;
+    mark: StopMark;
+    trading_date: string;
+    low: string;
+    group: string[];
+    detected_at: string;
+    source_row_id: string;
+  }[];
+  sessions: number | null;
+  priority: 'REMAINDER' | 'PROTECTION' | 'REVIEW' | 'NONE';
+  issues: string[];
+}
+
 export interface HebeltraderTargetAssessment {
+  protection?: ProtectionReview | null;
   id: string;
   recorded_at: string;
   basis_id: string;

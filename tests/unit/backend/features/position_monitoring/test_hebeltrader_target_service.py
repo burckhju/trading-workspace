@@ -152,6 +152,9 @@ def context(monkeypatch, case):
     monkeypatch.setattr(module, "SqlAlchemyHebeltraderTargetRepository", repository_factory)
     monkeypatch.setattr(module, "read_hebeltrader_monitoring_basis", owner_read)
     monkeypatch.setattr(module, "HebeltraderHistoryReader", history_factory)
+    monkeypatch.setattr(
+        module, "read_protection_inputs", AsyncMock(return_value=module.ProtectionInputs())
+    )
     return SimpleNamespace(
         service=module.HebeltraderTargetService(writer),
         reader=module.HebeltraderTargetReader(engine),
