@@ -19,7 +19,18 @@ SECTORS = dict(
         strict=True,
     )
 )
-FIELDS = ("sector", "etf", "date", "net_flow_usd", "prior_aum_usd", "known_at", "source")
+FIELDS = (
+    "sector",
+    "etf",
+    "date",
+    "net_flow_usd",
+    "prior_aum_usd",
+    "known_at",
+    "source",
+    "file_date",
+    "prior_aum_date",
+    "prior_aum_file_date",
+)
 
 
 def fetch_etf(ticker, api_key, start, end):
@@ -86,6 +97,9 @@ def flow_rows(code, ticker, rows, sessions, known_at):
             date=current.isoformat(),
             net_flow_usd=row["fund_flow"],
             prior_aum_usd=prior_aum,
+            file_date=file_date.isoformat(),
+            prior_aum_date=prior.isoformat() if prior_aum is not None else None,
+            prior_aum_file_date=latest[prior][0].isoformat() if prior_aum is not None else None,
             known_at=known_at.isoformat(),
             source=f"ETF Global via Intrinio / {ticker} / vendor file {file_date}",
         )

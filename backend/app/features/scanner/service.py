@@ -38,6 +38,7 @@ from app.features.scanner.domain import (
     relative_strength,
 )
 from app.features.scanner.inputs import Fundamental, Member, ScannerInput, SectorInput, Setup
+from app.features.scanner.study import study_record
 
 METHOD_VERSION = "1.0.0"
 
@@ -334,6 +335,7 @@ def screen(snapshot: ScannerInput, rules: CandidateRuntimeRules | None = None) -
         )
     )
     return {
+        "study": study_record(snapshot, stocks, sectors),
         "model_version": METHOD_VERSION,
         "trend_model": TREND_MODEL,
         "trend_model_version": TREND_VERSION,

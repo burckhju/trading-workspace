@@ -121,6 +121,11 @@ def test_snapshot_run_and_confirmed_handoff_are_atomic_and_repeatable(database, 
             assert {r.status_code for r in runs} == {201}
             detail = runs[0].json()
             assert detail == runs[1].json() and detail["governance"]["status"] == "EXECUTABLE"
+            study = detail["result"]["study"]
+            assert study["denominator"] == detail["expected_member_count"]
+            assert study["evaluated_count"] + len(study["not_evaluable"]) == detail["member_count"]
+            assert "HISTORY_RIGHTS_UNCONFIRMED" in study["gaps"]
+            assert "PARTIAL_UNIVERSE" in study["gaps"]
             prefix = PATH + f"/runs/{detail['id']}/stocks/SCANTEST"
             assert (await client.get(prefix + "/matches")).json() == {
                 "choices": [],

@@ -60,9 +60,17 @@ backend/.venv/bin/python scripts/scanner-prices.py /pfad/zum/tagesexport /pfad/z
 
 Der Abruf verwendet Tagesbalken in USD mit Splitbereinigung, den Symbolstand am Bewertungsstichtag und alle zugehörigen Folgeseiten. Zur bisherigen Symbolhistorie gilt die Zuordnung des Anbieters. Die Quelle und die tatsächliche Empfangszeit werden mit jedem Kurs gespeichert. Das API liefert für diese Balken keinen Originalqualitätsstatus, deshalb steht im Import `UNKNOWN`. Die Ausgabe nennt je unvollständigem Symbol die Zahl der vorhandenen und erwarteten Handelstage. Beim direkten Index bleiben Quelle und Kenntniszeit der eigenen Lieferung erhalten. Setze den Kenntnisstand im Manifest auf den spätesten tatsächlich verfügbaren Datenstand. [Alpaca Historical Bars](https://docs.alpaca.markets/us/reference/stockbars)
 
+## Historischen Lauf belegen
+
+Die normale Pilotansicht liest weiterhin das Importformat 1. Neue Auswertungen zeigen zusätzlich den Nenner, die technisch auswertbaren Aktien, Ausschlüsse und die beiden Vergleichsgruppen. Bei fehlendem Zuflussranking bleibt die gefilterte Gruppe offen. Alte Läufe bleiben als Archiv sichtbar.
+
+Für den historischen Vergleich den [Studienvertrag](../planning/P2_SCANNER.md) beachten. Im Manifest den optionalen Block `study` mit `source`, `as_of`, `known_at`, `roster_sha256`, `history_rights`, `rights_reference` und `adjustments_reference` ergänzen. Jede Aktie benötigt ISIN und MIC. In `flows.csv` die zusätzlichen Spalten `file_date`, `reported_at`, `prior_aum_date`, `prior_aum_file_date`, `prior_aum_reported_at` für nachgewiesene Meldungen führen. Der Intrinio-Adapter übernimmt verfügbare Dateidaten. Genaue Veröffentlichungszeiten bleiben ohne Originalbeleg leer.
+
 ## Mehrwert des Zuflussfilters prüfen
 
-In der Laufansicht den Ergebnisexport speichern. Für mehrere Stichtage die vollständigen, mit damals bekannten Daten berechneten Marktläufe und die späteren, konsistent splitbereinigten Schlusskurse (`symbol,date,close`) bereitstellen. Die Kalenderdatei muss alle betreffenden Sitzungen einschließlich der Nachbeobachtung enthalten.
+In der Laufansicht den Ergebnisexport speichern. Der Vergleich prüft die eingefrorenen Gruppen vor der Auswertung. Ein alter Export ohne Studienbeleg oder ein unvollständiges Quellenpaket reicht dafür nicht aus. Ein später rekonstruierter Lauf bleibt gesondert bezeichnet. Die Kalenderdatei enthält alle betreffenden Sitzungen einschließlich der Nachbeobachtung.
+
+In `folgekurse.csv` die Spalten `symbol,isin,mic,date,close,quality_status,price_basis,source,adjustments_reference,history_rights,rights_reference` verwenden. `source` bezeichnet die konkrete Lieferrevision. Für die Referenz das im Lauf verwendete Symbol SPX oder SPY mit leeren ISIN- und MIC-Feldern angeben. Für Aktien gilt die historische ISIN mit MIC. Nur `VALID` und `SPLIT_ADJUSTED_USD_PRICE` mit belegtem Nutzungsrecht `PERMITTED` verwenden. Ein Tag ohne qualifizierte Lieferung bleibt offen.
 
 ```bash
 python3 scripts/scanner-compare.py --sessions handelstage.csv --prices folgekurse.csv lauf-1.json lauf-2.json
