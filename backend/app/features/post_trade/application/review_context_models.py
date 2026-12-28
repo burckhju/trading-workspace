@@ -56,6 +56,7 @@ class ReviewPriceLevel:
     value: Decimal
     effective_from: date
     source: Literal["ORIGINAL_PLAN", "MANAGEMENT"]
+    effective_until: date | None = None  # Exclusive day of the next effective change.
 
 
 @dataclass(frozen=True, slots=True)

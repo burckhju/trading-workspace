@@ -527,7 +527,9 @@ function PostTradeReviewContent({
             <div>
               <p className="text-xs uppercase tracking-wide text-slate-500">Nachbeobachtung</p>
               <h2 className="mt-1 text-lg font-semibold">
-                {observationStatusLabels[observation.status]}
+                {observation.status === 'COMPLETED' && !observation.is_complete
+                  ? 'Früher abgeschlossen, aktuell fehlen gültige Tageskurse'
+                  : observationStatusLabels[observation.status]}
               </h2>
             </div>
 

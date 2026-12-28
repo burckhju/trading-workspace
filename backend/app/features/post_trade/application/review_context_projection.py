@@ -1,5 +1,6 @@
 """Display qualifications over exact owner facts, without financial recalculation."""
 
+from dataclasses import replace
 from datetime import date
 from decimal import Decimal
 from typing import Literal
@@ -60,6 +61,7 @@ def price_levels(
     *,
     product_id: UUID,
     underlying_id: UUID | None,
+    closing_time: ExecutionTime | None = None,
 ) -> tuple[ReviewPriceLevel, ...]:
     result: list[ReviewPriceLevel] = []
     plan = planning.original
@@ -139,15 +141,43 @@ def price_levels(
                 )
             )
     superseded = {event.supersedes_event_id for event in management}
-    for event in management:
+    # Replacements may change axis or have no proven axis. In either case
+    # the previous limit must not be extended to the full exit.
+    next_change: dict[str, date] = {}
+    changed: list[ReviewPriceLevel] = []
+    for event in reversed(management):  # Owner order: effective time, recording time, ID.
+        if event.id in superseded or event.numeric_value is None:
+            continue
+        kind = "STOP" if event.event_type.value == "STOP_CHANGED" else "TARGET"
+        if closing_time is not None:
+            if (
+                closing_time.executed_at is not None
+                and event.effective_at > closing_time.executed_at
+            ):
+                continue
+            if closing_time.time_precision == "DATE_ONLY" and closing_time.executed_on:
+                # The order of a change and sale on the same calendar day is unproved.
+                # Retain both sources, but draw neither limit at the exit.
+                if (
+                    closing_time.possible_end_at
+                    and event.effective_at >= closing_time.possible_end_at
+                ):
+                    continue
+                if (
+                    closing_time.possible_start_at is None
+                    or event.effective_at >= closing_time.possible_start_at
+                ):
+                    next_change[kind] = closing_time.executed_on
+                    continue
+        until = next_change.get(kind)
+        next_change[kind] = event.effective_at.astimezone(ZoneInfo(CHART_TIMEZONE)).date()
         binding = event.price_binding
-        if event.id in superseded or binding is None or event.numeric_value is None:
+        if binding is None:
             continue
         expected = product_id if binding.basis.value == "WARRANT" else underlying_id
         if binding.instrument_id != expected:
             continue
-        kind = "STOP" if event.event_type.value == "STOP_CHANGED" else "TARGET"
-        result.append(
+        changed.append(
             ReviewPriceLevel(
                 str(event.id),
                 "Geänderter Stop" if kind == "STOP" else "Geändertes Ziel",
@@ -156,8 +186,12 @@ def price_levels(
                 binding.instrument_id,
                 binding.currency,
                 event.numeric_value,
-                event.effective_at.astimezone(ZoneInfo(CHART_TIMEZONE)).date(),
+                next_change[kind],
                 "MANAGEMENT",
+                until,
             )
         )
-    return tuple(result)
+    original = tuple(
+        replace(level, effective_until=next_change.get(level.kind)) for level in result
+    )
+    return (*original, *reversed(changed))

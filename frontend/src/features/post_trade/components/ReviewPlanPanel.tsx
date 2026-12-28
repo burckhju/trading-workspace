@@ -1,7 +1,7 @@
 import { Link, useSearchParams } from 'react-router-dom';
 import { tradePlanLink } from '../../../shared/trade-workspace-navigation';
 import { planStatusLabel, type TradePlanSnapshot } from '../../trade_plan/public/reviewSources';
-import { reviewDateTime, reviewDecimal } from '../services/reviewPresentation';
+import { reviewDateTime, reviewDecimal, reviewGapLabel } from '../services/reviewPresentation';
 import type { PostTradeReviewContextResponse } from '../types/reviewContext';
 
 const missingPlanText: Record<PostTradeReviewContextResponse['planning']['status'], string> = {
@@ -102,6 +102,9 @@ export function ReviewPlanPanel({ context }: { context: PostTradeReviewContextRe
   const [query] = useSearchParams();
   const { planning } = context;
   const plan = planning.original;
+  const timingGap = context.gaps.find(
+    (gap) => gap === 'PLAN_TIME_UNRESOLVED' || gap === 'PLAN_RECORDED_AFTER_ENTRY',
+  );
   return (
     <section
       aria-label="Ursprünglicher Tradeplan"
@@ -112,8 +115,9 @@ export function ReviewPlanPanel({ context }: { context: PostTradeReviewContextRe
         <>
           <div className="space-y-1">
             <h4 className="font-semibold text-sky-200">
-              Ursprüngliche Planversion V{plan.version}
+              {timingGap ? 'Gespeicherte' : 'Ursprüngliche'} Planversion V{plan.version}
             </h4>
+            {timingGap && <p className="text-sm text-amber-200">{reviewGapLabel(timingGap)}</p>}
             <p className="text-xs text-slate-400">
               Gespeichert am {reviewDateTime(plan.created_at, context.chart_timezone)} ·{' '}
               {planStatusLabel(plan.status)}

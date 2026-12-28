@@ -23,6 +23,7 @@ from app.features.performance.service.trade_result import (
     lifetime_report,
     lifetime_result,
 )
+from app.features.post_trade.application.plan_timing import plan_time_gap
 from app.features.post_trade.application.read_adapters import (
     SqlAlchemyObservationMarketDataReader,
 )
@@ -115,13 +116,13 @@ class SqlAlchemyPostTradeReviewContextReader:
             end, underlying_history, gaps = await _underlying_history(
                 session, trade, underlying_id, first, full_exit, started
             )
+            timing_gap = None
             if planning.original is not None:
                 if not known_plan_currency(planning):
                     gaps.append("PLAN_CURRENCY_UNKNOWN")
-                if first is not None and (
-                    planning.original.created_at.astimezone(ZoneInfo(CHART_TIMEZONE)).date() > first
-                ):
-                    gaps.append("PLAN_RECORDED_AFTER_ENTRY")
+                timing_gap = await plan_time_gap(session, trade_id, planning.original)
+                if timing_gap:
+                    gaps.append(timing_gap)
             price_history = await _warrant_history(session, snapshot, report, started, first, end)
             if price_history is None or not price_history.series:
                 gaps.append("WARRANT_HISTORY_MISSING")
@@ -152,10 +153,11 @@ class SqlAlchemyPostTradeReviewContextReader:
                 planning=planning,
                 management_events=management,
                 levels=price_levels(
-                    planning,
+                    replace(planning, original=None) if timing_gap else planning,
                     management,
                     product_id=trade.product_id,
                     underlying_id=underlying_id,
+                    closing_time=item.closing_time,
                 ),
                 booking_days=days,
                 warrant_history=price_history,

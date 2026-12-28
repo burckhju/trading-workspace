@@ -423,7 +423,7 @@ class ExitReviewService:
             workspace_id=workspace_id,
             trade_id=observation.trade_id,
         )
-        if trade is None or trade.full_exit_at is None:
+        if trade is None or not trade.is_fully_closed or trade.full_exit_at is None:
             raise ExitReviewNotFoundError("trade exit context not found")
 
         planning = await self._planning_reader.get(

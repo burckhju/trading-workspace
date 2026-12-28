@@ -81,13 +81,17 @@ function levelsForAxis(
         level.instrument_id ===
           (basis === 'WARRANT' ? context.product_id : context.underlying_id) &&
         context.range.full_exit_date !== null &&
-        level.effective_from <= context.range.full_exit_date,
+        level.effective_from <= context.range.full_exit_date &&
+        (!level.effective_until ||
+          (level.effective_until > level.effective_from &&
+            level.effective_until > (context.range.start_date ?? ''))),
     )
     .map((level) => ({
       id: level.id,
       label: level.label,
       value: level.value,
       effectiveFrom: level.effective_from,
+      effectiveUntil: level.effective_until,
     }));
 }
 

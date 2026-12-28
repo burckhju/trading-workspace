@@ -238,6 +238,36 @@ def test_plan_levels_belong_to_underlying_and_management_requires_matching_bindi
     assert len(changes) == 1
     assert changes[0].value == Decimal("1.50")
     assert changes[0].price_basis == "WARRANT" and changes[0].instrument_id == product
+    assert changes[0].effective_until == NOW.date()
+    assert (
+        next(level for level in plan_levels if level.kind == "STOP").effective_until == NOW.date()
+    )
+    assert next(level for level in plan_levels if level.kind == "TARGET").effective_until is None
+
+    closing_time = lifetime_report(snapshot(year_boundary_facts())).items[0].closing_time
+    assert closing_time.time_precision == "DATE_ONLY"
+    same_day = replace(
+        warrant_stop, effective_at=closing_time.possible_start_at + timedelta(hours=4)
+    )
+    clipped = price_levels(
+        planning,
+        (same_day,),
+        product_id=product,
+        underlying_id=underlying,
+        closing_time=closing_time,
+    )
+    assert [level.effective_until for level in clipped if level.kind == "STOP"] == [
+        closing_time.executed_on
+    ]
+    precise = replace(
+        closing_time,
+        time_precision="TIMESTAMP",
+        executed_at=same_day.effective_at - timedelta(seconds=1),
+    )
+    unchanged = price_levels(
+        planning, (same_day,), product_id=product, underlying_id=underlying, closing_time=precise
+    )
+    assert [level.effective_until for level in unchanged if level.kind == "STOP"] == [None]
 
     ambiguous_plan = replace(original, entry=replace(original.entry, currency="€"))
     ambiguous = replace(planning, original=ambiguous_plan)
@@ -289,3 +319,75 @@ def test_explicit_mixed_plan_axes_preserve_warrant_currency_and_reject_wrong_pro
         ("UNDERLYING", "EUR"),
     ]
     assert len(price_levels(plan, (), product_id=uuid4(), underlying_id=underlying)) == 2
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize(
+    ("scenario", "expected"),
+    [
+        ("approved", None),
+        ("after", "PLAN_RECORDED_AFTER_ENTRY"),
+        ("same_day", "PLAN_TIME_UNRESOLVED"),
+        ("same_day_precise", None),
+        ("late_approval", "PLAN_TIME_UNRESOLVED"),
+        ("superseded_before", "PLAN_TIME_UNRESOLVED"),
+        ("superseded_later", None),
+        ("no_approval", "PLAN_TIME_UNRESOLVED"),
+    ],
+)
+async def test_approval_window_at_purchase_keeps_exact_historical_version(scenario, expected):
+    from app.features.post_trade.application import plan_timing
+    from app.features.trade_position.domain.enums import ExecutionSide
+
+    original = replace(
+        version(uuid4(), uuid4()),
+        created_at=NOW - timedelta(days=2),
+        status=(
+            TradePlanStatus.SUPERSEDED
+            if scenario.startswith("superseded")
+            else TradePlanStatus.APPROVED
+        ),
+    )
+    if scenario == "after":
+        original = replace(original, created_at=NOW + timedelta(days=1))
+    precise = scenario == "same_day_precise"
+    buy = SimpleNamespace(
+        side=ExecutionSide.BUY,
+        executed_at=NOW,
+        executed_on=None if precise else NOW.date(),
+        execution_timezone=None if precise else "Europe/Berlin",
+    )
+    approved = NOW - timedelta(days=1)
+    if scenario in ("same_day", "same_day_precise"):
+        approved = NOW - timedelta(hours=1)
+    if scenario == "late_approval":
+        approved = NOW + timedelta(days=1)
+    approval = SimpleNamespace(
+        approved_at=approved,
+        trade_plan_id=original.trade_plan_id,
+        trade_plan_version_id=original.id,
+        version=original.version,
+    )
+    event = SimpleNamespace(
+        trade_plan_id=original.trade_plan_id,
+        event_type="TRADE_PLAN_SUPERSEDED",
+        occurred_at=(
+            NOW + timedelta(days=1) if scenario == "superseded_later" else NOW - timedelta(days=1)
+        ),
+    )
+    with (
+        patch.object(
+            plan_timing.SqlAlchemyExecutionRecordRepository,
+            "list_effective_for_trade",
+            return_value=[buy],
+        ),
+        patch.object(
+            plan_timing.SqlAlchemyTradePlanApprovalRepository,
+            "get_for_version",
+            return_value=None if scenario == "no_approval" else approval,
+        ),
+        patch.object(
+            plan_timing.SqlAlchemyTradePlanEventRepository, "list_for_version", return_value=[event]
+        ),
+    ):
+        assert await plan_timing.plan_time_gap(MagicMock(), uuid4(), original) == expected

@@ -130,7 +130,9 @@ def _observation_response(
         target_observation_count=observation.target_observation_count,
         available_observation_count=available_observation_count,
         missing_observation_count=missing,
-        is_complete=observation.status.value == "COMPLETED",
+        # Keep the historical completion timestamp if a subsequent correction
+        # invalidates a day. Current readiness still requires the full series.
+        is_complete=observation.status.value == "COMPLETED" and missing == 0,
         started_at=observation.started_at,
         completed_at=observation.completed_at,
         created_at=observation.created_at,

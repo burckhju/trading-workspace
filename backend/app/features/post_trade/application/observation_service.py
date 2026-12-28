@@ -91,22 +91,6 @@ class PostTradeObservationService:
         if not trade.is_fully_closed or trade.full_exit_at is None:
             raise PostTradeNotEligibleError("trade is not fully economically closed")
 
-        product = await self._product_reader.get(
-            workspace_id=workspace_id,
-            trade_id=trade_id,
-        )
-        if product is None:
-            raise PostTradeContextNotFoundError("historical product context not found")
-
-        try:
-            listing_id = await self._listing_resolver.resolve(
-                workspace_id=workspace_id,
-                product_context=product,
-                observation_started_at=now,
-            )
-        except (LookupError, ValueError) as exc:
-            raise PostTradeListingResolutionError(str(exc)) from exc
-
         async with self._uow:
             existing = await self._uow.observations.get_for_trade(
                 workspace_id,
@@ -114,6 +98,23 @@ class PostTradeObservationService:
             )
             if existing is not None:
                 raise PostTradeObservationExistsError("post-trade observation already exists")
+
+            product = await self._product_reader.get(
+                workspace_id=workspace_id,
+                trade_id=trade_id,
+            )
+            if product is None:
+                raise PostTradeContextNotFoundError("historical product context not found")
+
+            try:
+                listing_id = await self._listing_resolver.resolve(
+                    workspace_id=workspace_id,
+                    product_context=product,
+                    observation_started_at=now,
+                    full_exit_date=trade.full_exit_on or trade.full_exit_at.date(),
+                )
+            except (LookupError, ValueError) as exc:
+                raise PostTradeListingResolutionError(str(exc)) from exc
 
             observation = PostTradeObservation(
                 id=self._id_factory(),
@@ -154,7 +155,7 @@ class PostTradeObservationService:
                 workspace_id=workspace_id,
                 trade_id=observation.trade_id,
             )
-            if trade is None or trade.full_exit_at is None:
+            if trade is None or not trade.is_fully_closed or trade.full_exit_at is None:
                 raise PostTradeContextNotFoundError("trade exit context not found")
 
             planning = await self._planning_reader.get(

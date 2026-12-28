@@ -3,7 +3,7 @@
 from datetime import UTC, date, datetime
 from decimal import Decimal
 from types import SimpleNamespace
-from unittest.mock import AsyncMock, MagicMock
+from unittest.mock import AsyncMock, MagicMock, patch
 from uuid import uuid4
 
 import pytest
@@ -157,11 +157,18 @@ async def test_planning_context_reads_historical_plan_version() -> None:
     reader._trades.get = AsyncMock(return_value=trade)
     reader._versions = MagicMock()
     reader._versions.get = AsyncMock(return_value=version)
-
-    result = await reader.get(
-        workspace_id=uuid4(),
-        trade_id=uuid4(),
-    )
+    reader._session = MagicMock()
+    with patch(
+        "app.features.post_trade.application.read_adapters.plan_time_gap", return_value=None
+    ):
+        result = await reader.get(workspace_id=uuid4(), trade_id=uuid4())
+    with patch(
+        "app.features.post_trade.application.read_adapters.plan_time_gap",
+        return_value="PLAN_TIME_UNRESOLVED",
+    ):
+        unproved = await reader.get(workspace_id=uuid4(), trade_id=uuid4())
+    assert unproved.trade_plan_version_id == version_id
+    assert unproved.original_stop is None and not unproved.original_targets
 
     assert result.trade_plan_id == plan_id
     assert result.trade_plan_version_id == version_id
@@ -287,7 +294,10 @@ async def test_external_product_context_does_not_invent_terms() -> None:
 
 @pytest.mark.asyncio
 async def test_listing_resolver_uses_single_active_primary_listing() -> None:
-    reader = object.__new__(SqlAlchemyUnderlyingListingResolver)
+    reader = SqlAlchemyUnderlyingListingResolver(MagicMock())
+    reader._documents.reference_market_for_review = AsyncMock(
+        return_value=(None, None, None, ("PRODUCT_REVIEW_DOCUMENT_MISSING",))
+    )
 
     listing_id = uuid4()
     product = ProductContext(
@@ -312,6 +322,7 @@ async def test_listing_resolver_uses_single_active_primary_listing() -> None:
         workspace_id=uuid4(),
         product_context=product,
         observation_started_at=NOW,
+        full_exit_date=date(2026, 6, 12),
     )
 
     assert result == listing_id
@@ -355,6 +366,7 @@ async def test_listing_resolver_rejects_multiple_active_primary_listings() -> No
             workspace_id=uuid4(),
             product_context=product,
             observation_started_at=NOW,
+            full_exit_date=date(2026, 6, 12),
         )
 
 
@@ -381,6 +393,7 @@ async def test_listing_resolver_rejects_missing_primary_listing() -> None:
             workspace_id=uuid4(),
             product_context=product,
             observation_started_at=NOW,
+            full_exit_date=date(2026, 6, 12),
         )
 
 
@@ -408,8 +421,16 @@ async def test_market_data_reader_maps_daily_price_rows() -> None:
         price_type=SimpleNamespace(value="EOD"),
     )
 
+    reader._listings = MagicMock()
+    reader._listings.get = AsyncMock(return_value=SimpleNamespace(currency_code="EUR"))
     reader._prices = MagicMock()
-    reader._prices.list_range = AsyncMock(return_value=[row])
+    reader._prices.list_range = AsyncMock(
+        return_value=[
+            row,
+            SimpleNamespace(listing_id=listing_id, price_type="EOD", currency="CHF"),
+            SimpleNamespace(listing_id=uuid4(), price_type="EOD", currency="EUR"),
+        ]
+    )
 
     # Patch the mapping boundary by giving the row enum-like objects expected
     # by daily_price_to_domain.
@@ -441,3 +462,116 @@ async def test_market_data_reader_maps_daily_price_rows() -> None:
     assert result[0].low == Decimal("95")
     assert result[0].close == Decimal("105")
     assert result[0].quality_status == quality_status.value
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize(
+    "case",
+    [
+        "complete",
+        "terms_changed",
+        "wrong_underlying",
+        "no_isin",
+        "wrong_venue",
+        "wrong_currency",
+        "wrong_pin",
+        "unknown",
+        "changed_revision",
+        "missing_day",
+        "incomplete",
+        "not_closed",
+    ],
+)
+async def test_third_series_requires_documented_market_and_twenty_completed_sessions(case):
+    from datetime import timedelta
+
+    workspace, underlying, terms, mic, revision = uuid4(), uuid4(), uuid4(), "XNYS", uuid4()
+    product = ProductContext(uuid4(), underlying, terms, None, None)
+    regional = SimpleNamespace(
+        id=uuid4(),
+        underlying_id=underlying,
+        lifecycle_status=LifecycleStatus.ACTIVE,
+        is_primary=True,
+        currency_code="EUR",
+        trading_venue_id=uuid4(),
+    )
+    alternate = SimpleNamespace(
+        id=uuid4(),
+        underlying_id=underlying,
+        lifecycle_status=LifecycleStatus.ACTIVE,
+        is_primary=False,
+        currency_code="CHF" if case == "wrong_currency" else "USD",
+        trading_venue_id=uuid4(),
+    )
+    reader = SqlAlchemyUnderlyingListingResolver(MagicMock())
+    reader._listings.list_for_underlying = AsyncMock(return_value=[regional, alternate])
+    reader._session.get = AsyncMock(return_value=SimpleNamespace(mic="XETR"))
+    binding = SimpleNamespace(
+        underlying_id=uuid4() if case == "wrong_underlying" else underlying,
+        current_terms_id=uuid4() if case == "terms_changed" else terms,
+    )
+    facts = SimpleNamespace(
+        underlying_isin=None if case == "no_isin" else "US0000000001",
+        underlying_currency="USD",
+        reference_venue_mic=mic,
+    )
+    reader._documents.reference_market_for_review = AsyncMock(
+        return_value=(object(), binding, facts, ())
+    )
+    pin = SimpleNamespace(
+        venue_mic="XSWX" if case == "wrong_venue" else mic,
+        trading_venue_id=alternate.trading_venue_id,
+        listing_id=uuid4() if case == "wrong_pin" else alternate.id,
+    )
+    reader._sessions.current = AsyncMock(
+        return_value=SimpleNamespace(binding=pin, status="AVAILABLE", revision_id=revision)
+    )
+    exit_date = date(2026, 6, 12)
+    dates = [
+        exit_date + timedelta(days=n)
+        for n in range(1, 29)
+        if (exit_date + timedelta(days=n)).weekday() < 5
+    ]
+    prices = [
+        SimpleNamespace(
+            trading_date=day,
+            quality_status="SUSPICIOUS" if i == 6 and case == "incomplete" else "VALID",
+        )
+        for i, day in enumerate(dates)
+    ]
+    reader._sessions.read = AsyncMock(
+        return_value=SimpleNamespace(
+            status="INCOMPLETE" if case == "unknown" else "COMPLETE",
+            revision_id=uuid4() if case == "changed_revision" else revision,
+            days=[
+                SimpleNamespace(
+                    session_date=day,
+                    status="SESSION",
+                    intervals=[
+                        SimpleNamespace(
+                            closes_at=(
+                                NOW + timedelta(days=1)
+                                if case == "not_closed"
+                                else NOW - timedelta(days=1)
+                            )
+                        )
+                    ],
+                )
+                for i, day in enumerate(dates)
+                if i != 5 or case != "missing_day"
+            ],
+        )
+    )
+    with patch.object(SqlAlchemyObservationMarketDataReader, "list_range", return_value=prices):
+        call = reader.resolve(
+            workspace_id=workspace,
+            product_context=product,
+            observation_started_at=NOW,
+            full_exit_date=exit_date,
+        )
+        if case == "complete":
+            assert await call == alternate.id
+            assert reader._sessions.read.await_args.kwargs["expected_listing_id"] == alternate.id
+        else:
+            with pytest.raises(LookupError):
+                await call

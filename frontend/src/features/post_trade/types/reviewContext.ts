@@ -29,6 +29,7 @@ export interface ReviewPriceLevel {
   currency: string;
   value: string;
   effective_from: string;
+  effective_until?: string | null;
   source: 'ORIGINAL_PLAN' | 'MANAGEMENT';
 }
 

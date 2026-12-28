@@ -12,6 +12,7 @@ export interface PriceChartLevel {
   label: string;
   value: string;
   effectiveFrom: string;
+  effectiveUntil?: string | null;
 }
 
 export interface PriceChartBookingDay {
@@ -24,6 +25,12 @@ export interface PriceChartBookingDay {
 // These numbers are calendar-day plot coordinates, never execution timestamps.
 export function priceChartDay(date: string): number {
   return Date.parse(`${date}T00:00:00Z`) / 86_400_000;
+}
+
+/** Day plots end a superseded level before the replacement day, including on exit. */
+export function priceChartLevelEnd(level: PriceChartLevel, window: PriceChartWindow): number {
+  const exit = priceChartDay(window.fullExitDate);
+  return level.effectiveUntil ? Math.min(exit, priceChartDay(level.effectiveUntil) - 1) : exit;
 }
 
 /** Keep the exit label towards the centre of either shared plot on narrow screens. */
