@@ -10,6 +10,7 @@ from __future__ import annotations
 
 import argparse
 import json
+import re
 import sys
 from collections.abc import Callable, Mapping
 from datetime import UTC, date, datetime
@@ -42,6 +43,8 @@ ReadJson = Callable[[str], JsonObject]
 REVIEW_SCOPES = {"INDICATIVE_ENTRY_V1", "INDICATIVE_ENTRY_V2"}
 LAST_CYCLE_SCOPE = "LAST_COMPLETED_CYCLE_NOT_CURRENT_POSITION_COVERAGE"
 DEADLINE_SCOPE = "DOCUMENTED_PRODUCT_DEADLINE_REVIEW_V1"
+REFERENCE_SCOPE = "POST_TRADE_REFERENCE_ONLY"
+ATTRIBUTION = "Data by Sparcero"
 
 
 class ReadError(Exception):
@@ -85,6 +88,8 @@ class BackendReader:
         request = Request(
             self.base_url + path, headers={"Accept": "application/json"}, method="GET"
         )
+        if path.endswith("/product-valuation"):
+            request.add_header("X-Display-Reference", "true")
         try:
             with self.opener.open(request, timeout=30) as response:
                 payload = response.read(MAX_RESPONSE_BYTES + 1)
@@ -385,6 +390,42 @@ def refresh_jobs(runtime: JsonObject, position: JsonObject) -> JsonObject:
             "read_status": "UNKNOWN",
             "read_error": str(error),
         }
+
+
+def discovery_lane(runtime: JsonObject) -> JsonObject:
+    """Queue totals describe the process, never an individual warrant."""
+    lanes = runtime.get("lanes")
+    lane = lanes.get("WARRANT_DISCOVERY") if isinstance(lanes, dict) else None
+    counts = ("pending_jobs", "due_jobs")
+    if (
+        not isinstance(lane, dict)
+        or type(lane.get("running")) is not bool
+        or any(type(lane.get(key)) is not int or lane[key] < 0 for key in counts)
+    ):
+        return {"state": "UNKNOWN"}
+    return {
+        "state": "RUNNING" if lane["running"] else "IDLE",
+        **fields(lane, counts),
+    }
+
+
+def mapping_jobs(refresh: JsonObject) -> dict[str, JsonObject]:
+    """Execution wins over a prior result, including PENDING on the first run."""
+    missing = "UNKNOWN" if refresh["read_error"] else "ABSENT"
+    result: dict[str, JsonObject] = {
+        name: {"state": missing} for name in ("GETTEX_MAPPING", "VONTOBEL_MAPPING")
+    }
+    for job in cast(list[JsonObject], refresh["items"] or []):
+        kind = str(job["job"]).split(":", 1)[0]
+        if kind not in result and kind != "FRANKFURT_MAPPING":
+            continue
+        execution = object_fields(job["execution"])
+        state = "RUNNING" if execution["running"] else str(job["status"])
+        result[kind] = {"state": state if re.fullmatch("[A-Z_]{1,48}", state) else "UNKNOWN"}
+        elapsed = execution.get("elapsed_seconds")
+        if execution["running"] and type(elapsed) in (float, int) and 0 <= elapsed < float("inf"):
+            result[kind]["elapsed_seconds"] = elapsed
+    return result
 
 
 def indicative_review(read: ReadJson, position: JsonObject) -> JsonObject:
@@ -712,23 +753,25 @@ def underlying_jobs(runtime: JsonObject, basis: JsonObject) -> list[JsonObject]:
         ):
             raise ReadError("UNDERLYING_JOB_IDENTITY_MISMATCH")
         seen.add(key)
-        jobs.append(
-            fields(
-                job,
-                (
-                    "job",
-                    "status",
-                    "reason",
-                    "checked_at",
-                    "last_success_at",
-                    "next_run_at",
-                    "matching_isin_count",
-                    "candidate_currencies",
-                    "search_reason",
-                    "provider_exchange_code",
-                ),
-            )
+        result = fields(
+            job,
+            (
+                "job",
+                "status",
+                "reason",
+                "checked_at",
+                "last_success_at",
+                "next_run_at",
+                "matching_isin_count",
+                "candidate_currencies",
+                "search_reason",
+                "provider_exchange_code",
+            ),
         )
+        execution = job.get("execution")
+        if isinstance(execution, dict) and execution.get("running") is True:
+            result["running"] = True
+        jobs.append(result)
     return jobs
 
 
@@ -750,8 +793,10 @@ def underlying_eod(read: ReadJson, runtime: JsonObject, position: JsonObject) ->
         result = fields(health, ("status", "reason", "symbol"))
         result.update(read_error=None, basis=None, daily_price=None, refresh_jobs=[])
         settings = runtime.get("settings")
-        if isinstance(settings, dict) and type(settings.get("auto_configure")) is bool:
-            result["auto_configure"] = settings["auto_configure"]
+        if isinstance(settings, dict):
+            for setting in ("auto_configure", "held_eodhd_enabled"):
+                if type(settings.get(setting)) is bool:
+                    result[setting] = settings[setting]
         basis = object_fields(health["basis"]) if health.get("basis") is not None else None
         if basis is not None:
             if basis.get("isin") and basis["isin"] == position.get("isin"):
@@ -811,6 +856,114 @@ def underlying_eod(read: ReadJson, runtime: JsonObject, position: JsonObject) ->
             "daily_price": None,
             "read_error": str(error) if isinstance(error, ReadError) else "UNDERLYING_EOD_INVALID",
         }
+
+
+def sparcero_status(read: ReadJson) -> JsonObject:
+    try:
+        status = read("/market-data/sparcero/status")
+        if (
+            type(status.get("configured")) is not bool
+            or status.get("price_scope") != REFERENCE_SCOPE
+            or status.get("attribution") != ATTRIBUTION
+        ):
+            raise ReadError("REFERENCE_SCOPE_INVALID")
+        result = fields(status, ("configured", "price_scope", "attribution"))
+        last = status.get("last_status")
+        if isinstance(last, str) and re.fullmatch("[A-Z0-9_]{1,64}", last):
+            result["last_status"] = last
+        return result
+    except ReadError as error:
+        return {"configured": None, "read_error": str(error)}
+
+
+def stored_reference(read: ReadJson, position: JsonObject) -> JsonObject | None:
+    """Only a passive, separate display price. Never substitute it for the bound venue BID."""
+    try:
+        trade = identifier(position["trade_id"])
+        value = read(f"/position-monitoring/trades/{trade}/product-valuation")
+        if value.get("selected_source") != "SPARCERO":
+            return None
+        basis = object_fields(value.get("position_basis"))
+        held = object_fields(basis.get("position"))
+        isin = position.get("isin")
+        currency = value.get("currency")
+        mic = value.get("quote_venue_mic")
+        if (
+            identifier(value.get("trade_id")) != trade
+            or identifier(value.get("position_id")) != position["position_id"]
+            or identifier(held.get("trade_id")) != trade
+            or identifier(held.get("id")) != position["position_id"]
+            or identifier(held.get("product_id")) != position["warrant_id"]
+            or not re.fullmatch("[A-Z]{2}[A-Z0-9]{9}[0-9]", str(isin))
+            or value.get("isin") != isin
+            or value.get("provider_identity") != isin
+            or not re.fullmatch("[A-Z]{3}", str(currency))
+            or position.get("currency") not in (None, currency)
+            or basis.get("cost_basis_currency") not in (None, currency)
+            or basis.get("currency_status") not in ("KNOWN", "UNKNOWN")
+            or (basis["currency_status"] == "KNOWN" and not basis.get("cost_basis_currency"))
+            or not isinstance(mic, str)
+            or not re.fullmatch("[A-Z0-9]{4}", mic)
+            or value.get("provider_exchange_code") != mic
+        ):
+            raise ReadError("REFERENCE_IDENTITY_MISMATCH")
+        if (
+            value.get("status") != "INDICATIVE"
+            or value.get("reason") != "SPARCERO_POST_TRADE_REFERENCE_ONLY"
+            or value.get("source_mode") != REFERENCE_SCOPE
+            or value.get("reference_price_type") not in ("LAST_TRADE", "PREVIOUS_CLOSE")
+            or value.get("quote_time_basis") != "ORIGINAL_TRADE_TIME"
+            or value.get("analysis_usable") is not True
+            or any(
+                value.get(k) is not False
+                for k in ("execution_usable", "monitoring_usable", "valuation_usable")
+            )
+            or any(
+                value.get(k) is not None
+                for k in (
+                    "bid",
+                    "ask",
+                    "quote_original_bid_at",
+                    "quote_listing_id",
+                    "quote_provider",
+                )
+            )
+        ):
+            raise ReadError("REFERENCE_SCOPE_INVALID")
+        price = Decimal(str(value.get("reference_price")))
+        observed, received, assessed = (
+            datetime.fromisoformat(str(value.get(k)))
+            for k in ("quote_observed_at", "quote_retrieved_at", "quote_assessed_at")
+        )
+        if (
+            not price.is_finite()
+            or not Decimal("0.0000000001") <= price < Decimal("100000000000000")
+            or any(t.utcoffset() is None for t in (observed, received, assessed))
+            or not observed <= received <= assessed <= datetime.now(UTC)
+            or type(value.get("quote_age_seconds")) is not int
+            or value["quote_age_seconds"] != int((assessed - observed).total_seconds())
+        ):
+            raise ReadError("REFERENCE_PRICE_OR_TIME_INVALID")
+        return {
+            "attribution": ATTRIBUTION,
+            **fields(
+                value,
+                (
+                    "selected_source",
+                    "source_mode",
+                    "quote_venue_mic",
+                    "currency",
+                    "reference_price_type",
+                    "reference_price",
+                    "quote_observed_at",
+                    "quote_retrieved_at",
+                    "quote_assessed_at",
+                    "quote_age_seconds",
+                ),
+            ),
+        }
+    except (ReadError, ValueError, InvalidOperation, OverflowError) as error:
+        return {"read_error": str(error) if isinstance(error, ReadError) else "REFERENCE_INVALID"}
 
 
 def rule_bid_check(position: JsonObject, assessment: JsonObject) -> tuple[bool | None, str | None]:
@@ -964,6 +1117,8 @@ def collect(
     monitoring = monitoring_runtime(read, positions)
     items = []
     rows = []
+    sparcero = None
+    reference_count = 0
     underlying_counts = dict.fromkeys(("OK", "STALE", "MISSING", "ERROR", "UNKNOWN"), 0)
     for position in positions:
         product_key = str(position["warrant_id"])
@@ -1006,9 +1161,24 @@ def collect(
             and route.get("route_reason") == "ROUTE_IDENTITY_VERIFIED"
         ]
         assessment = purpose_assessment(read, position, purpose)
+        jobs = refresh_jobs(runtime, position)
         if matrix:
             row = matrix_row(position, confirmed, assessment)
             row["discovery_reasons"] = product.get("discovery_reasons")
+            row["mapping_jobs"] = mapping_jobs(jobs)
+            if (
+                row["valuation_evidence"] is False
+                and row["bid"] is None
+                and row["reference_price"] is None
+                and row["isin"]
+            ):
+                if sparcero is None:
+                    sparcero = sparcero_status(read)
+                if sparcero.get("configured") is True:
+                    reference = stored_reference(read, position)
+                    row["sparcero_reference"] = reference
+                    if reference and "reference_price" in reference:
+                        reference_count += 1
             eod = underlying_eod(read, runtime, position)
             row["underlying_eod"] = eod
             underlying_counts[str(eod["status"])] += 1
@@ -1032,7 +1202,7 @@ def collect(
                 ),
                 "product_coverage": product.get("coverage"),
                 "discovery_reasons": product.get("discovery_reasons"),
-                "refresh_jobs": refresh_jobs(runtime, position),
+                "refresh_jobs": jobs,
                 "purpose_assessment": assessment,
                 "indicative_review": indicative_review(read, position),
                 "product_deadline_review": product_deadline_review(
@@ -1048,6 +1218,9 @@ def collect(
             {
                 "matrix": rows,
                 "open_positions": len(rows),
+                "warrant_discovery": discovery_lane(runtime),
+                "sparcero": sparcero,
+                "sparcero_reference_count": reference_count,
                 "underlying_eod_by_position": underlying_counts,
                 "matrix_summary": {
                     "assessment_scope": COVERAGE_SCOPE,
@@ -1090,6 +1263,7 @@ def collect(
 def brief_report(report: JsonObject) -> str:
     """Local support excerpt with no trade IDs, amounts, rule values or provider URLs."""
     totals = object_fields(report["matrix_summary"])
+    lane = object_fields(report["warrant_discovery"])
     lines = [
         f"Kursprüfung {report['position_coverage_assessed_at']} · {totals['open_positions']} offen"
         f" · {totals['bound_source_verified']} gebunden"
@@ -1097,12 +1271,25 @@ def brief_report(report: JsonObject) -> str:
         f" · {totals['rule_bid_suitable']} geeignete Regelgeldkurse"
         f" · {totals['rule_assessment_unknown']} unbekannt",
         f"EODHD {report['underlying_eod_by_position']}",
+        f"WARRANT_DISCOVERY {lane['state']} · wartend={lane.get('pending_jobs', '?')}"
+        f" · fällig={lane.get('due_jobs', '?')}",
     ]
+    if report["sparcero"] is not None:
+        status = object_fields(report["sparcero"])
+        if status["configured"] is True:
+            lines.append(
+                f"{ATTRIBUTION} · {report['sparcero_reference_count']} separate Referenzen"
+                " · nur Anzeige, kein Regelgeldkurs"
+                f" · Abruf={status.get('last_status', '?')}"
+            )
+        else:
+            lines.append(f"Sparcero · {status.get('read_error', 'nicht eingerichtet')}")
     for row in cast(list[JsonObject], report["matrix"]):
         rule = object_fields(row["rule_price_check"])
         eod = object_fields(row["underlying_eod"])
         basis = object_fields(eod.get("basis") or {})
         price = object_fields(eod.get("daily_price") or {})
+        discovery = row.get("discovery_reasons") or []
         fields_to_print = [
             row.get("isin"),
             row.get("selected_provider"),
@@ -1114,7 +1301,32 @@ def brief_report(report: JsonObject) -> str:
             row.get("source_health"),
             row.get("refresh_error"),
             row.get("rule_bid_conflict") or rule.get("reason"),
-            *(row.get("discovery_reasons") or []),
+            *discovery,
+        ]
+        for kind, job in cast(dict[str, JsonObject], row["mapping_jobs"]).items():
+            if job["state"] == "ABSENT" and not (
+                (kind == "GETTEX_MAPPING" and "GETTEX_ROUTE_SETUP_PENDING" in discovery)
+                or (kind == "VONTOBEL_MAPPING" and "AWAITING_FIRST_REFRESH" in discovery)
+            ):
+                continue
+            fields_to_print.extend([kind, job["state"]])
+            if "elapsed_seconds" in job:
+                fields_to_print.append(f"{job['elapsed_seconds']}s")
+        reference = object_fields(row.get("sparcero_reference") or {})
+        if reference:
+            fields_to_print.extend(
+                [
+                    "| SPARCERO",
+                    reference.get("read_error") or reference.get("reference_price_type"),
+                    reference.get("quote_venue_mic"),
+                    reference.get("currency"),
+                    reference.get("reference_price"),
+                    reference.get("quote_observed_at"),
+                ]
+            )
+            if "quote_age_seconds" in reference:
+                fields_to_print.append(f"Alter={reference['quote_age_seconds']}s")
+        fields_to_print += [
             "| EODHD",
             eod.get("status"),
             basis.get("isin"),
@@ -1125,10 +1337,20 @@ def brief_report(report: JsonObject) -> str:
         ]
         if "auto_configure" in eod:
             fields_to_print.append(f"Auto={eod['auto_configure']}")
-        for job in cast(list[JsonObject], eod.get("refresh_jobs") or []):
+        if "held_eodhd_enabled" in eod:
+            fields_to_print.append(f"HeldEODHD={eod['held_eodhd_enabled']}")
+        jobs = cast(list[JsonObject], eod.get("refresh_jobs") or [])
+        if basis and eod.get("reason") == "NO_ACTIVE_MAPPING" and not any(
+            str(job["job"]).startswith("EODHD_MAPPING:") for job in jobs
+        ):
+            fields_to_print.append("EODHD_MAPPING ABSENT")
+        for job in jobs:
+            fields_to_print.append(str(job["job"]).split(":", 1)[0])
+            if job.get("running"):
+                fields_to_print.append("RUNNING")
+                continue
             fields_to_print.extend(
                 [
-                    str(job["job"]).split(":", 1)[0],
                     job.get("status"),
                     job.get("reason"),
                     job.get("search_reason"),

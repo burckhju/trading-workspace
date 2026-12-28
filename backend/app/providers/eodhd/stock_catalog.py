@@ -219,7 +219,7 @@ class EodhdStockCatalog:
         )
 
     async def discover_with_search(
-        self, *, isin: str, currency: str, mic: str
+        self, *, isin: str, currency: str, mic: str, current_venue_only: bool = False
     ) -> StockCatalogDiscovery:
         """Fill absent catalog ISINs using corroborated search, never override conflicts."""
         async with self._lock:
@@ -284,6 +284,8 @@ class EodhdStockCatalog:
                     alternatives=tuple(alternatives),
                     search_reason="EODHD_SEARCH_CANDIDATES_CHECKED",
                 )
+            if current_venue_only:
+                matches = current
             for row in [r for r in matches if r not in current][: 12 - len(current)]:
                 alternatives.extend(await self._verify_search_row(row, search, endpoint))
             search_reason = (

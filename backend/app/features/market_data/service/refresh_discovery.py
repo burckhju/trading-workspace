@@ -16,6 +16,7 @@ from app.features.market_data.service.administration import (
     ProviderMappingAdministrationService,
 )
 from app.features.market_data.service.catalog_mapping_validation import CatalogMappingResolver
+from app.features.market_data.service.held_stocks import HeldStockDiscovery, held_stock_issue
 from app.features.market_data.service.instrument_identity import MarketDataInstrumentIdentityService
 from app.features.market_data.service.unit_of_work import SqlAlchemyMarketDataUnitOfWork
 from app.features.market_data.service.venue_reconciliation import (
@@ -28,7 +29,11 @@ if TYPE_CHECKING:
 
 
 async def discover_underlying(
-    container: ApplicationContainer, workspace_id: UUID, listing_id: UUID
+    container: ApplicationContainer,
+    workspace_id: UUID,
+    listing_id: UUID,
+    *,
+    held_only: HeldStockDiscovery | None = None,
 ) -> dict[str, Any]:
     if container.eodhd is None:
         return {"status": "BLOCKED", "reason": "EODHD_DISABLED"}
@@ -68,9 +73,15 @@ async def discover_underlying(
         venue = await session.get(TradingVenueModel, listing.trading_venue_id)
         if venue is None or not venue.is_active:
             return {"status": "BLOCKED", "reason": "ACTIVE_TRADING_VENUE_REQUIRED"}
-        result = await container.eodhd.adapter.stock_catalog.discover_with_search(
-            isin=underlying.isin, currency=listing.currency_code, mic=venue.mic
-        )
+        if held_only is not None:
+            issue = await held_stock_issue(session, workspace_id, listing, underlying, venue.mic)
+            if issue:
+                return {"status": "BLOCKED", "reason": issue}
+            result = await held_only.lookup(container, isin=underlying.isin, mic=venue.mic)
+        else:
+            result = await container.eodhd.adapter.stock_catalog.discover_with_search(
+                isin=underlying.isin, currency=listing.currency_code, mic=venue.mic
+            )
         details: dict[str, Any] = {
             "isin": underlying.isin,
             "listing_currency": listing.currency_code,
@@ -121,6 +132,10 @@ async def discover_underlying(
         if result.identity is None:
             return {**details, "status": "BLOCKED", "reason": result.reason}
         identity = result.identity
+        if held_only is not None:
+            issue = await held_stock_issue(session, workspace_id, listing, underlying, venue.mic)
+            if issue or not container.settings.market_data.refresh.held_eodhd_enabled:
+                return {"status": "BLOCKED", "reason": issue or "HELD_STOCK_DISCOVERY_DISABLED"}
         details["discovery_source"] = identity.source
         symbol = identity.item.provider_symbol
         exchange = identity.item.provider_exchange_code

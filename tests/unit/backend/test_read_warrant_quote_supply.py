@@ -282,6 +282,8 @@ def fake_read(responses, calls):
 
 
 HEALTH_PATH = f"/position-monitoring/trades/{TRADE}/health"
+VALUATION_PATH = f"/position-monitoring/trades/{TRADE}/product-valuation"
+SPARCERO_PATH = BASE + "/sparcero/status"
 UNDERLYING = "00000000-0000-4000-8000-000000000006"
 PRIMARY = "00000000-0000-4000-8000-000000000007"
 
@@ -419,6 +421,190 @@ def test_matrix_distinguishes_no_mapping_from_missing_health_endpoint(matrix_res
     report = reader.collect(fake_read(matrix_responses, []), matrix=True)
     assert report["matrix"][0]["underlying_eod"]["read_error"] == "HTTP_404"
     assert report["underlying_eod_by_position"]["UNKNOWN"] == 1
+
+
+def test_held_mapping_shows_absence_running_and_outcome_with_global_auto_off(matrix_responses):
+    runtime = matrix_responses[BASE + "/refresh/status"]
+    runtime["settings"] = {"auto_configure": False, "held_eodhd_enabled": True}
+    matrix_responses[HEALTH_PATH].update(
+        status="ERROR", reason="NO_ACTIVE_MAPPING", daily_price=None
+    )
+
+    def brief():
+        return reader.brief_report(reader.collect(fake_read(matrix_responses, []), matrix=True))
+
+    assert "Auto=False HeldEODHD=True EODHD_MAPPING ABSENT" in brief()
+    runtime["jobs"].append(
+        {
+            "job": f"EODHD_MAPPING:{UNDERLYING}:{PRIMARY}",
+            "instrument_id": UNDERLYING,
+            "listing_id": PRIMARY,
+            "isin": "US0000000000",
+            "status": "BLOCKED",
+            "reason": "EODHD_DISABLED",
+            "execution": {"running": True},
+        }
+    )
+    assert "EODHD_MAPPING RUNNING" in brief() and "EODHD_DISABLED" not in brief()
+    runtime["jobs"][-1]["execution"]["running"] = False
+    assert "EODHD_MAPPING BLOCKED EODHD_DISABLED" in brief()
+
+
+def test_discovery_states_are_position_specific_and_separate_from_lane(matrix_responses):
+    runtime = matrix_responses[BASE + "/refresh/status"]
+    runtime["lanes"] = {
+        "WARRANT_DISCOVERY": {
+            "running": True,
+            "pending_jobs": 15,
+            "due_jobs": 14,
+            "current_job": GETTEX_JOB,
+        }
+    }
+    product = matrix_responses[BASE + "/warrants/quote-coverage"]["items"][0]
+    product["discovery_reasons"] = ["AWAITING_FIRST_REFRESH", "GETTEX_ROUTE_SETUP_PENDING"]
+    jobs = runtime["jobs"]
+    jobs[0].update(status="PENDING", reason="AWAITING_FIRST_REFRESH")
+    jobs.append(dict(jobs[0], job=f"VONTOBEL_MAPPING:{WARRANT}"))
+    jobs[0]["execution"] = {"running": True, "elapsed_seconds": 18.5}
+    report = reader.collect(fake_read(matrix_responses, []), matrix=True)
+    brief = reader.brief_report(report)
+    assert "WARRANT_DISCOVERY RUNNING" in brief and "fällig=14" in brief
+    assert "GETTEX_MAPPING RUNNING 18.5s" in brief and "VONTOBEL_MAPPING PENDING" in brief
+    assert WARRANT not in brief
+    jobs.pop(0)
+    report = reader.collect(fake_read(matrix_responses, []), matrix=True)
+    assert "GETTEX_MAPPING ABSENT" in reader.brief_report(report)
+    jobs[0]["isin"] = "DE000BB00000"
+    report = reader.collect(fake_read(matrix_responses, []), matrix=True)
+    assert report["matrix"][0]["mapping_jobs"]["VONTOBEL_MAPPING"]["state"] == "UNKNOWN"
+
+
+@pytest.fixture
+def reference_responses(matrix_responses):
+    position = matrix_responses[BASE + "/positions/quote-coverage"]["items"][0]
+    position.update(monitoring_usable=False, selected_provider=None, source_verified=False)
+    matrix_responses[SPARCERO_PATH] = {
+        "configured": True,
+        "price_scope": "POST_TRADE_REFERENCE_ONLY",
+        "attribution": "Data by Sparcero",
+    }
+    matrix_responses[VALUATION_PATH] = {
+        "trade_id": TRADE,
+        "position_id": POSITION,
+        "position_basis": {
+            "position": {"id": POSITION, "trade_id": TRADE, "product_id": WARRANT},
+            "currency_status": "KNOWN",
+            "cost_basis_currency": "EUR",
+        },
+        "selected_source": "SPARCERO",
+        "status": "INDICATIVE",
+        "source_mode": "POST_TRADE_REFERENCE_ONLY",
+        "reason": "SPARCERO_POST_TRADE_REFERENCE_ONLY",
+        "isin": position["isin"],
+        "provider_identity": position["isin"],
+        "provider_exchange_code": "XSTU",
+        "quote_venue_mic": "XSTU",
+        "currency": "EUR",
+        "reference_price_type": "LAST_TRADE",
+        "reference_price": "1.21",
+        "quote_observed_at": OBSERVED,
+        "quote_retrieved_at": RECEIVED,
+        "quote_assessed_at": EVALUATED,
+        "quote_age_seconds": 120,
+        "quote_time_basis": "ORIGINAL_TRADE_TIME",
+        "analysis_usable": True,
+        "execution_usable": False,
+        "monitoring_usable": False,
+        "valuation_usable": False,
+    }
+    return matrix_responses
+
+
+@pytest.mark.parametrize("kind", ["LAST_TRADE", "PREVIOUS_CLOSE"])
+def test_sparcero_display_is_separate_from_bid_and_binding(reference_responses, kind):
+    reference_responses[VALUATION_PATH]["reference_price_type"] = kind
+    calls = []
+
+    class Opener:
+        def open(self, request, timeout):
+            path = request.full_url.removeprefix("http://localhost:8000/api/v1")
+            assert request.get_method() == "GET"
+            header = request.get_header("X-display-reference")
+            assert header == ("true" if path == VALUATION_PATH else None)
+            calls.append(path)
+            return io.BytesIO(json.dumps(reference_responses[path]).encode())
+
+    transport = reader.BackendReader("http://localhost:8000/api/v1")
+    transport.opener = Opener()
+    report = reader.collect(transport, matrix=True)
+    assert calls.count(SPARCERO_PATH) == calls.count(VALUATION_PATH) == 1
+    assert report["sparcero_reference_count"] == 1
+    row = report["matrix"][0]
+    assert row["bid"] is None and row["selected_provider"] is None
+    assert row["valuation_evidence"] is False
+    assert row["rule_bid_suitable"] is False
+    assert report["matrix_summary"]["valuation_evidence_available"] == 0
+    assert report["matrix_summary"]["bound_source_verified"] == 0
+    brief = reader.brief_report(report)
+    assert "Data by Sparcero" in brief
+    assert f"SPARCERO {kind} XSTU EUR 1.21 {OBSERVED} Alter=120s" in brief
+
+
+@pytest.mark.parametrize(
+    "change",
+    [
+        {"isin": "DE000BB00000"},
+        {"position_id": LISTING},
+        {"trade_id": LISTING},
+        {"currency": "USD"},
+        {"quote_venue_mic": "XFRA"},
+        {"quote_observed_at": EVALUATED},
+        {"quote_age_seconds": 0},
+        {"quote_time_basis": "RETRIEVAL"},
+        {"bid": "1.21"},
+        {"reference_price_type": "BID"},
+        {"reference_price": "NaN"},
+        {"monitoring_usable": True},
+        {"selected_source": "OTHER"},
+    ],
+)
+def test_sparcero_conflict_preserves_independent_eod_and_rule(reference_responses, change):
+    reference_responses[VALUATION_PATH].update(change)
+    report = reader.collect(fake_read(reference_responses, []), matrix=True)
+    assert report["sparcero_reference_count"] == 0
+    assert report["underlying_eod_by_position"]["STALE"] == 1
+    assert report["matrix"][0]["rule_bid_suitable"] is False
+    assert "1.21" not in reader.brief_report(report)
+
+
+def test_sparcero_only_reads_when_needed_and_configured(reference_responses):
+    position = reference_responses[BASE + "/positions/quote-coverage"]["items"][0]
+    position["monitoring_usable"] = True
+    calls = []
+    read = fake_read(reference_responses, calls)
+    reader.collect(read, matrix=True)
+    assert SPARCERO_PATH not in calls
+    position["monitoring_usable"] = False
+    reference_responses[SPARCERO_PATH]["configured"] = False
+    reader.collect(read, matrix=True)
+    assert calls.count(SPARCERO_PATH) == 1 and VALUATION_PATH not in calls
+    del reference_responses[SPARCERO_PATH]
+    report = reader.collect(read, matrix=True)
+    assert report["sparcero"]["read_error"] == "HTTP_404"
+    assert report["sparcero_reference_count"] == 0 and VALUATION_PATH not in calls
+
+
+def test_sparcero_missing_endpoint_and_changed_product_are_optional(reference_responses):
+    read = fake_read(reference_responses, [])
+    reference_responses[VALUATION_PATH]["position_basis"]["position"]["product_id"] = LISTING
+    report = reader.collect(read, matrix=True)
+    assert "REFERENCE_IDENTITY_MISMATCH" in reader.brief_report(report)
+    assert report["sparcero_reference_count"] == 0
+    del reference_responses[VALUATION_PATH]
+    report = reader.collect(read, matrix=True)
+    assert "SPARCERO HTTP_404" in reader.brief_report(report)
+    assert report["sparcero_reference_count"] == 0
+    assert report["matrix"][0]["underlying_eod"]["daily_price"]["close"] == "142.90"
 
 
 def test_matrix_keeps_weekend_valuation_separate_from_rule_and_other_routes(responses):
