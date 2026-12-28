@@ -1,3 +1,4 @@
+import { useCaptureValidation } from '../services/useCaptureValidation';
 import { ActionFeedback } from '../../../shared/notices/ActionFeedback';
 import { useEffect, useRef, useState } from 'react';
 
@@ -41,6 +42,7 @@ function AdditionalPurchaseContext({ tradeId, onChanged, isWriteBlocked, reloadT
   const draftRef = useRef(draft);
   const initialDate = useRef(draft.date);
   const { quantity, price, date, time, currency } = draft;
+  const validation = useCaptureValidation();
   const [busy, setBusy] = useState(false);
   const lock = useRef(false);
   const active = useRef(true);
@@ -89,7 +91,11 @@ function AdditionalPurchaseContext({ tradeId, onChanged, isWriteBlocked, reloadT
     if (lock.current || isBusy() || isWriteBlocked?.()) return;
     const submitted = draftRef.current;
     const amount = Number(submitted.quantity);
-    if (!Number.isInteger(amount) || amount <= 0 || !submitted.price.trim()) return;
+    const problem = validation.validate({ ...submitted, quantity: amount });
+    if (problem) {
+      setMessage(problem);
+      return;
+    }
     lock.current = true;
     notify();
     setBusy(true);
@@ -116,6 +122,7 @@ function AdditionalPurchaseContext({ tradeId, onChanged, isWriteBlocked, reloadT
       if (active.current) setMessage('Nachkauf beim bestehenden Trade erfasst.');
     } catch (error) {
       if (active.current) {
+        if (!saved) validation.report(error);
         const detail = error instanceof Error ? error.message : 'Nachkauf bitte prüfen.';
         setMessage(
           saved
@@ -133,6 +140,8 @@ function AdditionalPurchaseContext({ tradeId, onChanged, isWriteBlocked, reloadT
   }
   return (
     <form
+      noValidate
+      onInput={validation.clear}
       aria-label="Nachkauf erfassen"
       onSubmit={(event) => {
         event.preventDefault();
@@ -150,6 +159,7 @@ function AdditionalPurchaseContext({ tradeId, onChanged, isWriteBlocked, reloadT
           Nachkaufmenge
           <input
             aria-label="Nachkaufmenge"
+            {...validation.field('quantity').input}
             required
             type="number"
             min="1"
@@ -158,11 +168,13 @@ function AdditionalPurchaseContext({ tradeId, onChanged, isWriteBlocked, reloadT
             onChange={(e) => changeDraft({ quantity: e.target.value })}
             className="block w-full rounded border bg-slate-950 p-2"
           />
+          {validation.field('quantity').message}
         </label>
         <label>
           Nachkaufpreis
           <input
             aria-label="Nachkaufpreis"
+            {...validation.field('price_per_unit').input}
             required
             type="number"
             min="0"
@@ -171,8 +183,10 @@ function AdditionalPurchaseContext({ tradeId, onChanged, isWriteBlocked, reloadT
             onChange={(e) => changeDraft({ price: e.target.value })}
             className="block w-full rounded border bg-slate-950 p-2"
           />
+          {validation.field('price_per_unit').message}
         </label>
         <ExecutionDateInput
+          validation={validation}
           label="Nachkaufdatum"
           date={date}
           time={time}
@@ -181,6 +195,7 @@ function AdditionalPurchaseContext({ tradeId, onChanged, isWriteBlocked, reloadT
         />
       </fieldset>
       <ExecutionCurrencyPreview
+        validation={validation}
         reloadToken={reloadToken}
         context={{ tradeId, side: 'BUY' }}
         date={date}

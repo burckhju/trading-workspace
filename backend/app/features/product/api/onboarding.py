@@ -26,6 +26,7 @@ WORKSPACE_ID = UUID("00000000-0000-4000-8000-000000000001")
 class PrepareRequest(BaseModel):
     model_config = ConfigDict(extra="forbid")
     isin: str | None = Field(default=None, max_length=30)
+    wkn: str | None = Field(default=None, max_length=6)
     import_row_id: UUID | None = None
 
 
@@ -65,7 +66,7 @@ async def prepare_proposal(
 ) -> OnboardingPreview:
     try:
         return await service.prepare(
-            WORKSPACE_ID, isin=payload.isin, import_row_id=payload.import_row_id
+            WORKSPACE_ID, isin=payload.isin, wkn=payload.wkn, import_row_id=payload.import_row_id
         )
     except Exception as error:
         raise translate_product_error(error) from error

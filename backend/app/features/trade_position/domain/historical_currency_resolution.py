@@ -107,6 +107,28 @@ def _current(
     return [item for item in records if item.id not in superseded and not item.revoked], True
 
 
+def sale_venues(
+    trade: CurrencyTradeScope, evidence: Sequence[CurrencyEvidence]
+) -> dict[UUID, UUID]:
+    """Only unambiguous active execution documents, never a quote or a listing."""
+    documents = [
+        item
+        for item in evidence
+        if item.kind == "EXECUTION_DOCUMENT"
+        and item.workspace_id == trade.workspace_id
+        and item.product_id == trade.product_id
+        and item.trade_id == trade.id
+    ]
+    current, valid = _current(documents)
+    if not valid:
+        return {}
+    venues: dict[UUID, set[UUID]] = {}
+    for item in current:
+        if item.execution_id and item.trading_venue_id:
+            venues.setdefault(item.execution_id, set()).add(item.trading_venue_id)
+    return {key: next(iter(ids)) for key, ids in venues.items() if len(ids) == 1}
+
+
 def _midnight(day: date, zone: ZoneInfo) -> datetime:
     naive = datetime.combine(day, time.min)
     candidates = {

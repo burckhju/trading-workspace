@@ -1,3 +1,4 @@
+import type { CaptureValidation } from '../services/useCaptureValidation';
 import { useEffect, useState } from 'react';
 
 import { executionTime } from '../services/capture';
@@ -8,6 +9,7 @@ import { ExecutionCurrencyOverride } from './ExecutionCurrencyOverride';
 import { ExecutionCurrencySources } from './ExecutionCurrencySources';
 
 interface Props {
+  validation?: CaptureValidation;
   context: ExecutionCurrencyPreviewContext;
   date: string;
   time: string;
@@ -35,6 +37,7 @@ export function ExecutionCurrencyPreview(props: Props) {
 }
 
 function PreviewContext({
+  validation,
   context,
   date,
   time,
@@ -122,6 +125,7 @@ function PreviewContext({
   return (
     <section aria-label="Währung für diese Ausführung" className="mt-4 space-y-2">
       <ExecutionCurrencyOverride
+        validation={validation}
         value={value}
         onChange={onChange}
         disabled={disabled}

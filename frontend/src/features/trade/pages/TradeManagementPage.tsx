@@ -1,3 +1,4 @@
+import { useCaptureValidation } from '../services/useCaptureValidation';
 import { describeFormError } from '../../../shared/notices/formError';
 import { ActionFeedback } from '../../../shared/notices/ActionFeedback';
 import { FormEvent, useCallback, useEffect, useRef, useState } from 'react';
@@ -21,6 +22,7 @@ import {
 } from '../../operational_workspace';
 import { postTradeApiClient } from '../../post_trade/services/client';
 import { postTradeErrorMessage } from '../../post_trade/services/errors';
+import { useWarrantCurrency } from '../../product/public/useWarrantCurrency';
 import { warrantApiClient } from '../../product/services/client';
 import type { WarrantResponse } from '../../product/types/api';
 import { tradeManagementApiClient, tradeTimelineChangedEvent } from '../services/client';
@@ -113,6 +115,7 @@ function TradeManagementContext({ tradeId }: { tradeId: string }) {
   const initialSaleDate = useRef(saleDate);
   const [saleTime, setSaleTime, saleTimeRef] = useDraft('');
   const [saleCurrency, setSaleCurrency, saleCurrencyRef] = useDraft(emptyExecutionCurrency);
+  const saleIssues = useCaptureValidation();
   const saleLock = useRef(false);
   const writeLock = useRef(false);
   const readGeneration = useRef(0);
@@ -131,10 +134,25 @@ function TradeManagementContext({ tradeId }: { tradeId: string }) {
   const valuationRead = useProductValuationRead(productValuation);
   const [reloadToken, setReloadToken] = useState(0);
   const [historyReloadToken, setHistoryReloadToken] = useState(0);
+  // A plan may supply inherited thresholds even when management has no events.
+  // Never infer a new basis for those or for a stored price with a missing binding.
+  const suggestNewRule =
+    trade?.origin === 'EXTERNAL' && !trade.trade_plan_id && !trade.trade_plan_version_id;
+  const { currency: ruleCurrency } = useWarrantCurrency(
+    warrant?.id ?? '',
+    area === 'management' &&
+      Boolean(suggestNewRule && (!management?.stop_price || !management?.target_price)),
+  );
+  const newRule: PriceBinding | null =
+    suggestNewRule && warrant
+      ? { basis: 'WARRANT', instrument_id: warrant.id, currency: ruleCurrency ?? '' }
+      : null;
   const [stopPrice, setStopPrice, stopPriceRef] = useDraft('');
   const [stopBinding, setStopBinding, stopBindingRef] = useDraft<PriceBinding | null>(null);
   const [targetBinding, setTargetBinding, targetBindingRef] = useDraft<PriceBinding | null>(null);
   const [targetPrice, setTargetPrice, targetPriceRef] = useDraft('');
+  const visibleStop = stopBinding ?? (!management?.stop_price ? newRule : null);
+  const visibleTarget = targetBinding ?? (!management?.target_price ? newRule : null);
   const [thesis, setThesis, thesisRef] = useDraft('');
   const [note, setNote, noteRef] = useDraft('');
   const managementBasis = useRef<TradeManagementStateResponse | null>(null);
@@ -483,7 +501,6 @@ function TradeManagementContext({ tradeId }: { tradeId: string }) {
   async function submitSale(quantity: number, successMessage: string) {
     if (
       !tradeId ||
-      !salePrice ||
       saleLock.current ||
       writeLock.current ||
       isContextBusy() ||
@@ -491,6 +508,18 @@ function TradeManagementContext({ tradeId }: { tradeId: string }) {
       trade?.cancelled_at
     )
       return;
+    const problem = saleIssues.validate({
+      quantity,
+      price: salePrice,
+      date: saleDate,
+      time: saleTime,
+      currency: saleCurrency,
+      maximum: position?.open_quantity,
+    });
+    if (problem) {
+      setMessage(problem);
+      return;
+    }
     saleLock.current = true;
     notify();
     setBusy(true);
@@ -520,6 +549,7 @@ function TradeManagementContext({ tradeId }: { tradeId: string }) {
       if (active.current) setMessage(successMessage);
     } catch (error) {
       if (active.current) {
+        if (!saved) saleIssues.report(error);
         const detail = error instanceof Error ? describeFormError(error) : 'Verkauf bitte prüfen.';
         setMessage(
           saved ? `Verkauf gespeichert, Ansicht noch nicht aktualisiert. ${detail}` : detail,
@@ -537,13 +567,12 @@ function TradeManagementContext({ tradeId }: { tradeId: string }) {
   async function recordSale(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
     const quantity = Number(saleQuantity);
-    if (!Number.isInteger(quantity) || quantity <= 0 || !salePrice) return;
 
     await submitSale(quantity, 'Teilverkauf wurde erfasst und die Position neu projiziert.');
   }
 
   async function closePosition() {
-    if (!position || position.is_closed || position.open_quantity <= 0 || !salePrice) return;
+    if (!position || position.is_closed || position.open_quantity <= 0) return;
 
     await submitSale(
       position.open_quantity,
@@ -858,6 +887,8 @@ function TradeManagementContext({ tradeId }: { tradeId: string }) {
           <form
             id="sale-capture"
             tabIndex={-1}
+            noValidate
+            onInput={saleIssues.clear}
             aria-label="Verkauf erfassen"
             hidden={area !== 'bookings'}
             onSubmit={(event) => void recordSale(event)}
@@ -866,8 +897,8 @@ function TradeManagementContext({ tradeId }: { tradeId: string }) {
             <h2 className="text-lg font-semibold">Verkauf erfassen</h2>
             <p className="mt-1 text-xs text-slate-500">
               Hier wird eine bereits erfolgte Ausführung dokumentiert. Es wird keine Broker-Order
-              gesendet. Teil- und Vollausstieg werden aus der effektiven Execution-Historie
-              abgeleitet.
+              gesendet. Wenn dein Verkaufsbeleg einen Handelsplatz nennt, kannst du ihn nach dem
+              Speichern bei der Buchung über „Ausführungsbeleg zuordnen“ ergänzen.
             </p>
             {position.is_closed ? (
               <div className="mt-4 space-y-3">
@@ -891,6 +922,7 @@ function TradeManagementContext({ tradeId }: { tradeId: string }) {
                     <span className="text-slate-400">Verkaufte Stückzahl</span>
                     <input
                       aria-label="Verkaufsmenge"
+                      {...saleIssues.field('quantity').input}
                       type="number"
                       min="1"
                       max={position.open_quantity}
@@ -899,6 +931,7 @@ function TradeManagementContext({ tradeId }: { tradeId: string }) {
                       onChange={(event) => setSaleQuantity(event.target.value)}
                       className="mt-1 w-full rounded-lg border border-slate-700 bg-slate-950 px-3 py-2"
                     />
+                    {saleIssues.field('quantity').message}
                     <span className="mt-1 block text-xs text-slate-500">
                       Maximal {position.open_quantity} Stück offen.
                     </span>
@@ -907,6 +940,7 @@ function TradeManagementContext({ tradeId }: { tradeId: string }) {
                     <span className="text-slate-400">Verkaufspreis je Einheit</span>
                     <input
                       aria-label="Verkaufspreis"
+                      {...saleIssues.field('price_per_unit').input}
                       type="number"
                       min="0"
                       step="any"
@@ -914,8 +948,10 @@ function TradeManagementContext({ tradeId }: { tradeId: string }) {
                       onChange={(event) => setSalePrice(event.target.value)}
                       className="mt-1 w-full rounded-lg border border-slate-700 bg-slate-950 px-3 py-2"
                     />
+                    {saleIssues.field('price_per_unit').message}
                   </label>
                   <ExecutionDateInput
+                    validation={saleIssues}
                     label="Verkaufsdatum"
                     date={saleDate}
                     time={saleTime}
@@ -925,6 +961,7 @@ function TradeManagementContext({ tradeId }: { tradeId: string }) {
                 </div>
 
                 <ExecutionCurrencyPreview
+                  validation={saleIssues}
                   reloadToken={historyReloadToken}
                   context={{ tradeId, side: 'SELL' }}
                   date={saleDate}
@@ -937,14 +974,14 @@ function TradeManagementContext({ tradeId }: { tradeId: string }) {
                 <div className="grid gap-3 sm:grid-cols-2">
                   <button
                     type="submit"
-                    disabled={busy || saleQuantity === '' || salePrice === ''}
+                    disabled={busy}
                     className="rounded-lg border border-slate-600 px-4 py-2 disabled:opacity-50"
                   >
                     Teilverkauf erfassen
                   </button>
                   <button
                     type="button"
-                    disabled={busy || salePrice === ''}
+                    disabled={busy}
                     onClick={() => void closePosition()}
                     className="rounded-lg border border-amber-700 px-4 py-2 disabled:opacity-50"
                   >
@@ -979,11 +1016,13 @@ function TradeManagementContext({ tradeId }: { tradeId: string }) {
             <form
               onSubmit={(event) => {
                 event.preventDefault();
+                if (!visibleStop || !/^[A-Z]{3}$/.test(visibleStop.currency)) return;
+                setStopBinding(visibleStop);
                 void mutate(
                   () =>
                     tradeManagementApiClient.changeStop(tradeId, {
                       price: stopPrice,
-                      price_binding: stopBinding,
+                      price_binding: visibleStop,
                     }),
                   'Stop wurde aktualisiert.',
                   'stop',
@@ -994,7 +1033,8 @@ function TradeManagementContext({ tradeId }: { tradeId: string }) {
               {warrant && (
                 <PriceBindingInput
                   label="Stop"
-                  value={stopBinding}
+                  value={visibleStop}
+                  suggestedCurrencies={{ WARRANT: ruleCurrency }}
                   warrantId={warrant.id}
                   underlyingId={warrant.underlying_id}
                   onChange={setStopBinding}
@@ -1014,7 +1054,7 @@ function TradeManagementContext({ tradeId }: { tradeId: string }) {
                 className="w-full rounded-lg border border-slate-700 bg-slate-950 px-3 py-2"
               />
               <button
-                disabled={busy || !stopBinding || !/^[A-Z]{3}$/.test(stopBinding.currency)}
+                disabled={busy || !visibleStop || !/^[A-Z]{3}$/.test(visibleStop.currency)}
                 className="rounded-lg border border-slate-600 px-3 py-2"
               >
                 Stop speichern
@@ -1024,11 +1064,13 @@ function TradeManagementContext({ tradeId }: { tradeId: string }) {
             <form
               onSubmit={(event) => {
                 event.preventDefault();
+                if (!visibleTarget || !/^[A-Z]{3}$/.test(visibleTarget.currency)) return;
+                setTargetBinding(visibleTarget);
                 void mutate(
                   () =>
                     tradeManagementApiClient.changeTarget(tradeId, {
                       price: targetPrice,
-                      price_binding: targetBinding,
+                      price_binding: visibleTarget,
                     }),
                   'Ziel wurde aktualisiert.',
                   'target',
@@ -1039,7 +1081,8 @@ function TradeManagementContext({ tradeId }: { tradeId: string }) {
               {warrant && (
                 <PriceBindingInput
                   label="Ziel"
-                  value={targetBinding}
+                  value={visibleTarget}
+                  suggestedCurrencies={{ WARRANT: ruleCurrency }}
                   warrantId={warrant.id}
                   underlyingId={warrant.underlying_id}
                   onChange={setTargetBinding}
@@ -1059,7 +1102,7 @@ function TradeManagementContext({ tradeId }: { tradeId: string }) {
                 className="w-full rounded-lg border border-slate-700 bg-slate-950 px-3 py-2"
               />
               <button
-                disabled={busy || !targetBinding || !/^[A-Z]{3}$/.test(targetBinding.currency)}
+                disabled={busy || !visibleTarget || !/^[A-Z]{3}$/.test(visibleTarget.currency)}
                 className="rounded-lg border border-slate-600 px-3 py-2"
               >
                 Ziel speichern

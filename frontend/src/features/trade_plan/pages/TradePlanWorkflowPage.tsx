@@ -1,6 +1,7 @@
 import { FormEvent, useEffect, useRef, useState } from 'react';
 import { Link, useSearchParams } from 'react-router-dom';
 
+import { WarrantProposal } from '../../product';
 import { marketApiClient } from '../../market/services/client';
 import type { UnderlyingSummaryResponse } from '../../market/types/api';
 import { ExistingTradePlanPage } from './ExistingTradePlanPage';
@@ -90,6 +91,16 @@ export function TradePlanWorkflowPage() {
           Optionsschein für den Plan wählen und Einstieg, Ausstieg und Risiko erfassen.
         </p>
       </header>
+      {!candidateOrigin && !hasProductOrigin && (
+        <WarrantProposal
+          intent={{
+            mode: 'plan',
+            onProduct: (warrant_id) => {
+              void setSearchParams({ warrant_id });
+            },
+          }}
+        />
+      )}
       {!candidateOrigin && !hasProductOrigin && (
         <section className="rounded-xl border border-slate-800 p-5">
           <h2 className="text-lg font-semibold">Basiswert für manuellen TradePlan auswählen</h2>

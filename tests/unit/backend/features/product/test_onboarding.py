@@ -30,6 +30,7 @@ from app.features.market_data.persistence.models import WarrantProviderMappingMo
 from app.features.product.domain.models import WarrantLifecycle
 from app.features.product.domain.onboarding import (
     OnboardingCheck,
+    OnboardingDocument,
     OnboardingEvidence,
     OnboardingFact,
     OnboardingListing,
@@ -748,3 +749,51 @@ async def test_corrected_optional_original_is_a_reviewable_change_not_a_historic
     assert payment.current_value == "2099-12-15"
     assert payment.proposed_value == "2099-12-16" and payment.status == "FOUND"
     assert (await confirm(context, corrected)).product_id == created.product_id
+
+
+@pytest.mark.asyncio
+async def test_wkn_search_only_proposes_a_new_product_with_matching_original(context):
+    context.sources.evidence = replace(
+        context.sources.evidence,
+        facts=(*context.sources.evidence.facts, OnboardingFact("wkn", "TST001", context.source)),
+        documents=(OnboardingDocument(context.source, b"synthetic"),),
+    )
+    preview = await context.service.prepare(context.workspace, wkn="tst001")
+    assert preview.isin == synthetic_isin(1)
+    assert fields(preview)["wkn"].proposed_value == "TST001"
+    assert preview.can_confirm
+    assert context.sources.calls == 1
+    assert not context.sync.scalar(select(WarrantModel))
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize("printed", [None, "OTHER1", "TST001"])
+async def test_check_digit_alone_or_wrong_or_unbacked_wkn_is_never_an_identity(context, printed):
+    if printed:
+        context.sources.evidence = replace(
+            context.sources.evidence,
+            facts=(*context.sources.evidence.facts, OnboardingFact("wkn", printed, context.source)),
+            documents=(
+                (OnboardingDocument(context.source, b"wrong"),) if printed != "TST001" else ()
+            ),
+        )
+    with pytest.raises(ApplicationError) as caught:
+        await context.service.prepare(context.workspace, wkn="TST001")
+    assert caught.value.code == "WARRANT_WKN_UNVERIFIED"
+    assert not context.sync.scalar(select(WarrantOnboardingProposalModel))
+
+
+@pytest.mark.asyncio
+async def test_wkn_uses_existing_workspace_identity_and_rejects_mixed_inputs(context):
+    result = await confirm(context, await prepare(context))
+    stored = context.sync.get(WarrantModel, result.product_id)
+    stored.wkn = "LOCAL1"
+    context.sync.commit()
+    preview = await context.service.prepare(context.workspace, wkn="LOCAL1")
+    assert preview.existing_product_id == result.product_id
+    assert preview.isin == synthetic_isin(1)
+    for invalid in ({"isin": preview.isin}, {"import_row_id": uuid4()}):
+        with pytest.raises(ApplicationError) as caught:
+            await context.service.prepare(context.workspace, wkn="LOCAL1", **invalid)
+        assert caught.value.code == "WARRANT_WKN_INVALID"
+    assert context.sources.calls == 2

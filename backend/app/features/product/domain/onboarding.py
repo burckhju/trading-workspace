@@ -59,6 +59,7 @@ class OnboardingEvidence:
     listings: tuple[OnboardingListing, ...] = ()
     issues: tuple[str, ...] = ()
     readiness: OnboardingReadiness | None = None
+    requested_wkn: str | None = None
 
 
 @dataclass(frozen=True, slots=True)

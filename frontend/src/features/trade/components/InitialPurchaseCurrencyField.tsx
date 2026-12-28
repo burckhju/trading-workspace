@@ -1,15 +1,19 @@
+import type { CaptureValidation } from '../services/useCaptureValidation';
 import { useId } from 'react';
 
 import type { useInitialPurchaseCurrency } from '../services/useInitialPurchaseCurrency';
 
 export function InitialPurchaseCurrencyField({
   currency,
+  validation,
   disabled = false,
 }: {
   currency: ReturnType<typeof useInitialPurchaseCurrency>;
+  validation?: CaptureValidation;
   disabled?: boolean;
 }) {
   const id = useId();
+  const issue = validation?.field('currency_confirmation');
   const evidence = currency.resolution?.evidence ?? [];
   return (
     <fieldset disabled={disabled} className="mt-4 space-y-3 rounded-lg border border-slate-700 p-3">
@@ -45,6 +49,7 @@ export function InitialPurchaseCurrencyField({
           Ausführungswährung (Code)
           <input
             id={`${id}-code`}
+            aria-label="Ausführungswährung (Code)"
             value={currency.draft.code}
             onFocus={currency.beginCodeInput}
             onBlur={currency.endCodeInput}
@@ -53,21 +58,28 @@ export function InitialPurchaseCurrencyField({
             autoCapitalize="characters"
             autoComplete="off"
             spellCheck={false}
-            aria-describedby={`${id}-help`}
+            aria-invalid={Boolean(issue?.message)}
+            aria-describedby={issue?.message ? issue.errorId : `${id}-help`}
             placeholder="z. B. EUR"
             className="mt-1 block w-full rounded border border-slate-700 bg-slate-950 p-2"
           />
+          {issue?.message}
         </label>
-        <label className="block text-sm" htmlFor={`${id}-note`}>
-          Beleg / Erläuterung (optional)
-          <input
-            id={`${id}-note`}
-            value={currency.draft.note}
-            maxLength={1000}
-            onChange={(event) => currency.setNote(event.target.value)}
-            className="mt-1 block w-full rounded border border-slate-700 bg-slate-950 p-2"
-          />
-        </label>
+        <details>
+          <summary className="cursor-pointer text-sm text-sky-200">
+            {currency.draft.note ? 'Belegnotiz ändern' : 'Belegnotiz ergänzen'}
+          </summary>
+          <label className="block text-sm" htmlFor={`${id}-note`}>
+            Beleg / Erläuterung (optional)
+            <input
+              id={`${id}-note`}
+              value={currency.draft.note}
+              maxLength={1000}
+              onChange={(event) => currency.setNote(event.target.value)}
+              className="mt-1 block w-full rounded border border-slate-700 bg-slate-950 p-2"
+            />
+          </label>
+        </details>
       </div>
       {currency.issue && (
         <button

@@ -6,7 +6,7 @@ import { Link, UNSAFE_DataRouterContext, useNavigate, useSearchParams } from 're
 import { MarketApiError } from '../../market/services/http';
 import { PendingNavigationGuard } from '../../../components/PendingNavigationGuard';
 import { TradePlanContentForm } from '../forms/TradePlanContentForm';
-import { useRulePriceAxes } from '../forms/useRulePriceAxes';
+import { primaryCurrency, useRulePriceAxes } from '../forms/useRulePriceAxes';
 import { applySharedRuleBinding, createEmptyTradePlanContent } from '../forms/content';
 import type { PriceBinding } from '../../trade/types/api';
 import { tradePlanApiClient } from '../services/client';
@@ -68,6 +68,16 @@ function CreateTradePlanForm() {
     void loadTradePlanOrigin(new URLSearchParams(contextKey), controller.signal)
       .then((resolved) => {
         if (controller.signal.aborted) return;
+        if (resolved?.type === 'MANUAL') {
+          const currency = primaryCurrency(resolved.underlying);
+          if (currency && !humanEdited.current) {
+            initializedCurrency.current = currency;
+            setContent((current) => ({ ...current, entry: { ...current.entry, currency } }));
+            setCurrencyHint(
+              'Einstiegswährung aus der aktiven Hauptnotierung des Basiswerts. Bei Bedarf ändern.',
+            );
+          }
+        }
         setOrigin(resolved);
         setWarrantId(resolved?.warrants.length === 1 ? resolved.warrants[0].id : '');
       })
@@ -296,6 +306,14 @@ function CreateTradePlanForm() {
             </details>
           </section>
           <form
+            onInvalid={(event) => {
+              event.preventDefault();
+              if (event.target instanceof HTMLElement) {
+                const details = event.target.closest('details');
+                if (details) details.open = true;
+              }
+              setMessage('Bitte die markierten Planangaben prüfen. Der Entwurf bleibt erhalten.');
+            }}
             onSubmit={(event) => void createPlan(event)}
             className="space-y-5 rounded-xl border border-slate-800 p-5"
           >

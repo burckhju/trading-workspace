@@ -76,7 +76,7 @@ test("two warrants on one underlying retain independent plans through purchase c
     await page
       .getByLabel("Handelsidee und Begründung")
       .fill(warrant.display_name);
-    await page.getByLabel("Währung", { exact: true }).fill("EUR");
+    await expect(page.getByLabel("Währung", { exact: true })).toHaveValue("EUR");
     await page.getByLabel("Einstiegspreis").fill(String(4 + index));
     await page.getByLabel("Technischer Stop").fill("3");
     await page.getByLabel("Kursziel 1", { exact: true }).fill("8");

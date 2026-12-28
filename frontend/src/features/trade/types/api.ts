@@ -283,6 +283,7 @@ export interface TradeManagementStateResponse {
 }
 
 export interface TradeTimelineEntryResponse {
+  execution_venue_mic?: string | null;
   currency_confirmation?: ExecutionCurrencyConfirmation | null;
   currency_resolution?: ExecutionCurrencyResolution | null;
   price_binding?: PriceBinding | null;

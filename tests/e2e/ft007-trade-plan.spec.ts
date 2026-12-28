@@ -108,6 +108,7 @@ async function fillCommonPlan(page: Page) {
     .getByLabel("Invalidierungsregel", { exact: true })
     .fill("Close below support");
   await page.getByLabel("Kursziel 1", { exact: true }).fill("110");
+  await page.getByText("Begründung zu Ziel 1", { exact: true }).click();
   await page.getByLabel("Zielbegründung 1").fill("Prior high");
   await page.getByLabel("Risikoannahme").fill("Breakout failure");
   await page.getByText("Weitere Risikoangaben", { exact: true }).click();

@@ -1,3 +1,4 @@
+import { useCaptureValidation } from '../../trade/services/useCaptureValidation';
 import { describeFormError } from '../../../shared/notices/formError';
 import { ActionFeedback } from '../../../shared/notices/ActionFeedback';
 import { FormEvent, useCallback, useContext, useEffect, useMemo, useRef, useState } from 'react';
@@ -22,7 +23,7 @@ import {
 } from '../../trade/services/capture';
 import { MarketApiError } from '../../market/services/http';
 import { tradeManagementApiClient } from '../../trade/services/client';
-import type { InitialPurchaseResponse } from '../../trade/types/api';
+import type { InitialPurchaseResponse, PriceBinding } from '../../trade/types/api';
 import { selectionRepairUrl } from '../../product/services/selectionRepairContext';
 import { SelectionProductIdentity } from '../components/SelectionProductIdentity';
 import { PurchaseProductDetails } from '../components/PurchaseProductDetails';
@@ -45,6 +46,17 @@ import type {
   ProductSelectionRunDetailResponse,
   ProductSelectionRunSummaryResponse,
 } from '../types/api';
+
+function planThreshold(price: string | null, binding: PriceBinding | undefined | null) {
+  if (!price) return 'kein Preis hinterlegt';
+  if (!binding) return price + ' (Kursbezug ungeklärt)';
+  return (
+    price +
+    ' ' +
+    binding.currency +
+    (binding.basis === 'WARRANT' ? ' am Optionsschein' : ' am Basiswert')
+  );
+}
 
 const eligibilityLabels: Record<EligibilityStatus, string> = {
   ELIGIBLE: 'Geeignet',
@@ -299,6 +311,7 @@ export function ProductSelectionPage() {
   const [purchaseDate, setPurchaseDate] = useState(initialPurchaseDate.current);
   const [purchaseTime, setPurchaseTime] = useState('');
   const [existingTradeId, setExistingTradeId] = useState<string | null>(null);
+  const purchaseIssues = useCaptureValidation();
   const purchaseLock = useRef(false);
   const [purchase, setPurchase] = useState<InitialPurchaseResponse | null>(null);
 
@@ -347,12 +360,9 @@ export function ProductSelectionPage() {
   // currency-unknown booking. An explicit manual entry remains possible.
   const waitingForPurchaseCurrency =
     currency.loading && !/^[A-Z]{3}$/.test(currency.draft.code.trim().toUpperCase());
-  const purchaseBlockReason =
-    !purchaseQuantity.trim() || !purchasePrice.trim()
-      ? 'Bitte Kaufmenge und tatsächlichen Kaufpreis angeben.'
-      : waitingForPurchaseCurrency
-        ? 'Der Währungsvorschlag wird noch geprüft. Alternativ die tatsächliche Währung eingeben.'
-        : null;
+  const purchaseBlockReason = waitingForPurchaseCurrency
+    ? 'Der Währungsvorschlag wird noch geprüft. Alternativ die tatsächliche Währung eingeben.'
+    : null;
 
   useEffect(() => {
     mounted.current = true;
@@ -700,7 +710,18 @@ export function ProductSelectionPage() {
     )
       return;
     const quantity = Number(purchaseQuantity);
-    if (!Number.isInteger(quantity) || quantity <= 0 || purchasePrice.trim() === '') return;
+    const problem = purchaseIssues.validate({
+      quantity,
+      price: purchasePrice,
+      date: purchaseDate,
+      time: purchaseTime,
+      currency: currency.draft,
+      requireCurrency: true,
+    });
+    if (problem) {
+      setMessage(problem);
+      return;
+    }
 
     const key = contextKey;
     interactionLock.current = true;
@@ -745,6 +766,7 @@ export function ProductSelectionPage() {
         `Kauf wurde erfasst. Trade ${tradeReference(created.trade.id)} und offene Position wurden erstellt.`,
       );
     } catch (error: unknown) {
+      purchaseIssues.report(error);
       if (!isCurrent(key)) return;
       if (error instanceof MarketApiError && error.response.code === 'OPEN_TRADE_EXISTS') {
         const id = error.response.details.find(
@@ -902,9 +924,23 @@ export function ProductSelectionPage() {
             >
               Gebundene Planversion ansehen
             </Link>
+            <p className="text-sm">
+              Planwerte · Stop{' '}
+              {planThreshold(
+                context.version.invalidation.stop_price,
+                context.version.invalidation.price_binding,
+              )}
+              {' · '}Ziel 1{' '}
+              {planThreshold(
+                context.version.targets[0]?.price ?? null,
+                context.version.targets[0]?.price_binding,
+              )}
+            </p>
             <div id="purchase">
               {!purchase ? (
                 <form
+                  noValidate
+                  onInput={purchaseIssues.clear}
                   onSubmit={(event) => void recordPurchase(event)}
                   className="mt-5 rounded-lg border border-slate-700 bg-slate-950/50 p-4"
                 >
@@ -923,6 +959,7 @@ export function ProductSelectionPage() {
                       </p>
                     )}
                     <ExecutionDateInput
+                      validation={purchaseIssues}
                       label="Kaufdatum"
                       date={purchaseDate}
                       time={purchaseTime}
@@ -938,6 +975,7 @@ export function ProductSelectionPage() {
                         <span className="text-slate-400">Kaufmenge</span>
                         <input
                           aria-label="Kaufmenge"
+                          {...purchaseIssues.field('quantity').input}
                           type="number"
                           min="1"
                           step="1"
@@ -946,11 +984,13 @@ export function ProductSelectionPage() {
                           onChange={(event) => setPurchaseQuantity(event.target.value)}
                           className="mt-1 w-full rounded-lg border border-slate-700 bg-slate-950 p-2"
                         />
+                        {purchaseIssues.field('quantity').message}
                       </label>
                       <label className="text-sm">
                         <span className="text-slate-400">Tatsächlicher Kaufpreis je Einheit</span>
                         <input
                           aria-label="Kaufpreis"
+                          {...purchaseIssues.field('price_per_unit').input}
                           inputMode="decimal"
                           required
                           value={purchasePrice}
@@ -958,9 +998,14 @@ export function ProductSelectionPage() {
                           placeholder="z. B. 2,35"
                           className="mt-1 w-full rounded-lg border border-slate-700 bg-slate-950 p-2"
                         />
+                        {purchaseIssues.field('price_per_unit').message}
                       </label>
                     </div>
-                    <InitialPurchaseCurrencyField currency={currency} disabled={busy} />
+                    <InitialPurchaseCurrencyField
+                      validation={purchaseIssues}
+                      currency={currency}
+                      disabled={busy}
+                    />
                     {!busy && purchaseBlockReason && (
                       <p
                         id="purchase-blocked"

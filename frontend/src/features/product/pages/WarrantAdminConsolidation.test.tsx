@@ -258,7 +258,7 @@ describe('catalogue route context', () => {
     render(<RouterProvider router={router} />);
     await screen.findByText('Keine Optionsscheine vorhanden.');
     fireEvent.click(screen.getByRole('button', { name: 'Neues Produkt' }));
-    fireEvent.change(screen.getByLabelText('ISIN des Optionsscheins'), {
+    fireEvent.change(screen.getByLabelText('ISIN oder WKN des Optionsscheins'), {
       target: { value: 'DE000SYN0013' },
     });
     fireEvent.click(screen.getByRole('button', { name: 'Daten zur ISIN vorbereiten' }));
