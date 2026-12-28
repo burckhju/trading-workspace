@@ -8,14 +8,15 @@ import os
 from datetime import UTC, date, datetime, timedelta
 from decimal import Decimal
 from http.client import HTTPSConnection
+from itertools import pairwise
 from pathlib import Path
 from urllib.parse import urlencode
 
 # Stable identifiers of the eleven Select Sector SPDRs in the workspace's US pilot.
 SECTORS = dict(
     zip(
-        "10 15 20 25 30 35 40 45 50 55 60".split(),
-        "XLE XLB XLI XLY XLP XLV XLF XLK XLC XLU XLRE".split(),
+        ["10", "15", "20", "25", "30", "35", "40", "45", "50", "55", "60"],
+        ["XLE", "XLB", "XLI", "XLY", "XLP", "XLV", "XLF", "XLK", "XLC", "XLU", "XLRE"],
         strict=True,
     )
 )
@@ -79,7 +80,7 @@ def flow_rows(code, ticker, rows, sessions, known_at):
             raise ValueError(f"{ticker}: Mehrdeutige Revision am {file_date}.")
         if previous is None or file_date > previous[0]:
             latest[effective] = (file_date, row)
-    for prior, current in zip(sessions, sessions[1:]):
+    for prior, current in pairwise(sessions):
         if current not in latest:
             continue
         file_date, row = latest[current]
