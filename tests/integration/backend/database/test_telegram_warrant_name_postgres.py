@@ -92,6 +92,7 @@ async def test_warrant_names_survive_persistence_retry_and_do_not_mix_products(
                 isin=s.warrant_isin,
                 currency="EUR",
                 monitoring_usable=True,
+                trading_status="OPEN",
                 bid=Decimal(observed),
                 max_quote_age_seconds=300,
                 reference_price=Decimal(observed),
