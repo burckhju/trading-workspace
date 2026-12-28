@@ -38,7 +38,12 @@ from app.features.market_data.persistence.quote_identity import (
 )
 from app.features.market_data.service.errors import MarketDataError, MarketDataRateLimitError
 from app.features.market_data.service.gettex_discovery import discover_gettex_route
-from app.features.market_data.service.held_stocks import HeldStockDiscovery
+from app.features.market_data.service.held_stocks import (
+    HeldStockDiscovery,
+    held_import_issue,
+    stock_catalog_proof,
+    valid_eod_dates,
+)
 from app.features.market_data.service.issuer_discovery import discover_issuer_route
 from app.features.market_data.service.quote_suitability import (
     assess_indicative_rule_quote,
@@ -685,6 +690,8 @@ class MarketDataRefreshRuntime:
                 # closed day. Other source lanes and master-data jobs continue.
                 retry_delay = max(retry_delay, 3600)
                 details["retry_after_seconds"] = retry_delay
+            if status == "DEFERRED" and details.get("reason") == "EODHD_HELD_IMPORT_RECENT":
+                retry_delay = details["retry_after_seconds"]
             success_at = (
                 datetime.now(UTC) if status == "AVAILABLE" else previous.get("last_success_at")
             )
@@ -1316,19 +1323,75 @@ class MarketDataRefreshRuntime:
                     ProviderInstrumentMappingModel.provider == MarketDataProvider.EODHD,
                 )
             )
-            last_day = await session.scalar(
-                select(func.max(DailyPriceModel.trading_date)).where(
-                    DailyPriceModel.workspace_id == self.workspace_id,
-                    DailyPriceModel.listing_id == item.listing_id,
+            if (
+                mapping is None
+                or mapping.status != MappingStatus.ACTIVE
+                or mapping.validated_at is None
+            ):
+                return {
+                    "status": "BLOCKED",
+                    "reason": "VALIDATED_EODHD_MAPPING_REQUIRED",
+                }
+            proof = stock_catalog_proof(mapping.validation_message)
+            if proof is not None and not proof.requires_opt_in(
+                held=item.held, general_enabled=self.settings.auto_configure
+            ):
+                proof = None
+            if proof is not None:
+                if not self.settings.held_eodhd_enabled or not item.held:
+                    return {
+                        "status": "BLOCKED",
+                        "reason": "HELD_STOCK_DISCOVERY_DISABLED",
+                    }
+                issue = await held_import_issue(
+                    session,
+                    self.workspace_id,
+                    mapping,
+                    stock_id=item.id,
+                    isin=item.isin,
+                    proof=proof,
                 )
+                if issue:
+                    return {"status": "BLOCKED", "reason": issue}
+            now = datetime.now(UTC)
+            dates = valid_eod_dates(mapping, now)
+            if proof is not None:
+                # A restart loses the monotonic timer. Only a valid receipt for
+                # this mapping since validation can defer the next request.
+                received = await session.scalar(
+                    dates.with_only_columns(func.max(DailyPriceModel.retrieved_at))
+                )
+                if received is not None and received >= mapping.validated_at:
+                    age = (now - received).total_seconds()
+                    remaining = self.settings.underlyings_interval_seconds - age
+                    if remaining > 0:
+                        return {
+                            "status": "DEFERRED",
+                            "reason": "EODHD_HELD_IMPORT_RECENT",
+                            "retry_after_seconds": remaining,
+                            "execution_usable": False,
+                        }
+            last_day = await session.scalar(
+                dates.order_by(DailyPriceModel.trading_date.desc()).limit(1)
             )
-        if (
-            mapping is None
-            or mapping.status != MappingStatus.ACTIVE
-            or mapping.validated_at is None
-        ):
-            return {"status": "BLOCKED", "reason": "VALIDATED_EODHD_MAPPING_REQUIRED"}
         await self._pace_underlying()
+        if proof is not None:
+            issue = await self._held_stocks.import_issue(self.container)
+            if issue:
+                return {"status": "BLOCKED", "reason": issue}
+            # Pacing and checking the account both yield to other tasks. Recheck
+            # the position, original proof and mapping version in a fresh snapshot.
+            async with self.container.database.session_context() as session:
+                issue = await held_import_issue(
+                    session,
+                    self.workspace_id,
+                    mapping,
+                    stock_id=item.id,
+                    isin=item.isin,
+                    proof=proof,
+                )
+            if issue or not self.settings.held_eodhd_enabled:
+                return {"status": "BLOCKED", "reason": issue or "HELD_STOCK_DISCOVERY_DISABLED"}
         end = datetime.now(UTC).date() - timedelta(days=1)
         start = (
             max(end - timedelta(days=400), last_day - timedelta(days=7))
