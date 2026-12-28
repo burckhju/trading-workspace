@@ -2,7 +2,7 @@
 
 ## Alt-PR-Bereinigung · 27.12.2026
 
-Der aktuelle Auftrag erlaubt die eigenständige Prüfung, gezielte Sicherung,
+Der damalige Auftrag erlaubte die eigenständige Prüfung, gezielte Sicherung,
 Schließung überholter PRs und Merge neuer kleiner Änderungen bei vollständig
 grünen Prüfungen. Die [Entscheidung je Alt-PR](#pr-abgleich) ist gegen
 `e97b0b12825c98d44fd566e070205df55ea8cf24` / v1.5.76 geprüft. Sie ersetzt die
@@ -14,8 +14,10 @@ Der laufende Auftrag zur Wochenend-Kursversorgung wird nicht neu priorisiert.
 
 ## P0 und P1 · Sieben Prüfaufträge vom 28.12.2026
 
-**Stand der Freigabe.** Alle sieben Umfänge wurden in einem gemeinsamen
-Entwurf geprüft. Die Abnahme am realen Bestand steht aus. Frühere
+**Stand der Freigabe.** Alle sieben Umfänge sind in
+[Entwurf #431](https://github.com/burckhju/trading-workspace/pull/431)
+zusammengeführt. Der Abgleich mit Main ergab keinen Konflikt. Die Abnahme
+am realen Bestand und die Freigabe stehen aus. Frühere
 Freigaben anderer Lieferungen gelten nur für deren damaligen Umfang.
 Eine persönliche Wahl des Verkaufsplatzes erfolgt erst bei der Ausführung
 in der Bank-App. Ein vorhandener Beleg kann einen bestimmten Platz benennen.
@@ -51,6 +53,12 @@ ausstehenden lokalen Beleg.
 **Geltung der Belege.** Die Testgruppen überschneiden sich. Die Zahlen
 werden nicht addiert. Im isolierten Lauf mit #426 (`aca9d331`) und #427
 (`8322aa2a`) bestanden zusätzlich 108 gezielte Kompatibilitätsprüfungen.
+Auch mit dem aktualisierten #427 (`60c7af82`) bestanden alle 108 Fälle.
+Ruff, Black, mypy, TypeScript, ESLint, Prettier und neun lokale Prüfungen
+zur Tagvergabe waren grün. Der lokale Vitest-Gesamtlauf wurde bei hoher
+Speicherlast abgebrochen. Die betroffene Diagrammdatei bestand anschließend
+alle 24 Tests. Für den Gesamtstand sind die Prüfungen am jeweiligen PR-Head
+maßgeblich.
 #426 bleibt für die ausführliche Produkt- und Kalenderdiagnose zuständig,
 #427 für den Originalzeitpunkt des Geldkurses. #423, #424, #428, #429 und
 #430 bleiben eigene PRs. #430 verwendet dieselben Planzeitmodule wie #425.
@@ -80,7 +88,11 @@ letzte V2-Auswertung steht je Position getrennt neben der passiven
 FWB-Importabdeckung. Ein EUR-Kurs ersetzt keinen USD- oder CHF-Beleg.
 Ein Aktien-EOD belegt weder Optionsschein-BID noch Ausführung.
 
-**Vor einer Freigabe** die dann aktuellen P0-Stände und Main abgleichen.
+**Integration.** Der [Vergleich ohne die vier P0-Patches](https://github.com/burckhju/trading-workspace/compare/7a73dfd50218ccd44e8d2e886f814a9043d724aa..da56915a980f3e3dd9a76b91e6d280f98910ee7b)
+führt bis zum geprüften Softwarestand. Die darauffolgenden Commits
+ändern nur dieses Backlog. Das separate Delta wurde im temporären Index
+auf den kombinierten P0-Stand angewandt. Der resultierende Git-Baum war
+identisch. Vor einer Freigabe die dann aktuellen P0-Stände und Main abgleichen.
 Bei vorgezogener Einzelintegration von #421, #422 oder #425 müssen die
 überlappenden Patches aus dem Prüfstand entfernt und die Prüfungen
 erneuert werden. Erst vollständige grüne CI, konfliktfreier aktueller
