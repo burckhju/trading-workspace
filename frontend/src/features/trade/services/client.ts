@@ -154,7 +154,7 @@ export const tradeManagementApiClient = {
   ): Promise<ProductPositionValuationResponse> =>
     requestJson<ProductPositionValuationResponse>(
       `${monitoringUrl}/trades/${encodeURIComponent(tradeId)}/product-valuation`,
-      { signal },
+      { signal, headers: { 'X-Display-Reference': 'true' } },
     ),
 
   sell: async (tradeId: string, request: SaleRequest): Promise<SaleResponse> => {

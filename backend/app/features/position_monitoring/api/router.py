@@ -1,7 +1,7 @@
 from typing import Annotated
 from uuid import UUID
 
-from fastapi import APIRouter, Depends, HTTPException, Request, status
+from fastapi import APIRouter, Depends, Header, HTTPException, Request, status
 
 from app.core.di import ApplicationContainer, get_container
 from app.features.market_data.domain.enums import MarketDataProvider
@@ -347,6 +347,7 @@ async def get_trade_product_valuation(
     container: Annotated[ApplicationContainer, Depends(get_container)],
     quote_source: MarketDataProvider | None = None,
     quote_listing_id: UUID | None = None,
+    display_reference: Annotated[bool, Header(alias="X-Display-Reference")] = False,
 ) -> ProductPositionValuationResponse:
     """Return typed, transparent held-product valuation and analysis reference data."""
 
@@ -364,6 +365,16 @@ async def get_trade_product_valuation(
         quote_source=quote_source.value if quote_source is not None else None,
         quote_listing_id=quote_listing_id,
     )
+    if (
+        display_reference
+        and quote_source is None
+        and container.settings.market_data.sparcero.configured
+    ):
+        from app.features.position_monitoring.service.sparcero_valuation import (
+            with_sparcero_reference,
+        )
+
+        value = await with_sparcero_reference(container.database, value)
     if value is None:
         raise HTTPException(
             status_code=status.HTTP_404_NOT_FOUND,

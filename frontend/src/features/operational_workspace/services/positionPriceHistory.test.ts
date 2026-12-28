@@ -12,11 +12,12 @@ it('reads all stored history by default and passes bounded windows and cancellat
   expect(await readPositionPriceHistory('trade/a', 'position-1', 'all', signal)).toBe(report);
   expect(requestJson).toHaveBeenLastCalledWith(
     expect.stringMatching(/\/trade-position\/trades\/trade%2Fa\/price-history$/),
-    { signal },
+    { signal, headers: { 'X-Display-Reference': 'true' } },
   );
   await readPositionPriceHistory('trade/a', 'position-1', '31', signal);
   expect(requestJson).toHaveBeenLastCalledWith(expect.stringMatching(/price-history\?days=31$/), {
     signal,
+    headers: { 'X-Display-Reference': 'true' },
   });
 });
 

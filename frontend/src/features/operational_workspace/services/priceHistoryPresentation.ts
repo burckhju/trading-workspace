@@ -54,6 +54,7 @@ export function priceHistoryLabel(code: string): string {
 
 export function historyProvider(provider: string): string {
   const names: Record<string, string> = {
+    SPARCERO: 'Data by Sparcero',
     VONTOBEL_MARKETS: 'Vontobel Markets',
     JPMORGAN: 'J.P. Morgan',
     MORGAN_STANLEY: 'Morgan Stanley',
@@ -66,6 +67,7 @@ export function historyProvider(provider: string): string {
 
 export function historySourceMode(mode: string | null): string {
   const modes: Record<string, string> = {
+    POST_TRADE_REFERENCE_ONLY: 'Historischer Handelsumsatz · nur Bewertung',
     DELAYED: 'Zeitverzögerte Quelle (DELAYED)',
     REALTIME: 'Echtzeitquelle bei Erfassung (REALTIME)',
     OFFICIAL_WEBSITE: 'Offizielle Website (OFFICIAL_WEBSITE)',

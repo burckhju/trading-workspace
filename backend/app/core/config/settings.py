@@ -229,9 +229,53 @@ class MarketDataRefreshSettings(BaseModel):
         )
 
 
+class SparceroSettings(BaseModel):
+    """Opt-in EU/UK post-trade valuation only (no subscription or BID rights).
+
+    Deployments that seal Compose may use a private opt-in file in the existing
+    read-only market-data mount. No new environment variable or mount is needed.
+    """
+
+    enabled: bool = False
+    api_key: SecretStr | None = None
+    key_file: str = "/var/lib/trading-workspace/xstu/.sparcero-api-key"
+    timeout_seconds: Annotated[float, Field(gt=0, le=60)] = 20.0
+
+    def resolve_key(self) -> SecretStr | None:
+        import os
+        import stat
+
+        if self.enabled and self.api_key is not None:
+            value = self.api_key.get_secret_value().strip()
+            return SecretStr(value) if value else None
+        # Creating this private file is the explicit opt-in in managed Linux.
+        try:
+            fd = os.open(self.key_file, os.O_RDONLY | os.O_NOFOLLOW | os.O_NONBLOCK)
+            with os.fdopen(fd, "rb") as handle:
+                info = os.fstat(handle.fileno())
+                if (
+                    not stat.S_ISREG(info.st_mode)
+                    or info.st_mode & 0o077
+                    or info.st_uid != os.geteuid()
+                    or info.st_size > 1024
+                ):
+                    return None
+                value = handle.read(1025).decode("utf-8").strip()
+                if not value or len(value) > 1024 or any(c.isspace() for c in value):
+                    return None
+                return SecretStr(value)
+        except (OSError, UnicodeError):
+            return None
+
+    @property
+    def configured(self) -> bool:
+        return self.resolve_key() is not None
+
+
 class MarketDataSettings(BaseModel):
     """Settings for market-data infrastructure and providers."""
 
+    sparcero: SparceroSettings = Field(default_factory=SparceroSettings)
     eodhd: EodhdSettings = Field(default_factory=EodhdSettings)
     vontobel_markets: VontobelMarketsSettings = Field(default_factory=VontobelMarketsSettings)
     jpmorgan: JPMorganSettings = Field(default_factory=JPMorganSettings)

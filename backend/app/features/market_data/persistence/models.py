@@ -409,3 +409,52 @@ class DailyPriceModel(Base):
     price_type: Mapped[PriceType] = mapped_column(_enum(PriceType, length=20), nullable=False)
     created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), nullable=False)
     updated_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), nullable=False)
+
+
+class SparceroObservationModel(Base):
+    """Post-trade evidence only; never a provider mapping, BID or quote sample."""
+
+    __tablename__ = "sparcero_trade_observations"
+    __table_args__ = (
+        UniqueConstraint(
+            "workspace_id",
+            "warrant_id",
+            "isin",
+            "venue_mic",
+            "currency",
+            "observed_at",
+            "price_kind",
+            name="uq_sparcero_trade_observation",
+        ),
+        CheckConstraint("price > 0", name="sparcero_price_positive"),
+        CheckConstraint("observed_at <= retrieved_at", name="sparcero_time_order"),
+        CheckConstraint(
+            "price_kind IN ('LAST_TRADE', 'PREVIOUS_CLOSE')", name="sparcero_price_kind"
+        ),
+        Index("ix_sparcero_observation_warrant_time", "workspace_id", "warrant_id", "observed_at"),
+    )
+    id: Mapped[UUID] = mapped_column(primary_key=True)
+    workspace_id: Mapped[UUID] = mapped_column(ForeignKey("workspaces.id", ondelete="RESTRICT"))
+    warrant_id: Mapped[UUID] = mapped_column(ForeignKey("warrants.id", ondelete="RESTRICT"))
+    isin: Mapped[str] = mapped_column(String(12), nullable=False)
+    venue_mic: Mapped[str] = mapped_column(String(4), nullable=False)
+    currency: Mapped[str] = mapped_column(String(3), nullable=False)
+    price_kind: Mapped[str] = mapped_column(String(20), nullable=False)
+    price: Mapped[Decimal] = mapped_column(Numeric(24, 10), nullable=False)
+    observed_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), nullable=False)
+    retrieved_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), nullable=False)
+
+
+class SparceroPollSlotModel(Base):
+    """Durable claim prevents extra scheduled batches across process restarts."""
+
+    __tablename__ = "sparcero_poll_slots"
+    trading_date: Mapped[date] = mapped_column(Date, primary_key=True)
+    slot: Mapped[int] = mapped_column(Integer, primary_key=True)
+    claimed_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), nullable=False)
+    status: Mapped[str] = mapped_column(String(32), nullable=False)
+    completed_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
+    instruments_requested: Mapped[int] = mapped_column(Integer, nullable=False, default=0)
+    instruments_observed: Mapped[int] = mapped_column(Integer, nullable=False, default=0)
+    recent_observed: Mapped[int] = mapped_column(Integer, nullable=False, default=0)
+    historical_observed: Mapped[int] = mapped_column(Integer, nullable=False, default=0)
