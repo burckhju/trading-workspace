@@ -28,9 +28,7 @@ ACCOUNT = {
 
 
 def runtime(monkeypatch):
-    container, session, adapter, admin, underlying, venue, workspace, listing_id = setup(
-        monkeypatch
-    )
+    container, session, adapter, admin, underlying, venue, workspace, _ = setup(monkeypatch)
     listing = next(session.scalar.side_effect)
     listing.is_primary = True
     underlying.id = listing.underlying_id

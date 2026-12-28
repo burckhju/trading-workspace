@@ -440,10 +440,8 @@ function discoveryReason(reason: string): string | null {
       'Die Suche pausiert nach einem Anbieterfehler. Der Dienst versucht es später erneut.',
     EODHD_HELD_STOCK_IDENTITY_CONFLICT:
       'Die EODHD-Daten widersprechen der ISIN, Währung oder Börse der Hauptnotierung.',
-    EODHD_ISIN_NOT_FOUND_ON_VENUE:
-      'EODHD konnte die ISIN auf diesem Handelsplatz nicht belegen.',
-    EODHD_STOCK_IDENTITY_AMBIGUOUS:
-      'Die Katalogdaten sind mehrdeutig. Die Zuordnung bleibt offen.',
+    EODHD_ISIN_NOT_FOUND_ON_VENUE: 'EODHD konnte die ISIN an dieser Börse nicht belegen.',
+    EODHD_STOCK_IDENTITY_AMBIGUOUS: 'Mehrdeutige Katalogdaten. Die Zuordnung bleibt offen.',
     EXISTING_MAPPING_PRESERVED: 'Die vorhandene Zuordnung bleibt unverändert.',
     VALIDATED_EODHD_MAPPING_REQUIRED:
       'Der Tagesschlusskurs benötigt eine geprüfte EODHD-Zuordnung für diese Notierung.',
