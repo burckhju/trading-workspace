@@ -4,6 +4,8 @@ Trading Workspace unterstützt einen benutzergesteuerten Tradingprozess: Referen
 
 ## Softwarestand und Planung
 
+Der [XSTU-2027-Originalkalender](docs/releases/V1.5.85-XSTU-2027-DEADLINE-CALENDAR.md) erweitert den bestehenden kursunabhängigen Produkttermin-Teilumfang nach kontrolliertem lokalem Originalimport. Er ersetzt weder die Produkttermine noch die ausdrückliche Exitwahl oder den instrumentbezogenen Handelsschluss.
+
 **Optionsschein bis zur ersten Kaufbuchung · v1.5.68 vorbereitet:** Die getrennten
 Änderungen aus #391 und #396 werden gegen den veröffentlichten Stand geprüft.
 Die manuelle Produktanlage findet vorhandene Basiswerte auch hinter der ersten

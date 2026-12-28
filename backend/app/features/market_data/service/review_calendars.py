@@ -121,44 +121,65 @@ async def read_calendar(
 XSTU_DAY_VERSION = "xstu-dates-2026-reviewed-20261118-v1"
 XSTU_DAY_URL = "https://www.boerse-stuttgart.de/media/wabiiobs/2026-07-21_bk_handelskalender_2026_aktualisierung_20260721.pdf"
 XSTU_DAY_SHA256 = "0426c32af27ae7c040f4ec15a50c5c483051ca97ee3215976982a5c3583ee717"
+XSTU_2027_DAY_VERSION = "xstu-dates-2027-reviewed-20261228-v1"
+XSTU_2027_DAY_URL = (
+    "https://www.boerse-stuttgart.de/media/elxjmi3e/2026-12-08_bk_handelskalender_2027_de.pdf"
+)
+XSTU_2027_DAY_SHA256 = "2c56aef711281052b2cc61d7ef0d20f4cbd377b831191ebec4672df2eb27c453"
 XSTU_IMPORT_VERIFICATION = "USER_SUPPLIED_ORIGINAL_NOT_INDEPENDENT_VERIFICATION"
 
 
-def _xstu_payload(source: str) -> dict[str, Any]:
+def _xstu_spec(year: int) -> tuple[str, str, str]:
+    if year == 2026:
+        return XSTU_DAY_VERSION, XSTU_DAY_URL, XSTU_DAY_SHA256
+    if year == 2027:
+        return XSTU_2027_DAY_VERSION, XSTU_2027_DAY_URL, XSTU_2027_DAY_SHA256
+    raise ValueError("REVIEW_CALENDAR_YEAR_UNSUPPORTED")
+
+
+def _xstu_payload(source: str, year: int = 2026) -> dict[str, Any]:
+    _, url, digest = _xstu_spec(year)
     return {
-        "days": xstu_day_rows(),
+        "days": xstu_day_rows(year),
         "precision": "DAY_ONLY",
         "verification": VERIFICATION,
-        "sources": [{"url": XSTU_DAY_URL, "sha256": XSTU_DAY_SHA256, "document_base64": source}],
+        "sources": [{"url": url, "sha256": digest, "document_base64": source}],
     }
 
 
+def _validate_xstu_original(row: ReviewCalendarModel, year: int) -> None:
+    version, url, digest = _xstu_spec(year)
+    sources = row.payload.get("sources")
+    if (
+        row.venue_mic != "XSTU"
+        or row.source_version != version
+        or row.payload.get("precision") != "DAY_ONLY"
+        or row.payload.get("verification") != VERIFICATION
+        or row.payload.get("days") != xstu_day_rows(year)
+        or not isinstance(sources, list)
+        or len(sources) != 1
+        or sources[0].get("url") != url
+        or sources[0].get("sha256") != digest
+    ):
+        raise ValueError("REVIEW_CALENDAR_STORED_INTEGRITY_FAILURE")
+
+
 async def _existing_xstu_original(
-    session: AsyncSession, *, workspace_id: UUID, now: datetime
+    session: AsyncSession, *, workspace_id: UUID, now: datetime, year: int = 2026
 ) -> ReviewCalendarModel | None:
+    version, _, _ = _xstu_spec(year)
     row = await read_calendar(
-        session, workspace_id=workspace_id, source_version=XSTU_DAY_VERSION, known_at=now
+        session, workspace_id=workspace_id, source_version=version, known_at=now
     )
     if row is not None:
-        sources = row.payload.get("sources")
-        if (
-            row.venue_mic != "XSTU"
-            or row.payload.get("precision") != "DAY_ONLY"
-            or row.payload.get("verification") != VERIFICATION
-            or row.payload.get("days") != xstu_day_rows()
-            or not isinstance(sources, list)
-            or len(sources) != 1
-            or sources[0].get("url") != XSTU_DAY_URL
-            or sources[0].get("sha256") != XSTU_DAY_SHA256
-        ):
-            raise ValueError("REVIEW_CALENDAR_STORED_INTEGRITY_FAILURE")
+        _validate_xstu_original(row, year)
         return row
     # A future-dated existing revision cannot be silently reused or replaced.
     if (
         await session.scalar(
             select(ReviewCalendarModel.id).where(
                 ReviewCalendarModel.workspace_id == workspace_id,
-                ReviewCalendarModel.source_version == XSTU_DAY_VERSION,
+                ReviewCalendarModel.source_version == version,
             )
         )
         is not None
@@ -185,12 +206,15 @@ async def import_xstu_day_calendar_original(
         raise ValueError("REVIEW_CALENDAR_KNOWLEDGE_TIME_INVALID")
     if not 0 < len(document) <= MAX_BYTES:
         raise ValueError("REVIEW_CALENDAR_SOURCE_SIZE_INVALID")
-    if hashlib.sha256(document).hexdigest() != XSTU_DAY_SHA256:
+    digest = hashlib.sha256(document).hexdigest()
+    year = 2027 if digest == XSTU_2027_DAY_SHA256 else 2026
+    version, url, expected_digest = _xstu_spec(year)
+    if digest != expected_digest:
         raise ValueError("REVIEW_CALENDAR_SOURCE_REVISION_CHANGED")
-    row = await _existing_xstu_original(session, workspace_id=workspace_id, now=now)
+    row = await _existing_xstu_original(session, workspace_id=workspace_id, now=now, year=year)
     outcome = "ALREADY_AVAILABLE" if row is not None else "READY_TO_IMPORT"
     if apply and row is None:
-        payload = _xstu_payload(base64.b64encode(document).decode("ascii"))
+        payload = _xstu_payload(base64.b64encode(document).decode("ascii"), year)
         payload["acquisition"] = {
             "method": "USER_SUPPLIED_ORIGINAL",
             "verification": XSTU_IMPORT_VERIFICATION,
@@ -203,7 +227,7 @@ async def import_xstu_day_calendar_original(
                 id=uuid4(),
                 workspace_id=workspace_id,
                 venue_mic="XSTU",
-                source_version=XSTU_DAY_VERSION,
+                source_version=version,
                 recorded_at=now,
                 payload=payload,
                 fingerprint=fingerprint(payload),
@@ -211,22 +235,22 @@ async def import_xstu_day_calendar_original(
             .on_conflict_do_nothing(index_elements=["workspace_id", "source_version"])
             .returning(ReviewCalendarModel.id)
         )
-        row = await _existing_xstu_original(session, workspace_id=workspace_id, now=now)
+        row = await _existing_xstu_original(session, workspace_id=workspace_id, now=now, year=year)
         if row is None:
             raise ValueError("REVIEW_CALENDAR_IMPORT_NOT_RECORDED")
         outcome = "IMPORTED" if inserted is not None else "ALREADY_AVAILABLE"
     return {
         "mode": "APPLY" if apply else "PREVIEW",
         "outcome": outcome,
-        "source_version": XSTU_DAY_VERSION,
-        "source_reference": XSTU_DAY_URL,
-        "document_sha256": XSTU_DAY_SHA256,
-        "coverage_start": "2026-01-01",
-        "coverage_end": "2026-12-31",
+        "source_version": version,
+        "source_reference": url,
+        "document_sha256": expected_digest,
+        "coverage_start": f"{year}-01-01",
+        "coverage_end": f"{year}-12-31",
         "precision": "DAY_ONLY",
         "verification": VERIFICATION,
         "local_import_verification": XSTU_IMPORT_VERIFICATION,
-        "stored_acquisition": row.payload.get("acquisition") if row is not None else None,
+        "stored_acquisition": (row.payload.get("acquisition") if row is not None else None),
         "provider_requests": False,
     }
 
@@ -265,17 +289,25 @@ async def read_review_deadline_calendar(
     listing_id: UUID,
     venue_mic: str,
     known_at: datetime,
+    relevant_on: date | None = None,
 ) -> ReviewDayCalendarRead:
-    row = (
-        await read_calendar(
-            session,
-            workspace_id=workspace_id,
-            source_version=XSTU_DAY_VERSION,
-            known_at=known_at,
-        )
-        if venue_mic == "XSTU"
-        else None
-    )
+    # Keep historical 2026 projections identical. A 2027 deadline may span
+    # both years, but only independently retained, exact originals qualify.
+    year = 2027 if relevant_on is not None and relevant_on.year == 2027 else 2026
+    rows: list[tuple[int, ReviewCalendarModel]] = []
+    if venue_mic == "XSTU":
+        for candidate in (2026, 2027) if year == 2027 else (2026,):
+            version, _, _ = _xstu_spec(candidate)
+            original = await read_calendar(
+                session,
+                workspace_id=workspace_id,
+                source_version=version,
+                known_at=known_at,
+            )
+            if original is not None:
+                _validate_xstu_original(original, candidate)
+                rows.append((candidate, original))
+    row = next((original for y, original in rows if y == year), None)
     actual = await session.scalar(
         select(WarrantListingModel.id)
         .join(
@@ -295,14 +327,31 @@ async def read_review_deadline_calendar(
         if actual is None
         else ("REVIEW_DAY_CALENDAR_MISSING",) if row is None else ()
     )
-    start, end = (date(2026, 1, 1), date(2026, 12, 31)) if row else (None, None)
+    start, end = (date(rows[0][0], 1, 1), date(year, 12, 31)) if row else (None, None)
     days = (
         tuple(
             ReviewDay(date.fromisoformat(d["session_date"]), d["status"])
-            for d in row.payload["days"]
+            for _, original in rows
+            for d in original.payload["days"]
         )
         if row
         else ()
+    )
+    # Preserve the old single-source fingerprint, bind every source when a
+    # cross-year range is used. The newest knowledge time covers all sources.
+    calendar_fingerprint = (
+        (row.fingerprint if row else None)
+        if len(rows) <= 1 or row is None
+        else fingerprint(
+            [
+                {
+                    "year": y,
+                    "revision_id": original.id,
+                    "fingerprint": original.fingerprint,
+                }
+                for y, original in rows
+            ]
+        )
     )
     return ReviewDayCalendarRead(
         workspace_id,
@@ -311,11 +360,11 @@ async def read_review_deadline_calendar(
         venue_mic,
         "Europe/Berlin",
         known_at,
-        row.recorded_at if row else None,
+        max(original.recorded_at for _, original in rows) if row else None,
         row.id if row else None,
         fingerprint(
             {
-                "calendar": row.fingerprint if row else None,
+                "calendar": calendar_fingerprint,
                 "listing_id": listing_id,
                 "reasons": reasons,
             }
@@ -326,22 +375,32 @@ async def read_review_deadline_calendar(
         start,
         end,
         days,
-        XSTU_DAY_URL if row else None,
+        _xstu_spec(year)[1] if row else None,
         start,
         end,
     )
 
 
-def xstu_day_rows() -> list[dict[str, str]]:
-    closed = {
-        date(2026, month, day)
-        for month, day in ((1, 1), (4, 3), (4, 6), (5, 1), (12, 24), (12, 25), (12, 31))
-    }
-    start = date(2026, 1, 1)
-    return [
-        {
-            "session_date": (day := start + timedelta(days=n)).isoformat(),
-            "status": "CLOSED" if day.weekday() >= 5 or day in closed else "SESSION",
-        }
-        for n in range(365)
-    ]
+def xstu_day_rows(year: int = 2026) -> list[dict[str, str]]:
+    if year == 2026:
+        closed = {(1, 1), (4, 3), (4, 6), (5, 1), (12, 24), (12, 25), (12, 31)}
+        unknown: set[tuple[int, int]] = set()
+    elif year == 2027:
+        # Official calendar dated 08.12.2026: 24/31 December have a
+        # limited TradeRebel universe not established at the XSTU MIC.
+        closed = {(1, 1), (3, 26), (3, 29), (5, 1), (12, 25), (12, 26)}
+        unknown = {(12, 24), (12, 31)}
+    else:
+        raise ValueError("REVIEW_CALENDAR_YEAR_UNSUPPORTED")
+    start = date(year, 1, 1)
+    rows = []
+    for n in range(365):
+        day = start + timedelta(days=n)
+        key = (day.month, day.day)
+        status = (
+            "CLOSED"
+            if day.weekday() >= 5 or key in closed
+            else "UNKNOWN" if key in unknown else "SESSION"
+        )
+        rows.append({"session_date": day.isoformat(), "status": status})
+    return rows

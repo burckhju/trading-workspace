@@ -1,4 +1,4 @@
-"""Preview an existing local XSTU 2026 original; --apply imports only that evidence."""
+"""Preview an existing local XSTU 2026 or 2027 original; --apply imports only that evidence."""
 
 from __future__ import annotations
 
