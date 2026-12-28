@@ -44,8 +44,24 @@ export interface OperationalWorkspaceResponse {
   actions: OperationalAction[];
 }
 
+export interface RuleSummary {
+  kind: 'STOP' | 'TARGET';
+  threshold: string;
+  basis: 'WARRANT' | 'UNDERLYING' | null;
+  currency: string | null;
+  status: 'CHECKED' | 'TRIGGERED' | 'UNCONFIRMED' | 'UNCHECKED';
+  reason: string;
+  checked_at: string | null;
+  observed_at?: string | null;
+  source?: string | null;
+}
+
 export interface OperationalPosition {
   product_dates?: ProductDateReport | null;
+  rule_checks?: RuleSummary[];
+  valuation_price?: string | null;
+  quote_retrieved_at?: string | null;
+  quote_age_limit_exceeded?: boolean | null;
   trade_id: string;
   position_id: string;
   product_id?: string | null;

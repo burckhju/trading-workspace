@@ -16,7 +16,22 @@ function show(positions: OperationalPosition[]) {
 beforeEach(() => sessionStorage.clear());
 
 it('shows readable identifiers, separate colored P/L and explicit status', () => {
-  show([position()]);
+  show([
+    position({
+      quote_age_seconds: 45,
+      quote_reference_price_type: 'BID',
+      valuation_price: '2.5',
+      rule_checks: (['STOP', 'TARGET'] as const).map((kind) => ({
+        kind,
+        threshold: kind === 'STOP' ? '19000' : '20500',
+        currency: 'EUR',
+        basis: 'UNDERLYING',
+        status: 'CHECKED',
+        reason: 'COMPLETED_UNDERLYING_DAILY_PRICE_CHECKED',
+        checked_at: '2026-09-08T08:01:00Z',
+      })),
+    }),
+  ]);
   expect(screen.getByText('Test Warrant')).toBeInTheDocument();
   expect(screen.getByText(/WKN TEST12/)).toHaveTextContent('DE000TEST1234');
   expect(screen.getByText('✓ Unauffällig')).toHaveClass('text-emerald-200');
@@ -32,7 +47,7 @@ it('shows readable identifiers, separate colored P/L and explicit status', () =>
 });
 it('keeps stale price and missing P/L distinct from zero and permits explicit capture', () => {
   show([position({ valuation_status: 'STALE', market_value: null, unrealized_gross_pnl: null })]);
-  expect(screen.getByText('? Daten prüfen')).toBeInTheDocument();
+  expect(screen.getByText('Prüfung unvollständig')).toBeInTheDocument();
   expect(screen.getByText('Produktkurs: Veraltet')).toBeInTheDocument();
   expect(within(screen.getByRole('table')).getAllByText('—')).toHaveLength(2);
   render(
@@ -84,7 +99,7 @@ it('does not present a missing or unqualified source clock as fresh', () => {
   );
 });
 
-it('marks confirmed stop alerts in red even with missing signals and data problems', async () => {
+it('keeps old alerts visible without suggesting a current trigger when checks are missing', async () => {
   show([
     position({
       open_alert_count: 1,
@@ -93,7 +108,8 @@ it('marks confirmed stop alerts in red even with missing signals and data proble
       valuation_status: 'MISSING',
     }),
   ]);
-  expect(screen.getByText('! Kritischer Hinweis')).toHaveClass('text-rose-200');
+  expect(screen.getByText('Prüfen')).toHaveClass('text-amber-200');
+  expect(screen.getByText('Offenen Stop-Hinweis prüfen.')).toBeInTheDocument();
   await userEvent.click(screen.getByRole('button', { name: 'Datenprobleme' }));
   expect(
     screen.getByText('1 Treffer von 1 offenen Positionen · Seite 1 von 1'),
@@ -253,4 +269,75 @@ it('restores query, sorting, page and selected position focus on return from the
   expect(screen.getByLabelText('Sortierung')).toHaveValue('product');
   expect(screen.getByRole('status')).toHaveTextContent('Seite 2 von 2');
   expect(screen.getAllByRole('link', { name: 'Überwachung' })[1]).toHaveFocus();
+});
+
+it('separates indicative valuation, old rules, and a single prioritised action', async () => {
+  const basis = {
+    kind: 'STOP',
+    threshold: '1.00',
+    currency: 'EUR',
+    basis: 'WARRANT',
+    status: 'CHECKED',
+    reason: 'WARRANT_BID_CHECKED',
+    source: 'SPARCERO',
+    checked_at: '2026-09-08T08:01:00Z',
+  } as const;
+  show([
+    position({
+      valuation_status: 'INDICATIVE',
+      valuation_price: '0.94',
+      quote_source: 'SPARCERO',
+      quote_reference_price_type: 'LAST_TRADE',
+      quote_age_limit_exceeded: true,
+      stop_price: '1',
+      target_price: '2',
+      rule_checks: [
+        basis,
+        {
+          ...basis,
+          kind: 'TARGET',
+          threshold: '2',
+          status: 'UNCONFIRMED',
+          basis: null,
+          currency: null,
+          reason: 'RULE_PRICE_BASIS_UNCONFIRMED',
+        },
+      ],
+    }),
+  ]);
+  expect(screen.getByText(/0 von 2 Stop-/)).toBeInTheDocument();
+  expect(screen.getByText('0,94 EUR')).toBeInTheDocument();
+  expect(screen.getByText(/Letzter Umsatz \(indikativ\), veraltet/)).toHaveClass('text-sky-200');
+  expect(screen.getByText('Nicht geprüft')).toBeInTheDocument();
+  expect(screen.getByText(/Kursbezug in der Überwachung bestätigen/)).toBeInTheDocument();
+  expect(
+    screen.queryByText(/✓ Unauffällig|Geprüft · unauffällig|Erreicht/),
+  ).not.toBeInTheDocument();
+  const evidence = screen.getByText(/RULE_PRICE_BASIS_UNCONFIRMED/);
+  expect(evidence.closest('details')).not.toHaveAttribute('open');
+  await userEvent.click(screen.getByText('Datenherkunft'));
+  expect(evidence.closest('details')).toHaveAttribute('open');
+});
+
+it('does not count missing or outdated evidence against a changed threshold as a check', () => {
+  show([
+    position({
+      stop_price: '3',
+      target_price: null,
+      rule_checks: [
+        {
+          kind: 'STOP',
+          threshold: '2',
+          basis: 'WARRANT',
+          currency: 'EUR',
+          status: 'TRIGGERED',
+          reason: 'WARRANT_BID_CHECKED',
+          checked_at: '2026-09-08T08:01:00Z',
+        },
+      ],
+    }),
+  ]);
+  expect(screen.getByText(/0 von 1 Stop-/)).toBeInTheDocument();
+  expect(screen.getByText('Ziel · fehlt')).toBeInTheDocument();
+  expect(screen.queryByText(/Erreicht|Unauffällig/)).not.toBeInTheDocument();
 });

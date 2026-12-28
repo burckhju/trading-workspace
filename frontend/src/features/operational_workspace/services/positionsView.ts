@@ -1,4 +1,5 @@
 import type { OperationalPosition } from '../types';
+import { hasRuleEvidence, missingBid } from './ruleEvidence';
 import { qualifiedUnrealizedPnl } from '../../trade/services/valuationQualification';
 
 export const positionFilters = {
@@ -121,9 +122,71 @@ export function positionPnl(p: OperationalPosition): string | null {
     p.valuation_currency,
   );
 }
+export function referenceOnly(p: OperationalPosition): boolean {
+  return (
+    p.quote_source === 'SPARCERO' ||
+    p.quote_reference_price_type === 'LAST_TRADE' ||
+    p.quote_reference_price_type === 'PREVIOUS_CLOSE'
+  );
+}
+
+export function positionRules(p: OperationalPosition) {
+  return (['STOP', 'TARGET'] as const).map((kind) => {
+    const price = kind === 'STOP' ? p.stop_price : p.target_price;
+    const matches = p.rule_checks?.filter(
+      (c) => c.kind === kind && decimalUnits(c.threshold) === decimalUnits(price),
+    );
+    const rule = matches?.length === 1 && decimalUnits(price) !== null ? matches[0] : undefined;
+    if (rule?.status === 'CHECKED' || rule?.status === 'TRIGGERED') {
+      if (
+        !hasRuleEvidence(
+          rule,
+          referenceOnly(p) ||
+            p.valuation_status !== 'AVAILABLE' ||
+            p.quote_age_limit_exceeded === true,
+        )
+      )
+        return { kind, price, rule: undefined };
+    }
+    return { kind, price, rule };
+  });
+}
+
+export function positionHint(p: OperationalPosition): string | null {
+  const rules = positionRules(p);
+  if (rules.some((r) => r.rule?.status === 'TRIGGERED'))
+    return 'Aktuellen Kurs in der Bank-App prüfen.';
+  if (p.open_alert_types.includes('STOP_REACHED')) return 'Offenen Stop-Hinweis prüfen.';
+  if (p.open_alert_types.includes('TARGET_REACHED')) return 'Offenen Zielhinweis prüfen.';
+  if (p.open_alert_types.includes('PRODUCT_DEADLINE_REVIEW'))
+    return 'Termin mit der Bank abgleichen.';
+  if (hasAlert(p)) return 'Hinweis in der Überwachung prüfen.';
+  if (rules.some((r) => r.rule?.status === 'UNCONFIRMED'))
+    return 'Kursbezug in der Überwachung bestätigen.';
+  if (p.unrealized_pnl_reason === 'COST_BASIS_CURRENCY_UNKNOWN')
+    return 'Kaufwährung mit Beleg abgleichen.';
+  if (
+    rules.some(
+      (r) =>
+        r.price !== null &&
+        r.rule?.status !== 'CHECKED' &&
+        r.rule?.basis === 'WARRANT' &&
+        (referenceOnly(p) || p.valuation_status !== 'AVAILABLE' || missingBid(r.rule)),
+    )
+  ) {
+    return 'Bestätigter Geldkurs fehlt.';
+  }
+  return null;
+}
+
 export function hasAlert(p: OperationalPosition): boolean {
   return (
-    p.open_alert_count > 0 ||
+    (p.open_alert_count > 0 &&
+      (p.open_alert_types.length === 0 ||
+        p.open_alert_types.some(
+          (t) => !['POSITION_DATA_UNAVAILABLE', 'INDICATIVE_ENTRY_LOSS'].includes(t),
+        ))) ||
+    positionRules(p).some((r) => r.rule?.status === 'TRIGGERED') ||
     (p.position_signal?.quality_status === 'AVAILABLE' &&
       (p.position_signal.alert_level === 'CRITICAL' ||
         p.position_signal.alert_level === 'ATTENTION'))
@@ -132,6 +195,18 @@ export function hasAlert(p: OperationalPosition): boolean {
 export function hasDataProblem(p: OperationalPosition): boolean {
   return (
     p.monitoring_status !== 'OK' ||
+    p.open_alert_types.includes('POSITION_DATA_UNAVAILABLE') ||
+    referenceOnly(p) ||
+    p.quote_age_limit_exceeded === true ||
+    p.quote_age_seconds == null ||
+    !Number.isFinite(p.quote_age_seconds) ||
+    p.quote_age_seconds < 0 ||
+    !p.quote_observed_at ||
+    !/(?:Z|[+-]\d{2}:\d{2})$/i.test(p.quote_observed_at) ||
+    !Number.isFinite(Date.parse(p.quote_observed_at)) ||
+    positionRules(p).some(
+      (r) => !r.rule || (r.rule.status !== 'CHECKED' && r.rule.status !== 'TRIGGERED'),
+    ) ||
     p.valuation_status !== 'AVAILABLE' ||
     Boolean(p.analysis_warning) ||
     p.market_value === null ||
@@ -144,12 +219,17 @@ export function hasDataProblem(p: OperationalPosition): boolean {
 export type StatusTone = 'critical' | 'attention' | 'data' | 'ok';
 export function positionTone(p: OperationalPosition): StatusTone {
   if (
-    p.open_alert_types.includes('STOP_REACHED') ||
+    positionRules(p).some((r) => r.kind === 'STOP' && r.rule?.status === 'TRIGGERED') ||
     (p.position_signal?.quality_status === 'AVAILABLE' &&
       p.position_signal.alert_level === 'CRITICAL')
   )
     return 'critical';
-  if (hasAlert(p)) return 'attention';
+  if (
+    hasAlert(p) ||
+    positionRules(p).some((r) => r.rule?.status === 'UNCONFIRMED') ||
+    p.unrealized_pnl_reason === 'COST_BASIS_CURRENCY_UNKNOWN'
+  )
+    return 'attention';
   return hasDataProblem(p) ? 'data' : 'ok';
 }
 const rank: Record<StatusTone, number> = { critical: 0, attention: 1, data: 2, ok: 3 };

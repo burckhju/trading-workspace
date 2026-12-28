@@ -1,10 +1,13 @@
 import { useEffect, useMemo, useRef, useState } from 'react';
 import { Link } from 'react-router-dom';
 import type { OperationalPosition } from '../types';
-import { PositionQuoteBasis, PositionStatus, QuoteStatus } from '../components/PositionStatus';
+import { ProductDates } from '../../product/deadlineExitListing';
+import { PositionChecks, PositionEvidence } from '../components/PositionChecks';
+import { PositionStatus, QuoteStatus } from '../components/PositionStatus';
 import { unrealizedPnlReason } from '../../trade/services/valuationQualification';
 import {
-  dateLabel,
+  positionHint,
+  positionRules,
   defaultPositionsView,
   formatUnits,
   hasAlert,
@@ -17,7 +20,6 @@ import {
   positionFilters,
   positionSorts,
   positionTone,
-  purchaseDate,
   readPositionsView,
   savePositionsView,
   timeLabel,
@@ -30,7 +32,7 @@ import {
 const rowBorders = {
   critical: 'border-l-rose-400',
   attention: 'border-l-amber-400',
-  data: 'border-l-amber-600',
+  data: 'border-l-slate-600',
   ok: 'border-l-emerald-500',
 };
 const control =
@@ -59,6 +61,10 @@ export function OpenPositionsPanel({
   useEffect(() => savePositionsView(view), [view]);
   const filtered = useMemo(() => visiblePositions(positions, view), [positions, view]);
   const totals = useMemo(() => portfolioTotals(positions), [positions]);
+  const rules = positions.flatMap(positionRules).filter((r) => r.price !== null);
+  const checked = rules.filter(
+    ({ rule }) => rule?.status === 'CHECKED' || rule?.status === 'TRIGGERED',
+  ).length;
   const pages = Math.max(1, Math.ceil(filtered.length / view.pageSize));
   const page = Math.min(view.page, pages);
   const displayed = filtered.slice((page - 1) * view.pageSize, page * view.pageSize);
@@ -96,7 +102,7 @@ export function OpenPositionsPanel({
         <button
           type="button"
           onClick={() => sortBy(sort)}
-          className="whitespace-nowrap rounded py-1 focus-visible:outline-2 focus-visible:outline-sky-300"
+          className="rounded py-1 focus-visible:outline-2 focus-visible:outline-sky-300"
         >
           {label}{' '}
           <span aria-hidden="true">
@@ -114,7 +120,11 @@ export function OpenPositionsPanel({
             Offene Positionen · {positions.length}
           </h2>
           <p className="mt-1 text-sm text-slate-400">
-            Überwachung prüfen oder den Trade mit Buchungen und Bearbeitung öffnen.
+            <span className={rules.length > checked ? 'text-amber-200' : 'text-slate-300'}>
+              {checked} von {rules.length} Stop-/Zielregeln geprüft
+            </span>{' '}
+            · {positions.filter((p) => p.market_value !== null).length} von {positions.length}{' '}
+            bewertet
           </p>
         </div>
         <p className="text-sm text-slate-300">
@@ -244,19 +254,14 @@ export function OpenPositionsPanel({
           </p>
         )}
       </div>
-      <p className="text-xs leading-5 text-slate-300">
-        <span className="text-rose-200">! Rot: kritischer Hinweis</span> ·{' '}
-        <span className="text-amber-200">! / ? Gelb: Hinweis / Daten prüfen</span> ·{' '}
-        <span className="text-sky-200">Blau: indikativer Kurs</span> ·{' '}
-        <span className="text-emerald-200">✓ Grün: geprüft unauffällig</span> · Grau: fehlend. G/V
-        separat: + grün / − rot, kein Handelssignal.
-      </p>
-      {positions.some((p) => p.valuation_status !== 'AVAILABLE' || p.analysis_warning) && (
-        <p className="rounded-lg border border-amber-900 bg-amber-950/20 p-3 text-sm text-amber-200">
-          Indikative, veraltete oder fehlende Kurse sind je Zeile gekennzeichnet. Bewertungskurse
-          sind keine Warnsignale und keine Orderfreigabe.
-        </p>
-      )}
+      <details className="text-xs leading-5 text-slate-300">
+        <summary className="cursor-pointer">Farben und Prüfstatus verstehen</summary>
+        Rot markiert einen bestätigten kritischen Hinweis, Gelb eine offene Entscheidung oder
+        unsichere Prüfung. Blau kennzeichnet Informationen und indikative Bewertungen, Grün eine
+        erfolgreiche Prüfung und Grau fehlende Nachweise. Plus und Minus beim G/V zeigen das
+        Ergebnis. Bewertungskurse sind keine Handelssignale. Bei Stop und Ziel gilt der
+        Optionsschein, abweichende Regeln nennen den Basiswert.
+      </details>
       {filtered.length === 0 ? (
         <p className="rounded-xl border border-slate-700 p-5">
           {positions.length === 0
@@ -277,22 +282,15 @@ export function OpenPositionsPanel({
             </caption>
             <thead className="sticky top-0 z-20 bg-slate-900 text-slate-300">
               <tr>
-                {header('Produkt', 'product', 'sticky left-0 z-30 min-w-52 bg-slate-900')}
-                {header('Status', 'attention')}
-                <th scope="col" className="hidden p-3 text-left font-medium lg:table-cell">
-                  Basiswert
-                </th>
-                {header('Kaufdatum', 'purchased', 'hidden md:table-cell')}
+                {header('Produkt', 'product', 'sticky left-0 z-30 min-w-40 bg-slate-900')}
                 {header('Stück', 'quantity')}
-                <th
-                  scope="col"
-                  className="hidden whitespace-nowrap p-3 text-right font-medium xl:table-cell"
-                >
-                  Ø Einstand
-                </th>
+                {header('Bewertungskurs', 'quote')}
                 {header('Marktwert', 'value')}
                 {header('Nicht realisierter G/V', 'pnl')}
-                {header('Kursqualität / Zeitpunkt', 'quote')}
+                <th scope="col" className="p-3 text-left font-medium">
+                  Stop / Ziel
+                </th>
+                {header('Status', 'attention')}
                 <th scope="col" className="bg-slate-900 p-3 text-left font-medium">
                   Aktionen
                 </th>
@@ -308,35 +306,44 @@ export function OpenPositionsPanel({
                 >
                   <th
                     scope="row"
-                    className={`sticky left-0 z-10 min-w-52 max-w-72 border-b border-b-slate-800 border-l-4 ${rowBorders[positionTone(p)]} bg-slate-950 p-3 text-left font-normal group-hover:bg-slate-900`}
+                    className={`sticky left-0 z-10 min-w-40 max-w-56 border-b border-b-slate-800 border-l-4 ${rowBorders[positionTone(p)]} bg-slate-950 p-3 text-left font-normal group-hover:bg-slate-900`}
                   >
-                    <span className="block break-words font-semibold text-white">
+                    <span className="block font-semibold text-white">
+                      {p.underlying_name ?? p.underlying_symbol ?? 'Basiswert unbekannt'}
+                    </span>
+                    <span className="block text-xs text-slate-300 [overflow-wrap:anywhere]">
                       {p.product_name}
                     </span>
-                    <span className="mt-1 block text-xs text-slate-400">
-                      WKN {p.product_wkn ?? '—'}
-                      {p.product_isin ? ` · ${p.product_isin}` : ''}
+                    <span className="block text-xs text-slate-400">
+                      {p.product_wkn || p.product_isin}
                     </span>
+                    <PositionEvidence position={p} />
                   </th>
-                  <td className="border-b border-slate-800 p-3">
-                    <PositionStatus position={p} />
-                    {p.open_alert_count > 0 && (
-                      <span className="mt-1 block text-xs">
-                        {p.open_alert_count} offene Hinweise
-                      </span>
-                    )}
-                  </td>
-                  <td className="hidden border-b border-slate-800 p-3 lg:table-cell">
-                    {p.underlying_name ?? p.underlying_symbol ?? '—'}
-                  </td>
-                  <td className="hidden whitespace-nowrap border-b border-slate-800 p-3 tabular-nums md:table-cell">
-                    {dateLabel(purchaseDate(p))}
-                  </td>
                   <td className="border-b border-slate-800 p-3 text-right tabular-nums">
                     {p.open_quantity.toLocaleString('de-DE')}
+                    <span className="mt-1 block whitespace-nowrap text-xs text-slate-400">
+                      Ø Einstand
+                    </span>
+                    <span className="block whitespace-nowrap text-xs">
+                      {numberLabel(p.average_entry_price)}{' '}
+                      {p.position_basis?.currency_status === 'KNOWN'
+                        ? p.position_basis.cost_basis_currency
+                        : '· Währung offen'}
+                    </span>
                   </td>
-                  <td className="hidden whitespace-nowrap border-b border-slate-800 p-3 text-right tabular-nums xl:table-cell">
-                    {numberLabel(p.average_entry_price)}
+                  <td className="min-w-40 border-b border-slate-800 p-3">
+                    <div className="mb-1 font-medium tabular-nums">
+                      {p.valuation_price
+                        ? numberLabel(p.valuation_price) + ' ' + (p.valuation_currency ?? '')
+                        : 'Kein Kurswert'}
+                    </div>
+                    <QuoteStatus position={p} />
+                    <span className="mt-1 block text-xs text-slate-400">
+                      {p.quote_observed_at && /(?:Z|[+-]\d{2}:\d{2})$/i.test(p.quote_observed_at)
+                        ? timeLabel(p.quote_observed_at)
+                        : 'Zeit unbekannt'}
+                      {p.quote_source === 'SPARCERO' && ' · Data by Sparcero'}
+                    </span>
                   </td>
                   <td className="whitespace-nowrap border-b border-slate-800 p-3 text-right tabular-nums">
                     {money(p.market_value, p.valuation_currency)}
@@ -351,13 +358,17 @@ export function OpenPositionsPanel({
                       </span>
                     )}
                   </td>
-                  <td className="min-w-40 border-b border-slate-800 p-3">
-                    <QuoteStatus position={p} />
-                    <span className="mt-1 block text-xs text-slate-400">
-                      <PositionQuoteBasis position={p} />
-                    </span>
+                  <td className="min-w-36 border-b border-slate-800 p-3">
+                    <PositionChecks position={p} />
                   </td>
-                  <td className="min-w-40 border-b border-slate-800 p-3">
+                  <td className="min-w-44 border-b border-slate-800 p-3 text-xs">
+                    <PositionStatus position={p} />
+                    <p className="mt-1">
+                      <ProductDates warrantId={p.product_id} dates={p.product_dates} compact />
+                    </p>
+                    {positionHint(p) && <p className="mt-1 text-slate-200">{positionHint(p)}</p>}
+                  </td>
+                  <td className="min-w-32 border-b border-slate-800 p-3 text-xs">
                     <div className="flex flex-col items-start gap-2">
                       <Link
                         to={`${p.target.split('#')[0]}#trade-risk`}

@@ -69,6 +69,9 @@ class PositionOperationalSnapshot:
     underlying_id: UUID | None = None
     opened_on: date | None = None
     analysis_warning: str | None = None
+    valuation_price: Decimal | None = None
+    quote_retrieved_at: datetime | None = None
+    quote_age_limit_exceeded: bool | None = None
     quote_source: str | None = None
     quote_reference_price_type: str | None = None
     quote_venue_mic: str | None = None
@@ -217,13 +220,32 @@ class OperationalPositionSnapshotService:
                     ),
                     position_basis=basis,
                     analysis_warning=valuation.analysis_warning if valuation is not None else None,
+                    valuation_price=(
+                        valuation.reference_price
+                        if valuation
+                        and (
+                            analysis
+                            or valuation.status
+                            in {
+                                ProductValuationStatus.AVAILABLE,
+                                ProductValuationStatus.LAST_AVAILABLE,
+                            }
+                        )
+                        else None
+                    ),
+                    quote_retrieved_at=valuation.quote_retrieved_at if valuation else None,
+                    quote_age_limit_exceeded=(
+                        valuation.quote_age_limit_exceeded if valuation else None
+                    ),
                     quote_source=valuation.selected_source if valuation is not None else None,
                     quote_reference_price_type=(
                         valuation.reference_price_type if valuation is not None else None
                     ),
                     quote_venue_mic=valuation.quote_venue_mic if valuation is not None else None,
                     quote_observed_at=(
-                        valuation.quote_observed_at if valuation is not None else None
+                        (valuation.quote_original_bid_at or valuation.quote_observed_at)
+                        if valuation
+                        else None
                     ),
                     quote_age_seconds=(
                         valuation.quote_age_seconds if valuation is not None else None

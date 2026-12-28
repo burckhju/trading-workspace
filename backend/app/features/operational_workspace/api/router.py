@@ -5,7 +5,7 @@ from datetime import UTC, datetime
 from typing import Annotated
 from uuid import UUID
 
-from fastapi import APIRouter, Depends
+from fastapi import APIRouter, Depends, Request
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.core.di import ApplicationContainer, get_container
@@ -23,6 +23,7 @@ from app.features.operational_workspace.service.position_snapshot import (
     OperationalPositionSnapshotService,
 )
 from app.features.operational_workspace.service.prioritization import prioritize_position_monitoring
+from app.features.operational_workspace.service.rule_summary import read_rule_summaries
 from app.features.position_monitoring.service.health import PositionMonitoringHealthService
 from app.features.position_monitoring.service.product_valuation import (
     ProductPositionValuationService,
@@ -75,6 +76,7 @@ async def list_operational_actions(
 
 @router.get("/positions", response_model=OperationalPositionsResponse)
 async def list_operational_positions(
+    request: Request,
     session: Annotated[AsyncSession, Depends(get_database_session)],
     container: Annotated[ApplicationContainer, Depends(get_container)],
 ) -> OperationalPositionsResponse:
@@ -84,7 +86,18 @@ async def list_operational_positions(
         valuation_reader=_valuation_service(container).for_trade,
     )
     snapshots = await service.list_positions(workspace_id=WORKSPACE_ID)
-    positions = [OperationalPositionResponse(**asdict(item)) for item in snapshots]
+    if not snapshots:
+        return OperationalPositionsResponse(generated_at=datetime.now(UTC), positions=[])
+    checks = await read_rule_summaries(
+        session,
+        WORKSPACE_ID,
+        container,
+        getattr(request.app.state, "position_monitoring_runner", None),
+    )
+    positions = [
+        OperationalPositionResponse(**asdict(item), rule_checks=checks.get(item.trade_id, ()))
+        for item in snapshots
+    ]
     await add_product_dates(session, positions, workspace_id=WORKSPACE_ID)
     return OperationalPositionsResponse(
         generated_at=datetime.now(UTC),

@@ -32,6 +32,7 @@ class RulePriceResult:
     status: str
     reason: str
     observation: PriceObservation | None = None
+    bid_valid_until: datetime | None = None
 
 
 async def rule_price(
@@ -163,6 +164,7 @@ async def rule_price(
                 context,
                 received_at=value.quote_retrieved_at,
             ),
+            bid_valid_until=observed_at + timedelta(seconds=value.max_quote_age_seconds),
         )
 
     if subject.listing_id is None or subject.mapping_id is None:
