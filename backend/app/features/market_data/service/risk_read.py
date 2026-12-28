@@ -200,6 +200,9 @@ class RiskMarketDataReader:
             return SavedQuoteEvidence(
                 "SAVED_QUOTE_IDENTITY_OR_TIME_INVALID", route=route, provenance=provenance
             )
+        # This reader reconstructs the original successful evidence. Delivery
+        # gaps and later status events belong to the separate status journal.
+        # Current BID acquisition uses RetainedWarrantQuoteProvider.read_saved.
         return SavedQuoteEvidence(
             "LAST_SUCCESS_IS_NOT_A_PRICE_SERIES",
             result.data,

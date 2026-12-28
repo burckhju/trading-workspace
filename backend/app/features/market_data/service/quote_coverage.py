@@ -40,6 +40,7 @@ class RouteRecord:
     identity_key: str | None
     observation_identity_key: str | None
     payload: dict[str, Any] | None
+    last_refresh_error: str | None = None
 
 
 @dataclass(frozen=True)
@@ -341,6 +342,10 @@ class QuoteCoverageService:
             return RouteCoverage(**values)
         if row.identity_key != row.observation_identity_key:
             return RouteCoverage(**{**values, "observation_status": "IDENTITY_CHANGED"})
+        if row.last_refresh_error is not None:
+            values["refresh_error"] = (
+                _code(row.last_refresh_error) or "WARRANT_QUOTE_REFRESH_FAILED"
+            )
         try:
             result = _RESULT.validate_python(row.payload)
             quote = result.data

@@ -53,6 +53,35 @@ it('rereads stored details after background acquisition without leaving the init
   expect(readPositionQuoteSupply).toHaveBeenCalledTimes(2);
 });
 
+it('keeps the original sides and age visible after a failed refresh', async () => {
+  vi.mocked(readPositionQuoteSupply).mockResolvedValue({
+    assessed_at: '2026-12-11T12:00:00Z',
+    item: {
+      trade_id: 'synthetic-trade',
+      position_id: 'synthetic-position',
+      selected_provider: 'GETTEX_DELAYED',
+      mic: 'MUND',
+      currency: 'EUR',
+      source_health: 'RETAINED_AFTER_REFRESH_ERROR',
+      source_verified: true,
+      bid: '1.20',
+      ask: '1.23',
+      observed_at: '2026-12-11T11:10:00Z',
+      retrieved_at: '2026-12-11T11:25:00Z',
+      max_quote_age_seconds: 3600,
+      age_seconds: 3000,
+      refresh_error: 'WARRANT_NO_QUOTE_RETURNED',
+    },
+  });
+  render(<PositionQuoteSupply tradeId="synthetic-trade" positionId="synthetic-position" />);
+  await act(async () => Promise.resolve());
+  expect(screen.getByText(/Nur zur Bewertung/)).toBeInTheDocument();
+  expect(screen.getByText('Gespeicherter Briefkurs 1.23 EUR')).toBeInTheDocument();
+  expect(screen.getByText('Alter bei Prüfung 50 Min.')).toBeInTheDocument();
+  expect(screen.getByText('WARRANT_NO_QUOTE_RETURNED')).toBeInTheDocument();
+  expect(screen.getByText('2026-12-11T11:10:00Z')).toBeInTheDocument();
+});
+
 it('clears a transient read error after the next passive result and stops polling on unmount', async () => {
   vi.mocked(readPositionQuoteSupply)
     .mockRejectedValueOnce(new Error('offline'))

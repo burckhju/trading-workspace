@@ -290,10 +290,11 @@ def test_adapter_loss_gap_recovery_new_episode_atomicity_parallel_replay_and_res
                 assert closed.outcome == "NOT_ASSESSABLE"
                 assert closed.episode_id == first.episode_id and closed.episode_active
                 after_closed = await _state(engine)
-                assert (
-                    after_closed["warrant_quote_observations"]
-                    == opened["warrant_quote_observations"]
-                )
+                (success,) = opened["warrant_quote_observations"]
+                assert success["last_refresh_error"] is None
+                assert after_closed["warrant_quote_observations"] == [
+                    {**success, "last_refresh_error": "WARRANT_QUOTE_NOT_VALIDATED"}
+                ]
                 status_inputs = assessment(after_closed, closed)["inputs"]["status_observations"]
                 assert status_inputs["observed_status"] == "CLOSED"
                 assert (
@@ -309,6 +310,9 @@ def test_adapter_loss_gap_recovery_new_episode_atomicity_parallel_replay_and_res
                 assert gap.outcome == "NOT_ASSESSABLE"
                 assert gap.episode_id == first.episode_id and gap.episode_active
                 after_gap = await _state(engine)
+                assert after_gap["warrant_quote_observations"] == [
+                    {**success, "last_refresh_error": "FRANKFURT_HTTP_503"}
+                ]
                 gap_inputs = assessment(after_gap, gap)["inputs"]["status_observations"]
                 assert gap_inputs["point_verdict"] == "NO_POINT_AT_EVENT"
                 assert gap_inputs["latest_gap"]["original"] is None

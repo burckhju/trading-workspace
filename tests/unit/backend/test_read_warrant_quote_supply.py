@@ -373,6 +373,41 @@ def test_matrix_rejects_mismatched_underlying_without_losing_product(matrix_resp
     assert row["selected_provider"] == "GETTEX_DELAYED"
 
 
+def test_unmapped_listing_retains_scoped_job_without_claiming_a_daily_price(matrix_responses):
+    matrix_responses[HEALTH_PATH].update(
+        status="ERROR", reason="NO_ACTIVE_MAPPING", daily_price=None
+    )
+    runtime = matrix_responses[BASE + "/refresh/status"]
+    runtime["settings"] = {"auto_configure": False}
+    runtime["jobs"].append(
+        {
+            "job": f"EODHD_MAPPING:{UNDERLYING}:{PRIMARY}",
+            "instrument_id": UNDERLYING,
+            "listing_id": PRIMARY,
+            "isin": "US0000000000",
+            "listing_currency": "USD",
+            "listing_mic": "XNAS",
+            "candidate_currencies": "EUR",
+            "search_reason": "NO_MATCH",
+            "search_endpoint": "private",
+        }
+    )
+    report = reader.collect(fake_read(matrix_responses, []), matrix=True)
+    eod = report["matrix"][0]["underlying_eod"]
+    assert eod["basis"]["venue_mic"] == "XNAS"
+    assert eod["status"] == "ERROR" and eod["daily_price"] is None
+    assert eod["auto_configure"] is False
+    assert eod["refresh_jobs"][0]["candidate_currencies"] == "EUR"
+    assert "search_endpoint" not in eod["refresh_jobs"][0]
+    brief = reader.brief_report(report)
+    assert "US0000000000 XNAS USD NO_ACTIVE_MAPPING Auto=False" in brief
+    assert "EODHD_MAPPING NO_MATCH EUR" in brief
+    assert all(value not in brief for value in (PRIMARY, POSITION, TRADE, WORKSPACE, "private"))
+    runtime["jobs"][-1]["listing_currency"] = "EUR"
+    report = reader.collect(fake_read(matrix_responses, []), matrix=True)
+    assert report["matrix"][0]["underlying_eod"]["status"] == "UNKNOWN"
+
+
 def test_matrix_distinguishes_no_mapping_from_missing_health_endpoint(matrix_responses):
     matrix_responses[HEALTH_PATH].update(
         status="ERROR", reason="NO_ACTIVE_MAPPING", basis=None, daily_price=None
@@ -432,6 +467,35 @@ def test_matrix_keeps_weekend_valuation_separate_from_rule_and_other_routes(resp
     assert missing["matrix"][0]["rule_bid_suitable"] is None
     assert missing["matrix_summary"]["rule_assessment_unknown"] == 1
     assert missing["matrix_summary"]["live_product_routes_verified"] is None
+
+
+def test_matrix_vetoes_retained_or_changed_bid_despite_positive_separate_read(responses):
+    position = responses[BASE + "/positions/quote-coverage"]["items"][0]
+    position.update(
+        bid="1.200",
+        observed_at=OBSERVED,
+        retrieved_at=RECEIVED,
+        source_health="RETAINED_AFTER_REFRESH_ERROR",
+        source_verified=True,
+        refresh_error="WARRANT_NO_QUOTE_RETURNED",
+    )
+    responses[PURPOSE_PATH + "?purpose=INDICATIVE_RULE"] = {
+        **responses[PURPOSE_PATH],
+        "purpose": "INDICATIVE_RULE",
+        "currency": "EUR",
+    }
+    report = reader.collect(fake_read(responses, []), matrix=True)
+    row = report["matrix"][0]
+    assert row["valuation_evidence"] and row["rule_bid_suitable"] is False
+    assert row["rule_bid_conflict"] == "WARRANT_QUOTE_REFRESH_FAILED"
+    assert report["matrix_summary"]["rule_bid_suitable"] == 0
+    position.update(source_health="FRESH_QUOTE", refresh_error=None)
+    report = reader.collect(fake_read(responses, []), matrix=True)
+    assert report["matrix_summary"]["rule_bid_suitable"] == 1
+    position["bid"] = "1.21"
+    report = reader.collect(fake_read(responses, []), matrix=True)
+    assert report["matrix"][0]["rule_bid_conflict"] == "RULE_QUOTE_SNAPSHOT_MISMATCH"
+    assert report["matrix_summary"]["rule_assessment_unknown"] == 1
 
 
 def test_matrix_keeps_rule_prerequisites_separate_from_quote_supply(responses):

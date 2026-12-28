@@ -8,10 +8,12 @@ listing records can be added. Provider, selection and quote state are untouched.
 import argparse
 import asyncio
 import json
+import re
 import sys
 import unicodedata
 from dataclasses import dataclass
 from datetime import UTC, date, datetime
+from decimal import Decimal
 from uuid import UUID
 from zoneinfo import ZoneInfo
 
@@ -42,6 +44,7 @@ from app.features.product.service.errors import WarrantServiceError
 
 _WORKSPACE = UUID("00000000-0000-4000-8000-000000000001")
 _BERLIN = ZoneInfo("Europe/Berlin")
+_TERM_FIELDS = {"option_direction", "strike", "strike_currency_code", "ratio"}
 _PATHS = (
     "https://www.boerse-stuttgart.de/en/products/leverage-products/warrants/stuttgart/",
     "https://www.boerse-stuttgart.de/de-de/produkte/hebelprodukte/optionsscheine/stuttgart/",
@@ -57,6 +60,10 @@ class Evidence:
     trading_currency: str
     source_url: str
     last_trading_day: str
+    option_direction: str | None = None
+    strike: str | None = None
+    strike_currency_code: str | None = None
+    ratio: str | None = None
 
 
 def _issuer_key(name: str) -> str:
@@ -66,7 +73,10 @@ def _issuer_key(name: str) -> str:
 
 def _issuer_matches(recorded: str, expected: str) -> bool:
     key = _issuer_key(expected)
+    dz_bank = _issuer_key("DZ BANK AG Deutsche Zentral-Genossenschaftsbank")
     aliases = {
+        dz_bank: {"dzbankag"},
+        "dzbankag": {dz_bank},
         "jpmorganse": {"jpmorgan"},
         "morganstanleycointernationalplc": {"morganstanley"},
         "vontobelfinancialproductsgmbh": {"vontobel", "vontfinl", "vontobelfinancialproducts"},
@@ -81,19 +91,34 @@ def _unique_fields(pairs: list[tuple[str, object]]) -> dict[str, object]:
     return row
 
 
+def _positive_decimal(value: str) -> bool:
+    return re.fullmatch(r"[0-9]+(?:\.[0-9]+)?", value) is not None and Decimal(value) > 0
+
+
 def parse_evidence(payload: str) -> list[Evidence]:
     rows = json.loads(payload, object_pairs_hook=_unique_fields)
     if not isinstance(rows, list) or not rows:
         raise ValueError("LISTING_EVIDENCE_ARRAY_REQUIRED")
     result: dict[str, Evidence] = {}
+    fields = set(Evidence.__dataclass_fields__)
     for row in rows:
         if (
             not isinstance(row, dict)
-            or set(row) != set(Evidence.__dataclass_fields__)
+            or not fields - _TERM_FIELDS <= set(row) <= fields
             or not all(isinstance(value, str) for value in row.values())
         ):
             raise ValueError("INVALID_LISTING_FIELDS")
         item = Evidence(**row)
+        if (
+            item.option_direction not in {None, "CALL", "PUT"}
+            or (
+                item.strike_currency_code is not None
+                and not re.fullmatch(r"[A-Z]{3}", item.strike_currency_code)
+            )
+            or (item.strike is not None and not _positive_decimal(item.strike))
+            or (item.ratio is not None and not _positive_decimal(item.ratio))
+        ):
+            raise ValueError("INVALID_TERMS_EVIDENCE")
         isin = item.isin
         if (
             not isin.startswith("DE")
@@ -110,6 +135,31 @@ def parse_evidence(payload: str) -> list[Evidence]:
             raise ValueError("INVALID_OR_DUPLICATE_LISTING_EVIDENCE")
         result[isin] = item
     return list(result.values())
+
+
+def _terms_conflict(terms: WarrantTermsVersionModel, item: Evidence) -> str | None:
+    if (
+        item.option_direction is None
+        or item.strike is None
+        or item.strike_currency_code is None
+        or item.ratio is None
+    ):
+        return "TERMS_EVIDENCE_REQUIRED"
+    if terms.option_direction != item.option_direction:
+        return "OPTION_DIRECTION_CONFLICT"
+    if terms.strike != Decimal(item.strike):
+        return "STRIKE_CONFLICT"
+    ratio = Decimal(item.ratio)
+    if terms.ratio != ratio:
+        # Compare exact fractions without rounding or changing either convention.
+        if terms.ratio.as_integer_ratio() == ratio.as_integer_ratio()[::-1]:
+            return "RATIO_RECIPROCAL_CONFLICT"
+        return "RATIO_CONFLICT"
+    if not terms.strike_currency_code:
+        return "STRIKE_CURRENCY_MISSING"
+    if terms.strike_currency_code != item.strike_currency_code:
+        return "STRIKE_CURRENCY_CONFLICT"
+    return None
 
 
 async def repair(session: AsyncSession, workspace_id: UUID, item: Evidence, *, apply: bool) -> str:
@@ -154,15 +204,17 @@ async def repair(session: AsyncSession, workspace_id: UUID, item: Evidence, *, a
         apply and not await repository.lock_open_position(workspace_id, positions[0], warrant.id)
     ):
         return "OPEN_POSITION_REQUIRED"
-    terms = await session.scalar(
-        select(WarrantTermsVersionModel).where(
-            WarrantTermsVersionModel.warrant_id == warrant.id,
-            WarrantTermsVersionModel.effective_to.is_(None),
-            WarrantTermsVersionModel.effective_from <= datetime.now(UTC),
-        )
+    terms_query = select(WarrantTermsVersionModel).where(
+        WarrantTermsVersionModel.warrant_id == warrant.id,
+        WarrantTermsVersionModel.effective_to.is_(None),
+        WarrantTermsVersionModel.effective_from <= datetime.now(UTC),
     )
+    terms = await session.scalar(terms_query.with_for_update() if apply else terms_query)
     if terms is None or terms.maturity_date < last_day:
         return "CURRENT_TERMS_MISSING_OR_CONFLICTING"
+    conflict = _terms_conflict(terms, item)
+    if conflict:
+        return conflict
     venue_query = select(TradingVenueModel).where(
         TradingVenueModel.mic == item.mic, TradingVenueModel.is_active.is_(True)
     )

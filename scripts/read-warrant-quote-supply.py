@@ -707,13 +707,26 @@ def underlying_jobs(runtime: JsonObject, basis: JsonObject) -> list[JsonObject]:
             or identifier(job.get("instrument_id")) != instrument
             or identifier(job.get("listing_id")) != listing
             or job.get("isin") != basis.get("isin")
+            or job.get("listing_mic") not in (None, basis.get("venue_mic"))
+            or job.get("listing_currency") not in (None, basis.get("currency"))
         ):
             raise ReadError("UNDERLYING_JOB_IDENTITY_MISMATCH")
         seen.add(key)
         jobs.append(
             fields(
                 job,
-                ("job", "status", "reason", "checked_at", "last_success_at", "next_run_at"),
+                (
+                    "job",
+                    "status",
+                    "reason",
+                    "checked_at",
+                    "last_success_at",
+                    "next_run_at",
+                    "matching_isin_count",
+                    "candidate_currencies",
+                    "search_reason",
+                    "provider_exchange_code",
+                ),
             )
         )
     return jobs
@@ -736,8 +749,13 @@ def underlying_eod(read: ReadJson, runtime: JsonObject, position: JsonObject) ->
             raise ReadError("UNDERLYING_STATUS_INVALID")
         result = fields(health, ("status", "reason", "symbol"))
         result.update(read_error=None, basis=None, daily_price=None, refresh_jobs=[])
+        settings = runtime.get("settings")
+        if isinstance(settings, dict) and type(settings.get("auto_configure")) is bool:
+            result["auto_configure"] = settings["auto_configure"]
         basis = object_fields(health["basis"]) if health.get("basis") is not None else None
         if basis is not None:
+            if basis.get("isin") and basis["isin"] == position.get("isin"):
+                raise ReadError("UNDERLYING_IS_PRODUCT")
             result["basis"] = fields(
                 basis, ("underlying_id", "name", "isin", "listing_id", "venue_mic", "currency")
             )
@@ -795,10 +813,46 @@ def underlying_eod(read: ReadJson, runtime: JsonObject, position: JsonObject) ->
         }
 
 
+def rule_bid_check(position: JsonObject, assessment: JsonObject) -> tuple[bool | None, str | None]:
+    """Reconcile sequential passive reads without granting a rule on a retained BID."""
+    suitable = assessment.get("stored_bid_suitable")
+    if suitable is not True:
+        return (False if suitable is False else None), None
+    if (
+        position.get("refresh_error")
+        or position.get("source_health") == "RETAINED_AFTER_REFRESH_ERROR"
+    ):
+        return False, "WARRANT_QUOTE_REFRESH_FAILED"
+    if (
+        position.get("source_verified") is not True
+        or position.get("source_health") != "FRESH_QUOTE"
+    ):
+        return False, "FRESH_BOUND_BID_REQUIRED"
+    if (
+        not position.get("selected_provider")
+        or position["selected_provider"] != assessment.get("selected_source")
+        or not position.get("warrant_listing_id")
+        or position["warrant_listing_id"] != assessment.get("listing_id")
+        or not position.get("currency")
+        or position["currency"] != assessment.get("currency")
+        or not position.get("retrieved_at")
+        or position["retrieved_at"] != assessment.get("retrieved_at")
+    ):
+        return None, "RULE_QUOTE_SNAPSHOT_MISMATCH"
+    try:
+        bid = Decimal(str(position.get("bid")))
+        if not bid.is_finite() or bid <= 0 or bid != Decimal(str(assessment.get("bid"))):
+            return None, "RULE_QUOTE_SNAPSHOT_MISMATCH"
+    except InvalidOperation:
+        return None, "RULE_QUOTE_SNAPSHOT_MISMATCH"
+    return True, None
+
+
 def matrix_row(
     position: JsonObject, confirmed: list[JsonObject], assessment: JsonObject
 ) -> JsonObject:
     """Keep the bound valuation, candidate routes and passive rule check distinct."""
+    suitable, conflict = rule_bid_check(position, assessment)
     alternatives = [
         route
         for route in confirmed
@@ -838,7 +892,8 @@ def matrix_row(
         "alternative_candidates": alternatives,
         "usage_rights": "NOT_ASSESSED",
         "valuation_evidence": position.get("monitoring_usable"),
-        "rule_bid_suitable": assessment.get("stored_bid_suitable"),
+        "rule_bid_suitable": suitable,
+        "rule_bid_conflict": conflict,
         "rule_prerequisite_reasons": assessment.get("prerequisite_reasons"),
         "rule_price_check": fields(
             assessment,
@@ -1032,6 +1087,59 @@ def collect(
     }
 
 
+def brief_report(report: JsonObject) -> str:
+    """Local support excerpt with no trade IDs, amounts, rule values or provider URLs."""
+    totals = object_fields(report["matrix_summary"])
+    lines = [
+        f"Kursprüfung {report['position_coverage_assessed_at']} · {totals['open_positions']} offen"
+        f" · {totals['bound_source_verified']} gebunden"
+        f" · {totals['valuation_evidence_available']} bewertbar"
+        f" · {totals['rule_bid_suitable']} geeignete Regelgeldkurse"
+        f" · {totals['rule_assessment_unknown']} unbekannt",
+        f"EODHD {report['underlying_eod_by_position']}",
+    ]
+    for row in cast(list[JsonObject], report["matrix"]):
+        rule = object_fields(row["rule_price_check"])
+        eod = object_fields(row["underlying_eod"])
+        basis = object_fields(eod.get("basis") or {})
+        price = object_fields(eod.get("daily_price") or {})
+        fields_to_print = [
+            row.get("isin"),
+            row.get("selected_provider"),
+            row.get("mic"),
+            row.get("currency"),
+            row.get("bid"),
+            row.get("ask"),
+            row.get("observed_at"),
+            row.get("source_health"),
+            row.get("refresh_error"),
+            row.get("rule_bid_conflict") or rule.get("reason"),
+            *(row.get("discovery_reasons") or []),
+            "| EODHD",
+            eod.get("status"),
+            basis.get("isin"),
+            basis.get("venue_mic"),
+            basis.get("currency"),
+            price.get("trading_date"),
+            eod.get("read_error") or eod.get("reason"),
+        ]
+        if "auto_configure" in eod:
+            fields_to_print.append(f"Auto={eod['auto_configure']}")
+        for job in cast(list[JsonObject], eod.get("refresh_jobs") or []):
+            fields_to_print.extend(
+                [
+                    str(job["job"]).split(":", 1)[0],
+                    job.get("status"),
+                    job.get("reason"),
+                    job.get("search_reason"),
+                    job.get("candidate_currencies"),
+                    job.get("next_run_at"),
+                ]
+            )
+        lines.append(" ".join(str(value) for value in fields_to_print if value is not None))
+    return "\n".join(lines)
+
+
 def main(argv: list[str] | None = None) -> int:
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--base-url", type=api_base, default=api_base("http://localhost:8000"))
@@ -1040,6 +1148,9 @@ def main(argv: list[str] | None = None) -> int:
     mode.add_argument("--purpose", choices=PURPOSES, help="Sonst aktive Monitoring-Policy lesen.")
     mode.add_argument(
         "--matrix", action="store_true", help="Regelkurs und gespeicherten EODHD-Basiswert lesen."
+    )
+    mode.add_argument(
+        "--kurz", action="store_true", help="Kompakte Kursmatrix ohne interne Positions-IDs."
     )
     parser.add_argument(
         "--position-id", type=UUID, help="Nur eine bestehende offene Position lesen."
@@ -1051,18 +1162,21 @@ def main(argv: list[str] | None = None) -> int:
             workspace_id=args.workspace_id,
             purpose=args.purpose,
             position_id=args.position_id,
-            matrix=args.matrix,
+            matrix=args.matrix or args.kurz,
         )
     except ReadError as error:
         print(json.dumps({"read_only": True, "read_error": str(error)}), file=sys.stderr)
         return 2
-    print(json.dumps(report, ensure_ascii=False, indent=2))
+    print(brief_report(report) if args.kurz else json.dumps(report, ensure_ascii=False, indent=2))
     items = cast(list[JsonObject], report["items"])
     return (
         2
         if object_fields(report["monitoring_runtime"]).get("read_error")
         or object_fields(report["monitoring_runtime"]).get("last_rule_checks_read_error")
-        or (args.matrix and object_fields(report["underlying_eod_by_position"])["UNKNOWN"])
+        or (
+            (args.matrix or args.kurz)
+            and object_fields(report["underlying_eod_by_position"])["UNKNOWN"]
+        )
         or any(
             object_fields(item[key]).get("read_error")
             for item in items

@@ -227,7 +227,17 @@ async def test_restart_and_failed_refresh_retain_original_quote_until_new_succes
         row = session.scalar(select(WarrantQuoteObservationModel))
         assert row.payload["data"]["refresh_error"] is None
         assert row.payload["data"]["retained"] is False
+        assert row.last_refresh_error == retained.data.refresh_error
+    passive = await runtime(c, restarted).read_saved(c.request)
+    assert passive.data.retained and passive.data.refresh_error == retained.data.refresh_error
+    assert passive.data.observed_at == NOW and passive.retrieved_at == NOW
+    assert c.provider.get_warrant_listing_quote.await_count == 2
     c.provider.get_warrant_listing_quote.side_effect = None
+    c.provider.get_warrant_listing_quote.return_value = replace(
+        c.result, cache_status=CacheStatus.HIT
+    )
+    replay = await runtime(c, restarted).get_warrant_listing_quote(c.request)
+    assert replay.data.retained and replay.data.refresh_error == passive.data.refresh_error
     new_time = NOW + timedelta(minutes=1)
     new = replace(
         c.result,
@@ -241,6 +251,9 @@ async def test_restart_and_failed_refresh_retain_original_quote_until_new_succes
     )
     c.provider.get_warrant_listing_quote.return_value = new
     assert await runtime(c, restarted).get_warrant_listing_quote(c.request) == new
+    recovered = await runtime(c, restarted).read_saved(c.request)
+    assert not recovered.data.retained and recovered.data.refresh_error is None
+    assert recovered.data.observed_at == new_time
     c.provider.get_warrant_listing_quote.side_effect = TimeoutError("secret-token")
     latest = await runtime(c, restarted).get_warrant_listing_quote(c.request)
     assert latest.data.reference_price == Decimal("0.25")

@@ -101,7 +101,9 @@ def fixture(monkeypatch, *, original=True):
         reason_code="SYNTHETIC_RETAINED_ORIGINAL",
     )
     record = SimpleNamespace(
-        identity_key=identity.key, payload=RESULT.dump_python(result, mode="json")
+        identity_key=identity.key,
+        payload=RESULT.dump_python(result, mode="json"),
+        last_refresh_error=None,
     )
     state = SimpleNamespace(suppressed=False)
 
@@ -154,6 +156,19 @@ def fixture(monkeypatch, *, original=True):
             "expected_warrant_id": warrant,
         },
     )
+
+
+@pytest.mark.asyncio
+async def test_delivery_failure_does_not_change_original_risk_evidence(monkeypatch):
+    example = fixture(monkeypatch, original=True)
+    example.record.last_refresh_error = "WARRANT_NO_QUOTE_RETURNED"
+    before = deepcopy(example.record.payload)
+    evidence = await RiskMarketDataReader(example.session).saved_quote(**example.read_args)
+    assert not evidence.quote.retained
+    assert evidence.quote.refresh_error is None
+    assert evidence.quote.original_evidence == example.result.data.original_evidence
+    assert evidence.retrieved_at == example.result.retrieved_at
+    assert example.record.payload == before
 
 
 @pytest.mark.asyncio

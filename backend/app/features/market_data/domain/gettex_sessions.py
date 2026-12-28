@@ -1,4 +1,4 @@
-"""Dated gettex certificate session calendar for historical quote *display*.
+"""Dated gettex certificate sessions for historical display and discovery scheduling.
 
 This calendar describes expected venue publication, not instrument market status,
 execution availability, or issuer-specific last trading times. Explicit dated
@@ -22,6 +22,23 @@ _EARLY_CLOSES = {date(2026, 12, 30): time(14)}
 
 def _session_day(day: date) -> bool:
     return day.weekday() < 5 and day not in _HOLIDAYS[day.year]
+
+
+def gettex_certificate_session_active(as_of: datetime) -> bool:
+    """Allow an extra discovery attempt only inside reviewed certificate hours.
+
+    The gettex trading-hours FAQ specifies 08:00 to 22:00 Berlin time for certificates.
+    No individual product's tradability is implied.
+    """
+    if as_of.utcoffset() is None:
+        return False
+    local = as_of.astimezone(_BERLIN)
+    day = local.date()
+    return (
+        day.year in _HOLIDAYS
+        and _session_day(day)
+        and time(8) <= local.time() < _EARLY_CLOSES.get(day, time(22))
+    )
 
 
 def gettex_closed_day_last_session_close(as_of: datetime) -> datetime | None:

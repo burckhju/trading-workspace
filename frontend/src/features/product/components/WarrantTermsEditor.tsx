@@ -220,6 +220,9 @@ export function WarrantTermsEditor({
             className={cls}
           />
         </label>
+        <p className="text-sm text-slate-400">
+          Bei zehn Scheinen je Aktie beträgt das Bezugsverhältnis 0,1 je Schein.
+        </p>
       </fieldset>
       {error && (
         <p role="alert" className="rounded border border-rose-800 p-3 text-sm">
