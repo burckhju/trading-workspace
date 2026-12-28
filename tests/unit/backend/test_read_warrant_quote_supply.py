@@ -5,6 +5,7 @@ import importlib.util
 import io
 import json
 from pathlib import Path
+from types import SimpleNamespace
 from urllib.error import HTTPError
 from uuid import UUID
 
@@ -326,6 +327,70 @@ def matrix_responses(responses):
     return responses
 
 
+@pytest.fixture
+def elapsed(monkeypatch):
+    elapsed = [0]
+    monkeypatch.setattr(
+        reader,
+        "time",
+        SimpleNamespace(
+            monotonic=lambda: elapsed[-1],
+            sleep=lambda seconds: elapsed.append(elapsed[-1] + seconds),
+        ),
+    )
+    return elapsed
+
+
+def test_optional_wait_reads_only_status_until_a_new_scan_and_first_held_results(elapsed):
+    snapshots = iter(
+        [
+            (OBSERVED, "BLOCKED", False),
+            (OBSERVED, "BLOCKED", False),
+            (RECEIVED, "PENDING", False),
+            (RECEIVED, "PENDING", True),
+            (RECEIVED, "AVAILABLE", True),
+            (RECEIVED, "BLOCKED", False),
+        ]
+    )
+
+    def read(path):
+        assert path == BASE + "/refresh/status"
+        scan, status, running = next(snapshots)
+        return {
+            "workspace_id": WORKSPACE,
+            "enabled": True,
+            "leader": True,
+            "last_scan_at": scan,
+            "jobs": [
+                {"held": False, "status": "PENDING"},
+                {
+                    "held": True,
+                    "status": status,
+                    "execution": {"running": running},
+                    "checked_at": None if status == "PENDING" else scan,
+                },
+            ],
+        }
+
+    workspace, note = reader.wait_for_first_pass(read, 100, None)
+    assert str(workspace) == WORKSPACE
+    assert elapsed == [0, 15, 30, 45, 60, 75]
+    assert "Kein offener Erstlauf" in note
+
+
+def test_optional_wait_is_bounded_and_never_switches_workspaces(elapsed):
+    status = {"workspace_id": WORKSPACE, "leader": False}
+    _, note = reader.wait_for_first_pass(lambda _: status, 19, None)
+    assert elapsed == [0, 15, 19] and "Zwischenstand" in note
+    status["enabled"] = False
+    _, note = reader.wait_for_first_pass(lambda _: status, 19, None)
+    assert "deaktiviert" in note and elapsed == [0, 15, 19]
+    status.pop("enabled")
+    snapshots = iter([status, {**status, "workspace_id": TRADE}])
+    with pytest.raises(reader.ReadError, match="WORKSPACE_MISMATCH"):
+        reader.wait_for_first_pass(lambda _: next(snapshots), 30, None)
+
+
 def test_matrix_keeps_independent_saved_eod_and_scoped_refresh_job(matrix_responses):
     jobs = matrix_responses[BASE + "/refresh/status"]["jobs"]
     jobs.append(
@@ -446,6 +511,7 @@ def test_held_mapping_shows_absence_running_and_outcome_with_global_auto_off(mat
         }
     )
     assert "EODHD_MAPPING RUNNING" in brief() and "EODHD_DISABLED" not in brief()
+    assert "davon 0 vor erster Suche und 1 in Prüfung" in brief()
     runtime["jobs"][-1]["execution"]["running"] = False
     assert "EODHD_MAPPING BLOCKED EODHD_DISABLED" in brief()
 
@@ -548,6 +614,12 @@ def test_sparcero_display_is_separate_from_bid_and_binding(reference_responses, 
     brief = reader.brief_report(report)
     assert "Data by Sparcero" in brief
     assert f"SPARCERO {kind} XSTU EUR 1.21 {OBSERVED} Alter=120s" in brief
+    assert "Preisanzeige einschließlich Referenzen · 1/1" in brief
+    assert "0 mit frischem Geldkurs" in brief
+    if kind == "LAST_TRADE":
+        assert "1 letzter Handel, 0 früherer Schlusskurs" in brief
+    else:
+        assert "0 letzter Handel, 1 früherer Schlusskurs" in brief
 
 
 @pytest.mark.parametrize(
@@ -575,6 +647,7 @@ def test_sparcero_conflict_preserves_independent_eod_and_rule(reference_response
     assert report["underlying_eod_by_position"]["STALE"] == 1
     assert report["matrix"][0]["rule_bid_suitable"] is False
     assert "1.21" not in reader.brief_report(report)
+    assert "Preisanzeige einschließlich Referenzen · 0/1" in reader.brief_report(report)
 
 
 def test_sparcero_only_reads_when_needed_and_configured(reference_responses):

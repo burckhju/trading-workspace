@@ -41,6 +41,27 @@ beforeEach(() => {
 });
 
 describe('MarketDataRefreshPanel', () => {
+  it('counts waiting and running initial searches for held instruments separately', async () => {
+    const pending = { ...sample.jobs[0], held: true, status: 'PENDING' };
+    request.mockResolvedValue({
+      ...sample,
+      current_jobs: { WARRANT_DISCOVERY: 'GETTEX_MAPPING:2' },
+      jobs: [
+        { ...pending, job: 'GETTEX_MAPPING:1' },
+        { ...pending, job: 'GETTEX_MAPPING:2' },
+        { ...pending, job: 'GETTEX_MAPPING:3', held: false },
+        { ...pending, job: 'EODHD_MAPPING:1' },
+        { ...pending, job: 'EODHD_MAPPING:2', status: 'BLOCKED' },
+      ],
+    });
+    render(<MarketDataRefreshPanel />);
+    fireEvent.click(screen.getByText('Automatischer Kursabruf'));
+    fireEvent.click(screen.getByRole('button', { name: 'Abrufstatus laden' }));
+    expect(await screen.findByText('gettex · 1 wartend · 1 laufend')).toBeInTheDocument();
+    expect(screen.getByText('EODHD · 1 wartend · 0 laufend')).toBeInTheDocument();
+    expect(request).toHaveBeenCalledTimes(1);
+  });
+
   it('distinguishes a paused EODHD search from a missing warrant quote', async () => {
     request.mockResolvedValue({
       ...sample,
