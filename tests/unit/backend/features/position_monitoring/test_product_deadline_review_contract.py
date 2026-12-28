@@ -6,6 +6,7 @@ from uuid import UUID, uuid4
 
 import pytest
 from tests.unit.backend.features.position_monitoring import test_hebeltrader_deadlines as facts
+from tests.unit.backend.features.position_monitoring import test_product_deadline_days as days
 
 from app.features.position_monitoring.domain.product_deadline_review import (
     decide_product_deadline_review,
@@ -206,3 +207,17 @@ def test_data_problem_notice_has_no_actionable_event_key():
     assert context["last_trading_venue_mic"] == "XFRA"
     assert context["deadline_event_key"] is None
     assert context["data_problem_reasons"] == "PRODUCT_DEADLINE_EVIDENCE_UNAVAILABLE"
+
+
+@pytest.mark.parametrize("calendar_owner", [facts, days])
+def test_unavailable_calendar_method_cannot_claim_documented_precision(calendar_owner):
+    calendar = replace(calendar_owner.calendar(), status="MISSING", revision_id=None)
+    calculation = calendar_owner.evaluate(read=calendar)
+    assert calculation.status == "NOT_ASSESSABLE"
+    value = replace(inputs(), calculation=calculation)
+    context = product_deadline_context(
+        value, decision(value), "DATA_UNAVAILABLE", uuid4(), uuid4(), NOW
+    )
+    assert context["calendar_calculation_scope"] == calculation.scope
+    assert context["calendar_precision"] is None
+    assert context["scheduled_on"] is context["scheduled_at"] is None

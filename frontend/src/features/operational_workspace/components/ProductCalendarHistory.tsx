@@ -60,7 +60,9 @@ function SavedCalendar({ tradeId, positionId }: Props) {
         Kalenderrevision {text(calendar.calendar_revision_id)} ·{' '}
         {text(calendar.calendar_verification)}
       </p>
-      {calendar.calendar_precision === 'DAY_ONLY' && <p>Nur Börsentage belegt, keine Uhrzeiten.</p>}
+      {calendar.calendar_precision === 'DAY_ONLY' && calendar.status !== 'NOT_ASSESSABLE' && (
+        <p>Nur Börsentage belegt, keine Uhrzeiten.</p>
+      )}
       <p>Das ist eine Kalendererinnerung. Eine Verkaufsfrist deiner Bank ist nicht belegt.</p>
       <p>Produktdokument · {text(product.product_document_source_reference)}</p>
       <p>Handelsplatzbeleg · {text(product.source_reference)}</p>
