@@ -54,8 +54,9 @@ def test_origin_constraint_name_matches_the_entire_migration_history():
 
 def test_plan_purchase_follows_published_onboarding_without_a_parallel_head():
     scripts = ScriptDirectory(str(PATH.parent.parent))
-    assert scripts.get_heads() == ["20261228_0068"]
+    assert scripts.get_heads() == ["20261228_0069"]
     assert scripts.get_revision("20261228_0068").down_revision == "20261220_0067"
+    assert scripts.get_revision("20261228_0069").down_revision == "20261228_0068"
     assert scripts.get_revision("20261220_0067").down_revision == "20261213_0066"
     assert scripts.get_revision("20261213_0066").down_revision == "20261211_0065"
     assert scripts.get_revision("20261211_0065").down_revision == "20261209_0064"

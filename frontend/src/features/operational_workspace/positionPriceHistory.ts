@@ -15,7 +15,7 @@ export interface PositionPriceSeries {
   id: string;
   provider: string;
   identity_key: string;
-  warrant_listing_id: string;
+  warrant_listing_id: string | null;
   isin: string;
   currency: string;
   price_kind: PositionPriceKind;

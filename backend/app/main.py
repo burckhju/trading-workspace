@@ -29,6 +29,7 @@ from app.features.market_data.api import router as market_data_router
 from app.features.market_data.service.quote_suitability import QuotePurpose
 from app.features.market_data.service.refresh import MarketDataRefreshRuntime
 from app.features.market_data.service.refresh_runner import run_refresh_forever
+from app.features.market_data.service.sparcero_refresh import run_sparcero_forever
 from app.features.model.api import router as model_governance_router
 from app.features.operational_workspace.api import router as operational_workspace_router
 from app.features.performance.api.router import router as performance_router
@@ -69,7 +70,14 @@ def create_application(settings: Settings | None = None) -> FastAPI:
         runner: PositionMonitoringRunner | None = None
         monitoring_task: asyncio.Task[None] | None = None
         refresh_task: asyncio.Task[None] | None = None
+        sparcero_task: asyncio.Task[None] | None = None
         try:
+            # The runner reads the explicitly opted-in local file once per minute.
+            # With no key, it performs no database or provider work.
+            sparcero_task = asyncio.create_task(
+                run_sparcero_forever(container.database, resolved_settings.market_data.sparcero),
+                name="sparcero-reference-refresh",
+            )
             if resolved_settings.market_data.refresh.enabled:
                 refresh_task = asyncio.create_task(
                     run_refresh_forever(refresh_runtime), name="market-data-refresh"
@@ -99,6 +107,10 @@ def create_application(settings: Settings | None = None) -> FastAPI:
             )
             yield
         finally:
+            if sparcero_task is not None:
+                sparcero_task.cancel()
+                with suppress(asyncio.CancelledError):
+                    await sparcero_task
             if refresh_task is not None:
                 refresh_task.cancel()
                 with suppress(asyncio.CancelledError):

@@ -61,8 +61,17 @@ export function QuoteStatus({ position: p }: { position: OperationalPosition }) 
   ) {
     label = 'Indikativer Kurs';
   }
+  if (p.quote_source === 'SPARCERO') {
+    label =
+      p.quote_reference_price_type === 'PREVIOUS_CLOSE'
+        ? 'Schlusskurs (indikativ)'
+        : 'Letzter Umsatz (indikativ)';
+    if ((p.quote_age_seconds ?? 0) > 3600) label += ', veraltet';
+  }
   const tone =
-    p.valuation_status === 'STALE' || p.valuation_status === 'LAST_AVAILABLE'
+    p.valuation_status === 'STALE' ||
+    p.valuation_status === 'LAST_AVAILABLE' ||
+    (p.quote_source === 'SPARCERO' && (p.quote_age_seconds ?? 0) > 3600)
       ? 'data'
       : p.valuation_status === 'AVAILABLE' && qualifiedAge && !p.analysis_warning && !delayed
         ? 'ok'
@@ -83,8 +92,9 @@ export function PositionQuoteBasis({ position: p }: { position: OperationalPosit
       : 'unbekannt';
   return (
     <span>
-      Quelle: {p.quote_source ?? 'Unbekannt'} · Kurszeitpunkt: {sourceTime} · Kursalter bei der
-      Bewertung: {age}
+      Quelle: {p.quote_source === 'SPARCERO' ? 'Data by Sparcero' : (p.quote_source ?? 'Unbekannt')}{' '}
+      {p.quote_source === 'SPARCERO' && p.quote_venue_mic && `· ${p.quote_venue_mic} `}·
+      Kurszeitpunkt: {sourceTime} · Kursalter bei der Bewertung: {age}
       {(p.quote_delay_seconds ?? 0) > 0 && ` · verzögert (${p.quote_delay_seconds} Sek.)`}
     </span>
   );

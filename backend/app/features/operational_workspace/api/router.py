@@ -27,6 +27,7 @@ from app.features.position_monitoring.service.product_valuation import (
     ProductPositionValuationService,
 )
 from app.features.position_monitoring.service.quote_runtime import build_warrant_quote_resolver
+from app.features.position_monitoring.service.sparcero_valuation import DisplayProductValuations
 
 router = APIRouter(prefix="/api/v1/operational-workspace", tags=["operational-workspace"])
 
@@ -43,10 +44,14 @@ def _health_service(container: ApplicationContainer) -> PositionMonitoringHealth
     )
 
 
-def _valuation_service(container: ApplicationContainer) -> ProductPositionValuationService:
-    return ProductPositionValuationService(
-        database=container.database,
-        quote_resolver=build_warrant_quote_resolver(container, stored_only=True),
+def _valuation_service(container: ApplicationContainer) -> DisplayProductValuations:
+    return DisplayProductValuations(
+        ProductPositionValuationService(
+            database=container.database,
+            quote_resolver=build_warrant_quote_resolver(container, stored_only=True),
+        ),
+        container.database,
+        enabled=container.settings.market_data.sparcero.configured,
     )
 
 

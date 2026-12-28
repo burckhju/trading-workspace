@@ -76,6 +76,8 @@
         "opened_on": "2026-08-05",
         "analysis_warning": null,
         "quote_source": "EODHD",
+        "quote_reference_price_type": "BID",
+        "quote_venue_mic": null,
         "quote_observed_at": "2026-10-28T12:00:00Z",
         "quote_age_seconds": 0,
         "quote_delay_seconds": null
@@ -154,6 +156,8 @@
         "opened_on": "2026-08-05",
         "analysis_warning": null,
         "quote_source": "EODHD",
+        "quote_reference_price_type": "BID",
+        "quote_venue_mic": null,
         "quote_observed_at": "2026-10-28T12:00:00Z",
         "quote_age_seconds": 0,
         "quote_delay_seconds": null
@@ -232,6 +236,8 @@
         "opened_on": "2026-08-05",
         "analysis_warning": null,
         "quote_source": "EODHD",
+        "quote_reference_price_type": "BID",
+        "quote_venue_mic": null,
         "quote_observed_at": "2026-10-28T12:00:00Z",
         "quote_age_seconds": 0,
         "quote_delay_seconds": null
@@ -326,6 +332,8 @@
         "opened_on": "2026-08-05",
         "analysis_warning": null,
         "quote_source": "EODHD",
+        "quote_reference_price_type": "BID",
+        "quote_venue_mic": null,
         "quote_observed_at": "2026-10-28T12:00:00Z",
         "quote_age_seconds": 0,
         "quote_delay_seconds": null
@@ -404,6 +412,8 @@
         "opened_on": "2026-08-05",
         "analysis_warning": null,
         "quote_source": "EODHD",
+        "quote_reference_price_type": "BID",
+        "quote_venue_mic": null,
         "quote_observed_at": "2026-10-28T12:00:00Z",
         "quote_age_seconds": 0,
         "quote_delay_seconds": null
@@ -478,6 +488,8 @@
         "opened_on": "2026-08-05",
         "analysis_warning": null,
         "quote_source": "EODHD",
+        "quote_reference_price_type": "BID",
+        "quote_venue_mic": null,
         "quote_observed_at": "2026-10-28T12:00:00Z",
         "quote_age_seconds": 0,
         "quote_delay_seconds": null

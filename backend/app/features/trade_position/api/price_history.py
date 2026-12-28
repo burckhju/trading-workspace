@@ -4,7 +4,7 @@ from datetime import UTC, datetime
 from typing import Annotated
 from uuid import UUID
 
-from fastapi import APIRouter, Depends, HTTPException, Query
+from fastapi import APIRouter, Depends, Header, HTTPException, Query
 from sqlalchemy import text
 from sqlalchemy.ext.asyncio import AsyncSession
 
@@ -27,6 +27,7 @@ async def position_price_history(
     session: Annotated[AsyncSession, Depends(get_database_session)],
     service: Annotated[TradePositionService, Depends(get_trade_position_service)],
     days: Annotated[int | None, Query(ge=1, le=366)] = None,
+    display_reference: Annotated[bool, Header(alias="X-Display-Reference")] = False,
 ) -> PositionPriceHistory:
     # One short owner/evidence snapshot: concurrent corrections or confirmations
     # cannot change the provenance halfway through composing this response.
@@ -45,4 +46,8 @@ async def position_price_history(
     )
     if history is None:
         raise HTTPException(404, "Position product does not exist")
+    if display_reference:
+        from app.features.market_data.service.warrant_price_history import include_sparcero_history
+
+        history = await include_sparcero_history(session, WORKSPACE_ID, history)
     return compose_price_history(position, executions, history)

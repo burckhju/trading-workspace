@@ -60,6 +60,8 @@ function reasonText(reason: string): string {
       return 'Ein vollständiger, bestätigter Kurszeitpunkt fehlt. Der Geldkurs dient der indikativen Analyse.';
     case 'LAST_SUCCESSFUL_QUOTE_REFRESH_FAILED':
       return 'Der Kurs konnte nicht erneut abgerufen werden. Die Auswertung verwendet die Daten des letzten erfolgreichen Abrufs; Kursstand und Abrufzeitpunkt bleiben unverändert.';
+    case 'SPARCERO_POST_TRADE_REFERENCE_ONLY':
+      return 'Data by Sparcero. Letzter ausgeführter Handel oder historischer Schlusskurs, nur für die indikative Bewertung. Kein Geldkurs, keine Stop-/Zielprüfung und keine Orderfreigabe.';
     case 'REFERENCE_PRICE_AVAILABLE_FOR_ANALYSIS':
       return 'Auswertung und Überwachung verwenden den verfügbaren Handels- oder Schlusskurs. Dieser Referenzkurs ist kein aktuelles Kauf- oder Verkaufsangebot. Stop und Target werden auf der für die jeweilige Regel festgelegten Instrument- und Währungsbasis geprüft.';
     case 'WARRANT_QUOTE_STALE':
@@ -116,7 +118,8 @@ function warningText(value: ProductPositionValuationResponse): string {
     }
     if (
       value.status === 'INDICATIVE' &&
-      value.reason === 'REFERENCE_PRICE_AVAILABLE_FOR_ANALYSIS' &&
+      (value.reason === 'REFERENCE_PRICE_AVAILABLE_FOR_ANALYSIS' ||
+        value.reason === 'SPARCERO_POST_TRADE_REFERENCE_ONLY') &&
       value.quote_age_limit_exceeded === true
     ) {
       return 'Referenzkurs überschreitet die gemeldete Altersgrenze – indikative Analyse';

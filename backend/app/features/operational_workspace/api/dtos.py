@@ -67,6 +67,8 @@ class OperationalPositionResponse(BaseModel):
     opened_on: date | None = None
     analysis_warning: str | None = None
     quote_source: str | None = None
+    quote_reference_price_type: str | None = None
+    quote_venue_mic: str | None = None
     quote_observed_at: datetime | None = None
     quote_age_seconds: int | None = None
     quote_delay_seconds: int | None = None

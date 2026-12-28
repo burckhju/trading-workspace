@@ -210,7 +210,8 @@ export function PositionPricePlot({
               <p className="break-all">Serie: {item.id}</p>
               <p className="break-all">Quellsegment: {item.identity_key}</p>
               <p className="break-all">
-                Notierung: {item.warrant_listing_id} · ISIN {item.isin}
+                Notierung: {item.warrant_listing_id ?? 'Kein lokales Listing gebunden'} · ISIN{' '}
+                {item.isin}
               </p>
               <p className="break-all">Quellenmodus: {item.source_mode ?? 'unbekannt'}</p>
             </details>

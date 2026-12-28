@@ -119,6 +119,12 @@ def _product_detail(value: ProductPositionValuation) -> str:
             + (currency_problem or "Gewinn/Verlust ist nicht berechenbar.")
             + " "
         )
+        if value.selected_source == "SPARCERO":
+            return (
+                f"Data by Sparcero · {price_type} ({age}). "
+                "Nur indikative Depotbewertung; keine Geldkurswarnung oder Orderfreigabe. "
+                + (currency_problem or "")
+            )
         return (
             f"{price_type} von {value.selected_source or 'unbekannter Quelle'} ({age}). "
             f"{availability}"

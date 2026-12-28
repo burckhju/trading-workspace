@@ -8,7 +8,7 @@ by today's preferred provider, listing currency or mapping version.
 
 import hashlib
 from collections import Counter
-from dataclasses import dataclass
+from dataclasses import dataclass, replace
 from datetime import UTC, datetime, timedelta
 from decimal import Decimal
 from typing import Any, Literal
@@ -21,6 +21,7 @@ from sqlalchemy.ext.asyncio import AsyncSession
 from app.features.market_data.domain.enums import QualityStatus
 from app.features.market_data.domain.models import WarrantQuoteSnapshot
 from app.features.market_data.persistence.models import (
+    SparceroObservationModel,
     WarrantQuoteObservationModel,
     WarrantQuoteSampleModel,
 )
@@ -51,7 +52,7 @@ class HistoricalPriceSeries:
     id: str
     provider: str
     identity_key: str
-    warrant_listing_id: UUID
+    warrant_listing_id: UUID | None
     isin: str
     currency: str
     price_kind: PriceKind
@@ -320,4 +321,84 @@ async def read_price_series(
         count > len(rows),
         dict(sorted(excluded.items())),
         series,
+    )
+
+
+async def include_sparcero_history(
+    session: AsyncSession, workspace_id: UUID, history: WarrantPriceHistory
+) -> WarrantPriceHistory:
+    """Explicit display projection only; not included in BID evidence readers."""
+    if not history.isin:
+        return history
+    m = SparceroObservationModel
+    filters = [
+        m.workspace_id == workspace_id,
+        m.warrant_id == history.warrant_id,
+        m.isin == history.isin,
+        m.retrieved_at <= history.window_end,
+    ]
+    if history.window_start is not None:
+        filters.append(m.observed_at >= history.window_start)
+    count = await session.scalar(select(func.count(m.id)).where(*filters)) or 0
+    rows = (
+        await session.scalars(
+            select(m)
+            .where(*filters)
+            .order_by(m.observed_at.desc(), m.id)
+            .limit(max(0, MAX_HISTORY_SAMPLES - history.samples_considered))
+        )
+    ).all()
+    groups: dict[tuple[str, str, PriceKind], list[HistoricalPricePoint]] = {}
+    for row in rows:
+        kind: PriceKind
+        if row.price_kind == "LAST_TRADE":
+            kind = "LAST_TRADE"
+        elif row.price_kind == "PREVIOUS_CLOSE":
+            kind = "PREVIOUS_CLOSE"
+        else:
+            continue
+        groups.setdefault((row.venue_mic, row.currency, kind), []).append(
+            HistoricalPricePoint(
+                id=str(row.id),
+                observed_at=row.observed_at,
+                price=row.price,
+                captured_at=None,
+                retrieved_at=row.retrieved_at,
+                status="REFERENCE_ONLY",
+                storage="SAMPLE",
+                quote_time_basis="ORIGINAL_TRADE_TIME",
+            )
+        )
+    series = []
+    for (mic, currency, kind), points in sorted(groups.items()):
+        identity = f"SPARCERO:{history.isin}:{mic}:{currency}:{kind}"
+        series.append(
+            HistoricalPriceSeries(
+                id=hashlib.sha256(identity.encode()).hexdigest(),
+                provider="SPARCERO",
+                identity_key=identity,
+                warrant_listing_id=None,
+                isin=history.isin,
+                currency=currency,
+                price_kind=kind,
+                source_mode="POST_TRADE_REFERENCE_ONLY",
+                points=tuple(sorted(points, key=lambda p: p.observed_at)),
+                provider_exchange_code=mic,
+                venue_mic=mic,
+            )
+        )
+    first = min((row.retrieved_at for row in rows), default=None)
+    if history.collection_started_at is not None:
+        first = (
+            min(history.collection_started_at, first)
+            if first is not None
+            else history.collection_started_at
+        )
+    return replace(
+        history,
+        series=history.series + tuple(series),
+        collection_started_at=first,
+        samples_considered=history.samples_considered + len(rows),
+        samples_available=history.samples_available + count,
+        truncated=history.truncated or count > len(rows),
     )

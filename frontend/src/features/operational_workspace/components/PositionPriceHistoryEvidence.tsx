@@ -29,7 +29,9 @@ function PointIdentifiers({
   return (
     <>
       <span className="block">ISIN {series.isin}</span>
-      <span className="block">Notierung: {series.warrant_listing_id}</span>
+      <span className="block">
+        Notierung: {series.warrant_listing_id ?? 'Kein lokales Listing gebunden'}
+      </span>
       <span className="block">Quellsegment: {series.identity_key}</span>
       <span className="block">Serien-ID: {series.id}</span>
       <span className="block">Punkt-ID: {point.id}</span>

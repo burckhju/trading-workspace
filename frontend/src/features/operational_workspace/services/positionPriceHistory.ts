@@ -11,7 +11,7 @@ export async function readPositionPriceHistory(
   const suffix = days === 'all' ? '' : `?days=${days}`;
   const report = await requestJson<PositionPriceHistoryReport>(
     `${environment.apiBaseUrl}/api/v1/trade-position/trades/${encodeURIComponent(tradeId)}/price-history${suffix}`,
-    { signal },
+    { signal, headers: { 'X-Display-Reference': 'true' } },
   );
   // Bind the response to the expanded position; unknown/stale API shapes are an
   // error, never an empty or apparently successful historical price series.
