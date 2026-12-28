@@ -59,6 +59,7 @@ def _valuation_service(container: ApplicationContainer) -> DisplayProductValuati
 
 @router.get("/actions", response_model=OperationalWorkspaceResponse)
 async def list_operational_actions(
+    request: Request,
     session: Annotated[AsyncSession, Depends(get_database_session)],
     container: Annotated[ApplicationContainer, Depends(get_container)],
 ) -> OperationalWorkspaceResponse:
@@ -68,9 +69,25 @@ async def list_operational_actions(
         health_reader=_health_service(container).for_trade,
         valuation_reader=_valuation_service(container).for_trade,
     )
+    checks = await read_rule_summaries(
+        session,
+        WORKSPACE_ID,
+        container,
+        getattr(request.app.state, "position_monitoring_runner", None),
+    )
     return OperationalWorkspaceResponse(
         generated_at=datetime.now(UTC),
-        actions=[OperationalActionResponse(**asdict(action)) for action in actions],
+        actions=[
+            OperationalActionResponse(
+                **asdict(action),
+                rule_checks=(
+                    checks.get(action.resource_id, ())
+                    if action.action_type in {"POSITION_DATA_HEALTH", "OPEN_POSITION_MANAGEMENT"}
+                    else ()
+                ),
+            )
+            for action in actions
+        ],
     )
 
 

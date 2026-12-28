@@ -1,5 +1,6 @@
 """Focused tests for the ephemeral operational workspace projection."""
 
+from dataclasses import asdict
 from datetime import UTC, datetime, timedelta
 from types import SimpleNamespace
 from typing import Any, cast
@@ -13,6 +14,7 @@ from app.features.candidate.service.live_workflow import CandidateLiveWorkflow, 
 from app.features.candidate.service.runtime_readiness import (
     RuntimeAwareCandidateLiveWorkflowService,
 )
+from app.features.operational_workspace.api.dtos import OperationalActionResponse
 from app.features.operational_workspace.service.read_model import (
     OperationalAction,
     OperationalWorkspaceReadModel,
@@ -135,6 +137,10 @@ async def test_open_alert_projection_uses_existing_alert_state() -> None:
     ]
     assert [action.detail for action in actions] == [stop_alert.reason, target_alert.reason]
     assert all(action.action_type == "POSITION_ALERT" for action in actions)
+    assert actions[0].trade_id == stop_alert.trade_id
+    assert actions[0].alert_type == "STOP_REACHED"
+    assert actions[1].trade_id == target_alert.trade_id
+    assert actions[1].alert_type == "TARGET_REACHED"
     assert all(action.priority == "ACTION" for action in actions)
     assert actions[0].target == f"/trade-management?trade_id={stop_alert.trade_id}"
     assert actions[1].target == f"/trade-management?trade_id={target_alert.trade_id}"
@@ -142,6 +148,35 @@ async def test_open_alert_projection_uses_existing_alert_state() -> None:
         stop_alert.detected_at,
         target_alert.detected_at,
     ]
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize(
+    ("scope", "expected"),
+    [
+        ("DOCUMENTED_PRODUCT_DEADLINE_REVIEW_V1", "DEADLINE_DATA"),
+        ("INDICATIVE_ENTRY_V1", "ENTRY_DATA"),
+        ("INDICATIVE_ENTRY_V2", "ENTRY_DATA"),
+        (None, "POSITION_DATA"),
+    ],
+)
+async def test_data_alerts_keep_exact_trade_and_typed_review_reasons(scope, expected):
+    alert = SimpleNamespace(
+        id=uuid4(),
+        trade_id=uuid4(),
+        alert_type="POSITION_DATA_UNAVAILABLE",
+        reason="Data missing",
+        detected_at=datetime.now(UTC),
+        price_context={"scope": scope, "data_problem_reasons": "SYNTHETIC_1,SYNTHETIC_2"},
+    )
+    session = AsyncMock(spec=AsyncSession)
+    session.execute.return_value = _Rows([(alert, uuid4())])
+    (action,) = await OperationalWorkspaceReadModel(session)._alert_actions(uuid4())
+    response = OperationalActionResponse(**asdict(action)).model_dump(mode="json")
+    assert response["trade_id"] == str(alert.trade_id)
+    assert response["resource_id"] == str(alert.id)
+    assert response["issues"] == [{"kind": expected, "reason": "SYNTHETIC_1,SYNTHETIC_2"}]
+    session.commit.assert_not_awaited()
 
 
 @pytest.mark.asyncio
@@ -184,6 +219,7 @@ async def test_terminal_notification_failure_projection_links_to_trade_managemen
     assert action.action_type == "NOTIFICATION_DELIVERY_FAILURE"
     assert action.priority == "ACTION"
     assert action.title == "Benachrichtigung fehlgeschlagen"
+    assert action.trade_id == trade_id
     assert "TELEGRAM" in action.detail
     assert action.target == f"/trade-management?trade_id={trade_id}"
     assert action.occurred_at == created_at
@@ -224,7 +260,8 @@ async def test_product_selection_start_projection_requires_no_existing_run() -> 
     version_id = uuid4()
     created_at = datetime.now(UTC)
     session = AsyncMock(spec=AsyncSession)
-    session.execute.return_value = _Rows([(trade_plan_id, version_id, 4, created_at)])
+    product_id = uuid4()
+    session.execute.return_value = _Rows([(trade_plan_id, version_id, 4, created_at, product_id)])
     model = OperationalWorkspaceReadModel(cast(AsyncSession, session))
 
     actions = await model._product_selection_start_actions(workspace_id)
@@ -234,10 +271,11 @@ async def test_product_selection_start_projection_requires_no_existing_run() -> 
     assert action.id == f"trade-plan:{trade_plan_id}:version:4:product-selection-start"
     assert action.action_type == "PRODUCT_SELECTION_START"
     assert action.priority == "ACTION"
-    assert action.title == "Produktauswahl starten"
+    assert action.title == "Kauf aus Tradeplan erfassen"
+    assert action.product_id == product_id
     assert action.resource_id == trade_plan_id
     assert action.target == (
-        f"/product-selection?trade_plan_id={trade_plan_id}&trade_plan_version_id={version_id}"
+        f"/product-selection?trade_plan_id={trade_plan_id}&trade_plan_version_id={version_id}#purchase"
     )
     assert action.occurred_at == created_at
 

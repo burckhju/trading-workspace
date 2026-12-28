@@ -7,7 +7,9 @@ import { workspaceActionTarget } from '../services/workspaceActionTarget';
 export function WorkspaceActionLinks({ scope }: { scope: 'learning' | 'purchase' }) {
   const { response, loading, error, reload } = useWorkspaceActions();
   const allowed =
-    scope === 'learning' ? ['POST_TRADE_OBSERVATION', 'EXIT_REVIEW'] : ['INITIAL_PURCHASE'];
+    scope === 'learning'
+      ? ['POST_TRADE_OBSERVATION', 'EXIT_REVIEW']
+      : ['INITIAL_PURCHASE', 'PRODUCT_SELECTION_START'];
   const actions = response?.actions.filter((action) => allowed.includes(action.action_type)) ?? [];
   return (
     <section

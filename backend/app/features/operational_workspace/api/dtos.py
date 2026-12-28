@@ -6,6 +6,7 @@ from uuid import UUID
 
 from pydantic import BaseModel
 
+from app.features.operational_workspace.service.read_model import ActionIssue
 from app.features.operational_workspace.service.rule_summary import RuleSummary
 from app.features.product.domain.review_evidence import VenueTradingDay
 from app.features.trade_position.service.valuation_basis import PositionValuationBasis
@@ -28,6 +29,10 @@ class OperationalActionResponse(BaseModel):
     product_name: str | None = None
     product_isin: str | None = None
     product_wkn: str | None = None
+    trade_id: UUID | None = None
+    alert_type: str | None = None
+    issues: tuple[ActionIssue, ...] = ()
+    rule_checks: tuple[RuleSummary, ...] = ()
 
 
 class OperationalWorkspaceResponse(BaseModel):

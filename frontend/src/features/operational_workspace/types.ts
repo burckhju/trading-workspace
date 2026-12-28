@@ -22,6 +22,10 @@ export interface PositionAlertProjection {
 
 export interface OperationalAction {
   id: string;
+  trade_id?: string | null;
+  alert_type?: string | null;
+  issues?: { kind: string; reason: string | null }[];
+  rule_checks?: RuleSummary[];
   source_feature: string;
   action_type: string;
   priority: OperationalPriority;

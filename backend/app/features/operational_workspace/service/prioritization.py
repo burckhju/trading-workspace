@@ -7,7 +7,7 @@ from dataclasses import replace
 from datetime import UTC, datetime
 from uuid import UUID
 
-from app.features.operational_workspace.service.read_model import OperationalAction
+from app.features.operational_workspace.service.read_model import ActionIssue, OperationalAction
 from app.features.position_monitoring.service.health import (
     MonitoringHealthStatus,
     PositionMonitoringHealth,
@@ -194,21 +194,29 @@ async def prioritize_position_monitoring(
         if valuation_reader is not None:
             valuation = await valuation_reader(action.resource_id)
 
-        underlying_problem = False
-        if health is not None:
-            underlying_problem = health.status is not MonitoringHealthStatus.OK
-
+        issues: list[ActionIssue] = []
+        underlying_problem = health is not None and health.status is not MonitoringHealthStatus.OK
+        if health is not None and underlying_problem:
+            issues.append(ActionIssue("UNDERLYING_DATA", health.reason))
         product_problem = False
         if valuation is not None:
-            product_problem = (
-                valuation.status
-                not in {
-                    ProductValuationStatus.AVAILABLE,
-                    ProductValuationStatus.LAST_AVAILABLE,
-                }
-                or _currency_problem_detail(valuation) is not None
-            )
+            if _currency_problem_detail(valuation) is not None:
+                reason = (
+                    valuation.analysis_unrealized_pnl_reason
+                    if valuation.analysis_usable
+                    else valuation.unrealized_pnl_reason
+                )
+                issues.append(ActionIssue("PURCHASE_CURRENCY", reason))
+                product_problem = True
+            if valuation.status is ProductValuationStatus.LAST_AVAILABLE:
+                issues.append(ActionIssue("LAST_AVAILABLE", valuation.reason))
+            elif valuation.status is not ProductValuationStatus.AVAILABLE:
+                kind = "INDICATIVE" if valuation.analysis_usable else "PRODUCT_DATA"
+                issues.append(ActionIssue(kind, valuation.reason))
+                product_problem = True
 
+        if issues:
+            action = replace(action, issues=tuple(issues))
         if not underlying_problem and not product_problem:
             prioritized.append(action)
             continue

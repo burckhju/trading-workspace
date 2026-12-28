@@ -9,6 +9,8 @@ from uuid import UUID
 
 from sqlalchemy import and_, exists, func, or_, select
 from sqlalchemy.ext.asyncio import AsyncSession
+from sqlalchemy.orm import InstrumentedAttribute
+from sqlalchemy.sql.selectable import Exists
 
 from app.features.alert.domain.models import AlertStatus, AlertType
 from app.features.alert.persistence.models import AlertModel
@@ -42,7 +44,52 @@ from app.features.product_selection.persistence.models import (
 from app.features.product_selection.persistence.repositories import bound_run_warrants
 from app.features.trade_plan.domain.enums import TradePlanStatus
 from app.features.trade_plan.persistence.models import TradePlanModel, TradePlanVersionModel
+from app.features.trade_plan.service.execution_overview import has_current_buy
 from app.features.trade_position.persistence.models import PositionModel, TradeModel
+
+
+def _bought_from_plan(
+    workspace_id: UUID,
+    plan: InstrumentedAttribute[UUID],
+    version: InstrumentedAttribute[UUID],
+    product: InstrumentedAttribute[UUID],
+) -> Exists:
+    """Direct plan purchases have no selection ID. Require the exact plan and a real BUY."""
+    return (
+        select(TradeModel.id)
+        .join(PositionModel, PositionModel.trade_id == TradeModel.id)
+        .where(
+            TradeModel.workspace_id == workspace_id,
+            TradeModel.origin == "WORKSPACE_PLAN",
+            TradeModel.trade_plan_id == plan,
+            TradeModel.trade_plan_version_id == version,
+            TradeModel.product_id == product,
+            PositionModel.product_id == TradeModel.product_id,
+            TradeModel.cancelled_at.is_(None),
+            has_current_buy(),
+        )
+        .exists()
+    )
+
+
+@dataclass(frozen=True, slots=True)
+class ActionIssue:
+    """Separate the affected check from its technical evidence."""
+
+    kind: str
+    reason: str | None
+
+
+def _review_issues(alert: AlertModel) -> tuple[ActionIssue, ...]:
+    if alert.alert_type != AlertType.POSITION_DATA_UNAVAILABLE.value:
+        return ()
+    context = alert.price_context or {}
+    kind = {
+        "DOCUMENTED_PRODUCT_DEADLINE_REVIEW_V1": "DEADLINE_DATA",
+        "INDICATIVE_ENTRY_V1": "ENTRY_DATA",
+        "INDICATIVE_ENTRY_V2": "ENTRY_DATA",
+    }.get(context.get("scope") or "", "POSITION_DATA")
+    return (ActionIssue(kind, context.get("data_problem_reasons")),)
 
 
 @dataclass(frozen=True, slots=True)
@@ -63,6 +110,9 @@ class OperationalAction:
     product_name: str | None = None
     product_isin: str | None = None
     product_wkn: str | None = None
+    trade_id: UUID | None = None
+    alert_type: str | None = None
+    issues: tuple[ActionIssue, ...] = ()
 
 
 class OperationalWorkspaceReadModel:
@@ -215,6 +265,7 @@ class OperationalWorkspaceReadModel:
                 state="ACTIONABLE",
                 title={
                     AlertType.STOP_REACHED.value: "Stop erreicht",
+                    AlertType.TARGET_REACHED.value: "Target erreicht",
                     AlertType.INDICATIVE_ENTRY_LOSS.value: "Preisindikation unter Einstand",
                     AlertType.POSITION_REVIEW_DUE.value: (
                         "Positionsprüfung nach 20 Sitzungen fällig"
@@ -226,7 +277,7 @@ class OperationalWorkspaceReadModel:
                     AlertType.HEBELTRADER_B04_LOSS.value: (
                         "Hebeltrader · Verlust nach 20 Basiswertsitzungen"
                     ),
-                }.get(alert.alert_type, "Target erreicht"),
+                }.get(alert.alert_type, "Positionshinweis prüfen"),
                 detail=alert.reason,
                 resource_type="alert",
                 resource_id=alert.id,
@@ -234,6 +285,9 @@ class OperationalWorkspaceReadModel:
                 target=f"/trade-management?trade_id={alert.trade_id}",
                 occurred_at=alert.detected_at,
                 product_id=product_id,
+                trade_id=alert.trade_id,
+                alert_type=alert.alert_type,
+                issues=_review_issues(alert),
             )
             for alert, product_id in alerts
         ]
@@ -297,6 +351,7 @@ class OperationalWorkspaceReadModel:
                 target=f"/trade-management?trade_id={trade_id}",
                 occurred_at=created_at,
                 product_id=product_id,
+                trade_id=trade_id,
             )
             for notification_id, channel, created_at, trade_id, product_id in rows
         ]
@@ -368,6 +423,7 @@ class OperationalWorkspaceReadModel:
                     TradePlanVersionModel.id,
                     TradePlanVersionModel.version,
                     TradePlanVersionModel.created_at,
+                    WarrantModel.id,
                 )
                 .join(latest_versions, latest_versions.c.trade_plan_id == TradePlanModel.id)
                 .join(
@@ -389,6 +445,9 @@ class OperationalWorkspaceReadModel:
                     TradePlanModel.workspace_id == workspace_id,
                     TradePlanVersionModel.status == TradePlanStatus.APPROVED.value,
                     ProductSelectionRunModel.id.is_(None),
+                    ~_bought_from_plan(
+                        workspace_id, TradePlanModel.id, TradePlanVersionModel.id, WarrantModel.id
+                    ),
                 )
                 .order_by(TradePlanVersionModel.created_at, TradePlanModel.id)
             )
@@ -401,21 +460,22 @@ class OperationalWorkspaceReadModel:
                 action_type="PRODUCT_SELECTION_START",
                 priority="ACTION",
                 state="ACTIONABLE",
-                title="Produktauswahl starten",
+                title="Kauf aus Tradeplan erfassen",
                 detail=(
-                    f"TradePlan-Version {version} ist freigegeben; ein Selection Run wurde noch "
-                    "nicht gestartet."
+                    f"Planversion {version} ist freigegeben. Wenn du bereits gekauft hast, "
+                    "erfasse die tatsächliche Ausführung für den hinterlegten Optionsschein."
                 ),
                 resource_type="trade_plan",
                 resource_id=trade_plan_id,
-                next_action="Produktauswahl starten",
+                product_id=product_id,
+                next_action="Kauferfassung öffnen",
                 target=(
                     f"/product-selection?trade_plan_id={trade_plan_id}"
-                    f"&trade_plan_version_id={version_id}"
+                    f"&trade_plan_version_id={version_id}#purchase"
                 ),
                 occurred_at=created_at,
             )
-            for trade_plan_id, version_id, version, created_at in rows
+            for trade_plan_id, version_id, version, created_at, product_id in rows
         ]
 
     async def _product_selection_choice_actions(
@@ -446,6 +506,12 @@ class OperationalWorkspaceReadModel:
                         (EligibilityStatus.ELIGIBLE.value, EligibilityStatus.NOT_EVALUABLE.value)
                     ),
                     ProductSelectionModel.id.is_(None),
+                    ~_bought_from_plan(
+                        workspace_id,
+                        ProductSelectionRunModel.trade_plan_id,
+                        ProductSelectionRunModel.trade_plan_version_id,
+                        ProductEvaluationModel.warrant_id,
+                    ),
                 )
                 .distinct()
                 .order_by(ProductSelectionRunModel.evaluated_at, ProductSelectionRunModel.id)
@@ -501,7 +567,15 @@ class OperationalWorkspaceReadModel:
                 (ProductEvaluationModel.id == ProductSelectionModel.product_evaluation_id)
                 & (ProductEvaluationModel.run_id == ProductSelectionModel.run_id),
             )
-            .where(ProductSelectionRunModel.workspace_id == workspace_id)
+            .where(
+                ProductSelectionRunModel.workspace_id == workspace_id,
+                ~_bought_from_plan(
+                    workspace_id,
+                    ProductSelectionRunModel.trade_plan_id,
+                    ProductSelectionRunModel.trade_plan_version_id,
+                    ProductEvaluationModel.warrant_id,
+                ),
+            )
             .subquery()
         )
         rows = (
@@ -584,6 +658,7 @@ class OperationalWorkspaceReadModel:
                 target=f"/trade-management?trade_id={trade_id}",
                 occurred_at=opened_at,
                 product_id=product_id,
+                trade_id=trade_id,
             )
             for trade_id, opened_at, product_id in rows
         ]

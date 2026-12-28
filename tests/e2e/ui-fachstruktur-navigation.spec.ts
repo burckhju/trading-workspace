@@ -47,6 +47,19 @@ const positions: OperationalPosition[] = Array.from(
         product_name: "DAX Call 35 · Synthetisches Beispiel mit Kursbeleg",
         product_wkn: "SYN035",
         product_isin: null,
+        quote_age_seconds: 30,
+        quote_observed_at: "2026-11-18T15:30:30Z",
+        quote_reference_price_type: "BID",
+        valuation_price: "2.50",
+        rule_checks: (["STOP", "TARGET"] as const).map((kind) => ({
+          kind,
+          basis: "UNDERLYING",
+          currency: "EUR",
+          threshold: kind === "STOP" ? healthy.stop_price! : healthy.target_price!,
+          checked_at: now,
+          status: "CHECKED",
+          reason: "COMPLETED_UNDERLYING_DAILY_PRICE_CHECKED",
+        })),
         underlying_name: "DAX · Synthetisches Beispiel",
         target: `/trade-management?trade_id=${tradeId}`,
         position_signal: {
@@ -839,7 +852,7 @@ for (const width of [1440, 390]) {
       ).toBeVisible();
       await expect(
         page.getByRole("link", {
-          name: "Produkttermine und Handelsplatz am Optionsschein prüfen",
+          name: "Produktbelege am Optionsschein ansehen",
         }),
       ).toBeVisible();
       await attachScreen(

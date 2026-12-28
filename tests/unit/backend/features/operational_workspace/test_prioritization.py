@@ -74,6 +74,8 @@ async def test_workspace_action_does_not_promise_unqualified_pnl(status, reason)
         valuation_reader=valuation_reader,
     )
     assert result.title == "Kaufwährung der Position prüfen"
+    assert result.issues[0].kind == "PURCHASE_CURRENCY"
+    assert result.issues[0].reason == reason
     assert "Marktwertanalyse ist verfügbar" in result.detail
     assert "Gewinn/Verlust ist nicht berechenbar" in result.detail
     assert "P&L-Überwachung sind verfügbar" not in result.detail
@@ -225,6 +227,7 @@ async def test_combines_underlying_and_product_data_problems_without_mixing_sema
 
     assert result[0].action_type == "POSITION_DATA_HEALTH"
     assert result[0].title == "Positionsdaten prüfen"
+    assert [issue.kind for issue in result[0].issues] == ["UNDERLYING_DATA", "PRODUCT_DATA"]
     assert "Underlying-Monitoring:" in result[0].detail
     assert "Stop-/Target-Alert" in result[0].detail
     assert "Produktbewertung:" in result[0].detail
