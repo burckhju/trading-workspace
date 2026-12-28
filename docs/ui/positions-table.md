@@ -2,39 +2,36 @@
 
 ## Bedienung
 
-Der Arbeitsbereich zeigt offene Positionen standardmäßig als Tabelle statt großer
-Karten. Suche über Produktname, WKN, ISIN, Basiswertname und Symbol; Filter für
-fachliche Hinweise, Datenprobleme, Gewinn und Verlust. Es wird **der gesamte geladene
-Bestand** gefiltert und sortiert, erst danach in 25/50/100 Zeilen paginiert. Die
-Trefferzahl nennt immer auch den Gesamtbestand. Ansicht zurücksetzen entfernt alle
-Filter und schließt geöffnete Details. Suche, Sortierung und Seite bleiben im gleichen Browser-Tab beim Rücksprung
-erhalten; sie sind keine serverseitige Benutzerpräferenz. Fehlerhafte oder gesperrte
-Session-Speicherung blockiert die Nutzung nicht.
+Der Depotkopf nennt die Anzahl der Positionen mit Bewertung und die Zahl der geprüften
+Stop-/Zielregeln getrennt. Die Tabelle zeigt Basiswert und Produkt, Prüfstatus und Termin,
+Stück und Einstand, Bewertungskurs mit Aktualität, Marktwert, nicht realisierten G/V sowie
+Stop und Ziel. Pro Zeile erscheint höchstens eine priorisierte Handlung. Der Kaufzeitpunkt
+steht unter **Datenherkunft**. Eine [Beispielansicht und der Ablauf vom Plan bis zum
+Abschluss](depot-eingaben-und-pruefstatus.md) erläutern die Voraussetzungen.
 
-Sortierbare Spalten besitzen native Buttons und `aria-sort`. Tabellenkopf und
-Produktspalte bleiben im Tabellen-Scrollbereich stehen. Auf schmalen Bildschirmen
-werden Basiswert, Kaufdatum und Einstand in die Details verlagert; die Tabelle ist
-innerhalb ihres begrenzten Bereichs horizontal scrollbar, nicht das ganze Dokument.
-Es gibt keine unzugänglichen ausschließlich per Hover sichtbaren Aktionen.
-Die Suchfelder stehen auf schmalen Bildschirmen untereinander. Geöffnete Details
-erscheinen in einem eigenen Bereich direkt unter der Tabelle: Ihre Lesbarkeit bleibt
-unabhängig vom horizontalen Scrollstand der Tabelle erhalten.
+Suche über Produktname, WKN, ISIN, Basiswertname und Symbol sowie Filter für Hinweise,
+Datenprobleme, Gewinn und Verlust gelten für den gesamten geladenen Bestand.
+Die Sortierung erfolgt vor der Aufteilung auf 25, 50 oder 100 Zeilen. Ansicht zurücksetzen
+entfernt die Filter. Suche, Sortierung und Seite bleiben beim Rücksprung im selben
+Browser-Tab erhalten. Gesperrte Sitzungsspeicherung blockiert die Nutzung nicht.
 
-## Farben bedeuten nicht dasselbe
+Sortierbare Spalten besitzen native Buttons und `aria-sort`. Tabellenkopf und Produktspalte
+bleiben beim Scrollen stehen. Auf schmalen Bildschirmen scrollt nur der Tabellenbereich
+horizontal. Die Aktionen sind mit der Tastatur erreichbar. Die Detailnavigation öffnet den
+passenden Trade unabhängig vom Scrollstand.
 
-- Rot / `! Kritischer Hinweis`: vorhandener Stop-Hinweis oder verfügbares kritisches
-  Positionssignal; kein abgeleitetes Signal aus einem negativen G/V.
-- Gelb / `! Fachlicher Hinweis`: bestätigter sonstiger Hinweis oder Gewinnschutz.
-- Gelb / `? Daten prüfen`: fehlende, veraltete, indikative oder fehlerhafte Daten.
-  Das ist kein Verkaufssignal. Ein Trade kann gleichzeitig Hinweis- und Datenfilter treffen.
-- Grün / `✓ Unauffällig`: keine fachlichen Hinweise und vorhandene unauffällige Daten.
-  Ein fehlendes/stales Positionssignal wird nicht als NORMAL behandelt.
-- Blau: indikativer Referenzkurs. Grau: fehlender oder nicht verfügbarer Produktkurs.
-- G/V hat separat +/− und grüne/rote Zahlen. Farbe allein vermittelt niemals den Status.
+## Farben und Prüfstatus
 
-Quelle, ursprünglicher Kurszeitpunkt, Monitoring, Positionssignal, Stop/Ziel und
-Buchungswerte sind unter **Details** erreichbar. Der allgemeine Warntext steht einmal
-über der Tabelle; die konkrete Kursqualität bleibt je Zeile sichtbar. Keine Orderfreigabe.
+- Rot markiert einen aktuell belegten Stop-Treffer oder ein verfügbares kritisches Positionssignal.
+- Gelb kennzeichnet eine konkrete Entscheidung, einen ungeklärten Bezug oder einen offenen Hinweis, dessen Aktualität noch zu prüfen ist.
+- Blau kennzeichnet Informationen und indikative Bewertungen, darunter Umsatz- und Schlusskurse.
+- Grün steht für belegte unauffällige Prüfungen. Die Gesamtbewertung erfordert auch ein verfügbares Positionssignal.
+- Grau markiert fehlende oder nicht prüfbare Daten. Fehlende Regeln zählen nicht als geprüfte Regeln.
+- Zahlen für G/V tragen zusätzlich ein Vorzeichen. Ein negativer Betrag allein löst keinen Alarm aus.
+
+**Datenherkunft** zeigt Kursquelle, Handelsplatz, Original- und Abrufzeit, Kursalter zum
+Bewertungszeitpunkt, Regelgründe, Kostenbasis und Produkttermine. **Überwachung** führt zu
+Prüfungen und Belegen. **Datenquellen & Diagnose** bündelt die technische Fehlersuche.
 
 Die Details laden außerdem den [historischen Positionskurs](position-price-history.md)
 automatisch aus vorhandenen Optionsscheinbelegen. Einzelpunkte, Lücken, Quellenwechsel
