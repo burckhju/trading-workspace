@@ -112,6 +112,8 @@ it('requires a deliberate reload and a new explicit save after a concurrent conf
   affirm('USD');
   fireEvent.click(screen.getByRole('button', { name: 'Währungsbestätigung ersetzen' }));
   expect(await screen.findByRole('alert')).toHaveTextContent('Herkunft neu laden');
+  expect(screen.getByRole('alert')).toHaveFocus();
+  expect(screen.getByLabelText('Ausführungswährung (Code)')).toHaveValue('USD');
   expect(screen.getByRole('button', { name: 'Währungsbestätigung ersetzen' })).toBeDisabled();
   expect(api.executionCurrencyHistory).toHaveBeenCalledOnce();
   const next = {
@@ -125,7 +127,9 @@ it('requires a deliberate reload and a new explicit save after a concurrent conf
   await screen.findByText(/Gelesene Bestätigung: CHF/);
   expect(screen.getByLabelText('Ausführungswährung (Code)')).toHaveValue('');
   expect(api.confirmExecutionCurrency).toHaveBeenCalledOnce();
-  affirm('USD');
+  fireEvent.click(screen.getByRole('button', { name: /Bisherige Eingabe USD/ }));
+  expect(screen.getByLabelText('Ausführungswährung (Code)')).toHaveValue('USD');
+  expect(api.confirmExecutionCurrency).toHaveBeenCalledOnce();
   fireEvent.click(screen.getByRole('button', { name: 'Währungsbestätigung ersetzen' }));
   await waitFor(() => expect(api.confirmExecutionCurrency).toHaveBeenCalledTimes(2));
   expect(api.confirmExecutionCurrency.mock.calls[1][2].supersedes_confirmation_id).toBe(

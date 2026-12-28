@@ -424,8 +424,9 @@ test("real BUY and SELL amount corrections retain history, reopen the position, 
   const rejected = await rejectedPromise;
   expect(rejected.status()).toBe(422);
   await expect(panel.getByText(/Korrektur nicht bestätigt:/)).toContainText(
-    "SELL quantity exceeds current open quantity",
+    "Die verkaufte Stückzahl übersteigt den damaligen Bestand",
   );
+  await expect(panel.getByRole("alert")).toBeFocused();
   await expect(quantity).toHaveValue("7");
   await expect(confirmation).not.toBeChecked();
   await expect(panel.getByText(/Buchung korrigiert/)).toHaveCount(0);

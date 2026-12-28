@@ -1,3 +1,4 @@
+import { AverageEntryPrice } from '../../trade/components/AverageEntryPrice';
 import { PositionQuoteBasis, QuoteStatus } from './PositionStatus';
 import { PositionRiskPanel } from '../../alert/components/PositionRiskPanel';
 import { alertTypeLabel } from '../../alert/services/alertLabels';
@@ -158,7 +159,10 @@ export function PositionDetails({
         </div>
         <div>
           <dt className="text-slate-400">Ø Einstand je Stück</dt>
-          <dd>{numberLabel(p.average_entry_price)} · Erfasster Kaufpreis, keine FX-Umrechnung</dd>
+          <dd>
+            <AverageEntryPrice value={p.average_entry_price} basis={p.position_basis} details />
+            <span className="block text-xs text-slate-400">Keine FX-Umrechnung</span>
+          </dd>
         </div>
         <div>
           <dt className="text-slate-400">Realisierter Brutto-G/V</dt>

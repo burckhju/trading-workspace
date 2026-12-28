@@ -11,7 +11,9 @@ test("backdated purchase, duplicate prevention, explicit additional purchase and
   page,
   request,
 }) => {
+  test.setTimeout(60_000);
   const root = "http://127.0.0.1:8000/api/v1";
+  const productName = `Trade safety browser warrant ${randomUUID().slice(0, 8)}`;
   const issuer = await request.post(`${root}/market-reference-data/issuers`, {
     data: {
       legal_name: `Trade safety ${randomUUID()}`,
@@ -41,7 +43,7 @@ test("backdated purchase, duplicate prevention, explicit additional purchase and
     data: {
       issuer_id: (await issuer.json()).id,
       underlying_id: (await underlying.json()).id,
-      display_name: "Trade safety browser warrant",
+      display_name: productName,
       option_direction: "CALL",
       strike: "500",
       strike_currency_code: "USD",
@@ -76,12 +78,46 @@ test("backdated purchase, duplicate prevention, explicit additional purchase and
   );
   expect(duplicate.status()).toBe(409);
   expect((await duplicate.json()).code).toBe("OPEN_TRADE_EXISTS");
-  await page.goto(`/trade-management?trade_id=${tradeId}#execution-dates`);
+  // The direct form must preserve the proposed purchase and link only the confirmed trade.
+  await page.goto(`/executions?product_id=${productId}`);
+  const direct = page.getByRole("form", { name: "Externen Kauf buchen" });
+  await direct.getByLabel("Kaufdatum", { exact: true }).fill("2026-08-18");
+  await direct.getByLabel("Kaufmenge").fill("5");
+  await direct.getByLabel("Kaufpreis").fill("2,90");
+  await direct.getByLabel("Ausführungswährung (Code)").fill("EUR");
+  const conflict = page.waitForResponse(
+    (r) =>
+      r.request().method() === "POST" &&
+      r.url().endsWith("/purchases/external"),
+  );
+  await direct
+    .getByRole("button", { name: "Externen Kauf bestätigen und buchen" })
+    .click();
+  expect((await conflict).status()).toBe(409);
+  await expect(
+    page.getByRole("alert").filter({ hasText: "offener Trade" }),
+  ).toBeFocused();
+  await expect(direct.getByLabel("Kaufmenge")).toHaveValue("5");
+  await expect(direct.getByLabel("Kaufpreis")).toHaveValue("2,90");
+  await expect(direct.getByLabel("Ausführungswährung (Code)")).toHaveValue(
+    "EUR",
+  );
+  const existing = page.getByRole("link", {
+    name: /Bestehende Buchungen prüfen/,
+  });
+  await expect(existing).toHaveAttribute(
+    "href",
+    `/trade-management?trade_id=${tradeId}#execution-dates`,
+  );
+  await existing.click();
+  await page
+    .getByRole("button", { name: "Eingaben verwerfen und wechseln" })
+    .click();
   await expect(
     page.getByRole("heading", { name: "Nachkauf erfassen" }),
   ).toBeVisible();
   await page.getByLabel("Nachkaufmenge").fill("5");
-  await page.getByLabel("Nachkaufpreis").fill("0.5");
+  await page.getByLabel("Nachkaufpreis").fill("2.90");
   await page.getByLabel("Nachkaufdatum", { exact: true }).fill("2026-08-18");
   await page.getByRole("button", { name: "Nachkauf speichern" }).click();
   await expect(
@@ -93,6 +129,18 @@ test("backdated purchase, duplicate prevention, explicit additional purchase and
   expect(position.open_quantity).toBe(15);
   expect(position.opened_on).toBe("2026-08-17");
   await expect(page.getByLabel("Verkaufsdatum", { exact: true })).toBeVisible();
+  // (10 × 0.55 + 5 × 2.90) / 15 = 4/3. Neither successful BUY declares a currency.
+  await page
+    .getByRole("navigation", { name: "Hauptnavigation", exact: true })
+    .getByRole("link", { name: "Depot", exact: true })
+    .click();
+  await page.getByLabel("Position suchen").fill(productName);
+  const row = page.getByRole("row").filter({ hasText: productName });
+  await expect(row).toContainText("≈ 1,3333 · Währung offen");
+  await row.getByRole("link", { name: "Trade öffnen" }).click();
+  const valuation = page.getByRole("region", { name: "Produktbewertung" });
+  await expect(valuation).toContainText("≈ 1,3333 · Währung offen");
+  await expect(valuation).toContainText("1.333333333333333333333333333");
   await page.getByRole("link", { name: "Bearbeiten", exact: true }).click();
   await page.getByRole("button", { name: "Stornierung prüfen" }).click();
   const confirm = page.getByRole("button", {

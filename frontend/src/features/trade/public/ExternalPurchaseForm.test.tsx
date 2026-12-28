@@ -226,6 +226,7 @@ describe('ExternalPurchaseForm', () => {
     fireEvent.change(screen.getByLabelText('Kaufpreis'), { target: { value: '1,00000000001' } });
     fireEvent.submit(form);
     expect(screen.getByLabelText('Kaufpreis')).toHaveAccessibleDescription(/nicht gerundet/);
+    expect(screen.getByLabelText('Kaufpreis')).toHaveFocus();
     expect(screen.getByLabelText('Kaufpreis')).toHaveValue('1,00000000001');
     expect(screen.getByLabelText('Kaufmenge')).toHaveValue(11);
     expect(tradeClient.purchaseExternal).not.toHaveBeenCalled();
@@ -308,6 +309,35 @@ describe('ExternalPurchaseForm', () => {
     expect(tradeClient.purchaseExternal.mock.calls[1][0]).toEqual(
       tradeClient.purchaseExternal.mock.calls[0][0],
     );
+  });
+
+  it('retains the direct purchase after a conflict and links only the confirmed open trade', async () => {
+    tradeClient.purchaseExternal.mockRejectedValueOnce(
+      new MarketApiError(409, {
+        code: 'OPEN_TRADE_EXISTS',
+        message: 'Für diesen Optionsschein besteht bereits ein offener Trade.',
+        details: [
+          {
+            field: 'product_id',
+            message: 'Offener Trade',
+            context: { existing_trade_id: 'prior' },
+          },
+        ],
+        timestamp: stamp,
+      }),
+    );
+    show();
+    await screen.findByText(/ISIN DE000TEST124/);
+    fill();
+    fireEvent.submit(screen.getByRole('form', { name: 'Externen Kauf buchen' }));
+    expect(await screen.findByRole('alert')).toHaveFocus();
+    expect(screen.getByRole('link', { name: /Bestehende Buchungen prüfen/ })).toHaveAttribute(
+      'href',
+      '/trade-management?trade_id=prior#execution-dates',
+    );
+    expect(screen.getByLabelText('Kaufpreis')).toHaveValue('2,35');
+    expect(screen.getByLabelText('Kaufmenge')).toHaveValue(11);
+    expect(tradeClient.purchaseExternal).toHaveBeenCalledOnce();
   });
 
   it('shows a rejected booking while retaining editable facts', async () => {

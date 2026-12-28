@@ -115,7 +115,7 @@ function TradeManagementContext({ tradeId }: { tradeId: string }) {
   const initialSaleDate = useRef(saleDate);
   const [saleTime, setSaleTime, saleTimeRef] = useDraft('');
   const [saleCurrency, setSaleCurrency, saleCurrencyRef] = useDraft(emptyExecutionCurrency);
-  const saleIssues = useCaptureValidation();
+  const saleIssues = useCaptureValidation(() => setMessage(null));
   const saleLock = useRef(false);
   const writeLock = useRef(false);
   const readGeneration = useRef(0);
@@ -382,6 +382,7 @@ function TradeManagementContext({ tradeId }: { tradeId: string }) {
   function reloadTrade() {
     if (tradeId && !pageBusy && !isContextBusy()) {
       setReloadToken((token) => token + 1);
+      saleIssues.clear();
       setBusy(true);
       setMessage(null);
       void refresh(tradeId)
@@ -414,6 +415,7 @@ function TradeManagementContext({ tradeId }: { tradeId: string }) {
       return;
     writeLock.current = true;
     notify();
+    saleIssues.clear();
     setBusy(true);
     setMessage(null);
     const submitted = {
@@ -477,6 +479,7 @@ function TradeManagementContext({ tradeId }: { tradeId: string }) {
 
     writeLock.current = true;
     notify();
+    saleIssues.clear();
     setBusy(true);
     setMessage(null);
 
@@ -638,7 +641,7 @@ function TradeManagementContext({ tradeId }: { tradeId: string }) {
         </form>
       </details>
 
-      {message && <ActionFeedback message={message} />}
+      {message && <ActionFeedback message={message} {...saleIssues.feedback} />}
 
       {trade && warrant && position && (
         <section
@@ -749,9 +752,9 @@ function TradeManagementContext({ tradeId }: { tradeId: string }) {
           </nav>
           <div hidden={area !== 'overview'}>
             <p className="mt-4 text-xs text-slate-400">
-              Kostenbasis, durchschnittlicher Einstieg und realisierter Brutto-G/V sind in dieser
-              Ansicht nicht als Geldwerte qualifiziert. Wirtschaftliche Ergebnisse und ihre Belege
-              können Sie in den Quellen prüfen.
+              Kostenbasis, durchschnittlicher Einstieg und realisierter Brutto-G/V beruhen auf den
+              wirksamen Buchungen. Der Einstand in der Produktbewertung bezieht sich auf deren
+              Lesestand. Währungsnachweise und Ergebnisse können Sie in den Quellen prüfen.
             </p>
             <div className="-mx-4 mt-5 min-w-0">
               <ProductValuationPanel {...productValuation} read={valuationRead} />
@@ -886,7 +889,7 @@ function TradeManagementContext({ tradeId }: { tradeId: string }) {
             id="sale-capture"
             tabIndex={-1}
             noValidate
-            onInput={saleIssues.clear}
+            onInput={saleIssues.onInput}
             aria-label="Verkauf erfassen"
             hidden={area !== 'bookings'}
             onSubmit={(event) => void recordSale(event)}

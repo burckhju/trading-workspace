@@ -21,7 +21,6 @@ import {
   finishCapture,
   localToday,
 } from '../../trade/services/capture';
-import { MarketApiError } from '../../market/services/http';
 import { tradeManagementApiClient } from '../../trade/services/client';
 import type { InitialPurchaseResponse, PriceBinding } from '../../trade/types/api';
 import { selectionRepairUrl } from '../../product/services/selectionRepairContext';
@@ -311,7 +310,11 @@ export function ProductSelectionPage() {
   const [purchaseDate, setPurchaseDate] = useState(initialPurchaseDate.current);
   const [purchaseTime, setPurchaseTime] = useState('');
   const [existingTradeId, setExistingTradeId] = useState<string | null>(null);
-  const purchaseIssues = useCaptureValidation();
+  const purchaseIssues = useCaptureValidation(() => {
+    setMessage(null);
+    setExistingTradeId(null);
+  });
+  const clearPurchaseIssues = purchaseIssues.clear;
   const purchaseLock = useRef(false);
   const [purchase, setPurchase] = useState<InitialPurchaseResponse | null>(null);
 
@@ -392,6 +395,7 @@ export function ProductSelectionPage() {
     setContextError(null);
     setDetail(null);
     setRuns([]);
+    clearPurchaseIssues();
     setMessage(
       receipt ? 'Produktsuche wurde als neuer historischer Bewertungslauf durchgeführt.' : null,
     );
@@ -500,7 +504,7 @@ export function ProductSelectionPage() {
     }
     void load();
     return () => controller.abort();
-  }, [contextKey, contextRevision, readRevision, setDetail]);
+  }, [contextKey, contextRevision, readRevision, setDetail, clearPurchaseIssues]);
 
   function isCurrent(key: string) {
     return (
@@ -573,6 +577,7 @@ export function ProductSelectionPage() {
     const key = contextKey;
     interactionLock.current = true;
     setBusy(true);
+    clearPurchaseIssues();
     setMessage(null);
     try {
       const created = await productSelectionApiClient.start({
@@ -659,6 +664,7 @@ export function ProductSelectionPage() {
     const key = contextKey;
     interactionLock.current = true;
     setBusy(true);
+    clearPurchaseIssues();
     setMessage(null);
     try {
       const updated = await productSelectionApiClient.select(detail.run.id, {
@@ -765,14 +771,8 @@ export function ProductSelectionPage() {
         `Kauf wurde erfasst. Trade ${tradeReference(created.trade.id)} und offene Position wurden erstellt.`,
       );
     } catch (error: unknown) {
-      purchaseIssues.report(error);
       if (!isCurrent(key)) return;
-      if (error instanceof MarketApiError && error.response.code === 'OPEN_TRADE_EXISTS') {
-        const id = error.response.details.find(
-          (item) => typeof item.context?.existing_trade_id === 'string',
-        )?.context?.existing_trade_id;
-        if (typeof id === 'string') setExistingTradeId(id);
-      }
+      setExistingTradeId(purchaseIssues.report(error));
       setMessage(
         error instanceof Error ? describeFormError(error) : 'Kauf konnte nicht erfasst werden.',
       );
@@ -868,7 +868,9 @@ export function ProductSelectionPage() {
           gesperrt.
         </p>
       )}
-      {message && !pendingSelection && <ActionFeedback message={message} />}
+      {message && !pendingSelection && (
+        <ActionFeedback message={message} {...purchaseIssues.feedback} />
+      )}
       <p className="text-xs text-slate-500">
         Produktnamen, WKN, ISIN und Basiswertnamen stammen aus den aktuellen Stammdaten. Die
         historische Bewertung und die dokumentierte Produktauswahl bleiben unverändert.
@@ -939,7 +941,7 @@ export function ProductSelectionPage() {
               {!purchase ? (
                 <form
                   noValidate
-                  onInput={purchaseIssues.clear}
+                  onInput={purchaseIssues.onInput}
                   onSubmit={(event) => void recordPurchase(event)}
                   className="mt-5 rounded-lg border border-slate-700 bg-slate-950/50 p-4"
                 >

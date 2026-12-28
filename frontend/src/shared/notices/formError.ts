@@ -30,6 +30,12 @@ const exactMessages: Record<string, string> = {
     'Die Ziele müssen über dem vergleichbaren Einstiegspreis liegen.',
   'LONG targets must be strictly increasing': 'Die Kursziele müssen aufsteigend eingegeben werden.',
   'entry range start must not exceed end': 'Der Einstiegspreis „von“ darf nicht über „bis“ liegen.',
+  'SELL quantity exceeds current open quantity':
+    'Die verkaufte Stückzahl übersteigt den damaligen Bestand. Bitte Menge und Ausführungsdatum prüfen.',
+  'SELL execution requires prior open quantity':
+    'Vor diesem Verkauf liegt kein offener Bestand vor. Bitte das Ausführungsdatum prüfen.',
+  'The API could not be reached.':
+    'Die Antwort fehlt. Bitte zuerst den aktuellen Stand prüfen und den Vorgang nur unverändert wiederholen.',
   'Field required': 'Pflichtfeld fehlt.',
   'Input should be a valid decimal': 'Bitte eine gültige Dezimalzahl eingeben.',
   'Input should be a valid integer': 'Bitte eine ganze Zahl eingeben.',

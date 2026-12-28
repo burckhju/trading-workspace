@@ -1,3 +1,4 @@
+import { describeFormError } from '../../../shared/notices/formError';
 import { ActionFeedback } from '../../../shared/notices/ActionFeedback';
 import { useCallback, useEffect, useRef, useState } from 'react';
 
@@ -141,6 +142,7 @@ function ExecutionDatesContext({
   const [recovery, setRecovery] = useState<Recovery | null>(null);
   const recoveryRef = useRef(recovery);
   const [message, setMessage] = useState<string | null>(null);
+  const [rejection, setRejection] = useState<string | null>(null);
   const active = useRef(false);
   const readGeneration = useRef(0);
   const writeGeneration = useRef(0);
@@ -201,6 +203,7 @@ function ExecutionDatesContext({
     notify();
   }, [notify]);
   function changeDraft(next: CorrectionDraft) {
+    setRejection(null);
     draftRef.current = next;
     setDraft(next);
     notify();
@@ -211,6 +214,7 @@ function ExecutionDatesContext({
     reportBlocked();
   }
   function clearEditor() {
+    setRejection(null);
     editorRef.current = null;
     setEditor(null);
     draftRef.current = emptyDraft();
@@ -489,9 +493,9 @@ function ExecutionDatesContext({
           cause instanceof MarketApiError && cause.status >= 400 && cause.status < 500;
         if (!rejected) changeRecovery({ targetId: selected.entry.id, confirmed: false });
         changeDraft({ ...draftRef.current, confirmed: false });
-        setMessage(
+        setRejection(
           'Korrektur nicht bestätigt: ' +
-            errorText(cause) +
+            (cause instanceof Error ? describeFormError(cause) : errorText(cause)) +
             ' ' +
             (rejected
               ? 'Bitte die Eingaben und den aktuellen Stand prüfen.'
@@ -1009,6 +1013,7 @@ function ExecutionDatesContext({
         ))}
       </div>
       {message && <ActionFeedback message={message} />}
+      {rejection && <ActionFeedback message={rejection} kind="error" focusError />}
       {loading && (
         <p role="status" className="mt-3">
           Buchungsdaten werden geladen…
