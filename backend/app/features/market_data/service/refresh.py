@@ -1148,7 +1148,14 @@ class MarketDataRefreshRuntime:
                             **identity_details,
                         }
                     )
-        available = any(row["status"] == "AVAILABLE" for row in observations)
+        # The resolver can still display the previous success after a
+        # transport failure. That must not advance the job's last_success_at.
+        available = any(
+            row["status"] == "AVAILABLE"
+            and not row.get("retained")
+            and not row.get("refresh_error")
+            for row in observations
+        )
         idle = idle_issuer_routes > 0 and not observations
         closed_wait = deferred_closed_routes > 0 and all(
             row["status"] == "DEFERRED" for row in observations
