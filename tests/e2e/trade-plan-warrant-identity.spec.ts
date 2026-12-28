@@ -247,9 +247,22 @@ for (const width of [1280, 390]) {
         .getByRole("region", { name: "Optionsschein für diesen Kauf" })
         .getByText(selected.display_name, { exact: true }),
     ).toBeVisible();
+    // An empty draft now reports the missing fields locally on submit.
+    await page
+      .getByRole("button", { name: "Kauf erfassen und Position eröffnen" })
+      .click();
+    await expect(page.getByLabel("Kaufmenge")).toHaveAttribute(
+      "aria-invalid",
+      "true",
+    );
     await expect(
-      page.getByRole("button", { name: "Kauf erfassen und Position eröffnen" }),
-    ).toBeDisabled();
+      page.getByText(/Die Stückzahl ist ungültig/).first(),
+    ).toBeVisible();
+    await expect(
+      page
+        .getByRole("region", { name: "Optionsschein für diesen Kauf" })
+        .getByText(selected.display_name, { exact: true }),
+    ).toBeVisible();
     expect(
       requests.some((path) =>
         path.endsWith(`/product-selection-runs/${selected.run_id}`),
