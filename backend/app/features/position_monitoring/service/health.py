@@ -136,7 +136,7 @@ class PositionMonitoringHealthService:
                         ListingModel.workspace_id == address.workspace_id,
                         ListingModel.is_primary.is_(True),
                         ListingModel.lifecycle_status == LifecycleStatus.ACTIVE,
-                        UnderlyingModel.id == address.underlying_id,
+                        UnderlyingModel.id == (address.underlying_id or ListingModel.underlying_id),
                         UnderlyingModel.workspace_id == address.workspace_id,
                     )
                 )
@@ -162,7 +162,7 @@ class PositionMonitoringHealthService:
             )
             base = replace(
                 base,
-                symbol=subject.symbol if subject is not None else listing.ticker,
+                symbol=subject.symbol if subject is not None else None,
                 basis=basis,
             )
             if subject is None:

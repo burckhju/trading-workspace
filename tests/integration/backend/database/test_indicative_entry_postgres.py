@@ -274,10 +274,11 @@ def test_adapter_review_gap_recovery_parallel_replay_and_restart(indicative_data
                 after_negative = await _state(engine)
                 assert active_episodes(after_negative)["ENTRY_LOSS"]["id"] == first_loss
                 assert active_episodes(after_negative)["REVIEW_DUE"]["id"] == reminder
-                assert (
-                    after_negative["warrant_quote_observations"]
-                    == opened["warrant_quote_observations"]
-                )
+                (success,) = opened["warrant_quote_observations"]
+                assert success["last_refresh_error"] is None
+                assert after_negative["warrant_quote_observations"] == [
+                    {**success, "last_refresh_error": "WARRANT_QUOTE_NOT_VALIDATED"}
+                ]
                 assert len(after_negative["alerts"]) == len(after_negative["notifications"]) == 3
                 data_episode = active_episodes(after_negative)["DATA_UNAVAILABLE"]["id"]
 

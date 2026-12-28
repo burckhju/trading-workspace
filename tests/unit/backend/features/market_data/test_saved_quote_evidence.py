@@ -159,13 +159,13 @@ def fixture(monkeypatch, *, original=True):
 
 
 @pytest.mark.asyncio
-async def test_failure_marks_risk_read_but_keeps_original_evidence(monkeypatch):
+async def test_delivery_failure_does_not_change_original_risk_evidence(monkeypatch):
     example = fixture(monkeypatch, original=True)
     example.record.last_refresh_error = "WARRANT_NO_QUOTE_RETURNED"
     before = deepcopy(example.record.payload)
     evidence = await RiskMarketDataReader(example.session).saved_quote(**example.read_args)
-    assert evidence.quote.retained
-    assert evidence.quote.refresh_error == "WARRANT_NO_QUOTE_RETURNED"
+    assert not evidence.quote.retained
+    assert evidence.quote.refresh_error is None
     assert evidence.quote.original_evidence == example.result.data.original_evidence
     assert evidence.retrieved_at == example.result.retrieved_at
     assert example.record.payload == before

@@ -294,7 +294,7 @@ async def test_health_keeps_only_the_exact_unmapped_primary_listing_without_a_pr
     query = session.execute.await_args.args[0]
     assert {workspace, LISTING_ID, UNDERLYING_ID} <= set(query.compile().params.values())
     if case == "unmapped":
-        assert result.reason == "NO_ACTIVE_MAPPING" and result.symbol == "TEST"
+        assert result.reason == "NO_ACTIVE_MAPPING" and result.symbol is None
         assert result.basis.underlying_id == UNDERLYING_ID
         assert result.basis.listing_id == LISTING_ID and result.basis.isin == stock.isin
         assert result.basis.venue_mic == "XNAS" and result.basis.currency == "USD"

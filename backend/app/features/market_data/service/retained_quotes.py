@@ -209,6 +209,7 @@ class RetainedWarrantQuoteProvider:
                     elif (
                         row is not None
                         and row.last_refresh_error is not None
+                        and result.cache_status is CacheStatus.HIT
                         and result.retrieved_at == previous.retrieved_at
                     ):
                         # Replaying the same cached success cannot prove recovery.

@@ -45,6 +45,8 @@ PROVIDER = MarketDataProvider.FRANKFURT_QUOTES
 
 def test_migrated_status_journal_parallel_capture_restart_and_original_guards(status_database):
     _migrate(status_database, "20261117_0054")
+    # Exercise the historical journal with the current last-success reader.
+    _migrate(status_database, "head")
 
     async def exercise():
         assert make_url(status_database).database.startswith("tw_currency_ref_test_")
@@ -176,6 +178,7 @@ def test_migrated_status_journal_parallel_capture_restart_and_original_guards(st
                         WarrantQuoteObservationModel, (UUID(WORKSPACE), listing, PROVIDER.value)
                     )
                     assert price.payload == original_price_payload
+                    assert price.last_refresh_error == "TimeoutError"
                     assert (
                         await session.scalar(
                             select(func.count()).select_from(WarrantQuoteSampleModel)
@@ -214,5 +217,6 @@ def test_migrated_status_journal_parallel_capture_restart_and_original_guards(st
             await engine.dispose()
 
     asyncio.run(exercise())
+    _migrate(status_database, "20261117_0054", action="downgrade")
     with pytest.raises(AssertionError, match="immutable market status observations"):
         _migrate(status_database, "20261116_0053", action="downgrade")
