@@ -126,6 +126,10 @@ def test_withdrawal_stops_import_without_erasing_proof(quote_database, tmp_path,
                 assert report["stock_counts"]["mapping_active"] == 1
                 assert report["stock_counts"]["isin_verified"] == 1
                 assert report["products"][0]["reference_mic"] is None
+                assert report["products"][0]["unit"] is None
+                assert report["products"][0]["product_currency"] is None
+                assert report["document_groups"][0]["products"] == 1
+                assert report["document_groups"][0]["unit_status"] == "MISSING"
                 assert report["provider_calls"] == 0
                 before = await _state(engine)
                 calls = transport.get_json.await_count

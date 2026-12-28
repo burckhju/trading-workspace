@@ -180,6 +180,9 @@ async def snapshot(session: AsyncSession, workspace_id: UUID, now: datetime) -> 
             doc, binding, facts, issues = await reader.reference_market_for_review(
                 workspace_id=workspace_id, warrant_id=warrant.id, known_at=now
             )
+            unit_evidence = await reader.current_for_review(
+                workspace_id=workspace_id, warrant_id=warrant.id, known_at=now
+            )
             reference_ok = (
                 not issues
                 and binding
@@ -199,7 +202,12 @@ async def snapshot(session: AsyncSession, workspace_id: UUID, now: datetime) -> 
                 "v2": [],
                 "reference_mic": facts.reference_venue_mic if reference_ok and facts else None,
                 "reference_currency": facts.underlying_currency if reference_ok and facts else None,
-                "unit": facts.unit if facts else None,
+                "unit_status": unit_evidence.status,
+                "unit_issues": unit_evidence.reasons,
+                "unit": unit_evidence.unit if unit_evidence.status == "AVAILABLE" else None,
+                "product_currency": (
+                    unit_evidence.currency if unit_evidence.status == "AVAILABLE" else None
+                ),
             }
             products[warrant.id] = product
             if underlying.type == UnderlyingType.STOCK:
@@ -234,6 +242,19 @@ async def snapshot(session: AsyncSession, workspace_id: UUID, now: datetime) -> 
         "calendars": calendars,
         "products": list(products.values()),
         "issuers": dict(Counter(p["issuer"] for p in products.values())),
+        "document_groups": [
+            {
+                "issuer": issuer,
+                "parser": parser,
+                "unit_status": status,
+                "reference_issues": reasons,
+                "products": count,
+            }
+            for (issuer, parser, status, reasons), count in Counter(
+                (p["issuer"], p["parser"], p["unit_status"], p["reference_issues"])
+                for p in products.values()
+            ).items()
+        ],
         "stock_count": len(stocks),
         "stocks": list(stocks.values()),
         "stock_counts": {key: sum(s[key] is True for s in stocks.values()) for key in STAGES},
