@@ -576,3 +576,45 @@ def test_stop_atomic_outbox_concurrent_restart_retry_and_resolution(
                 assert (await session.get(NotificationModel, message.id)).status == "DELIVERED"
 
     asyncio.run(exercise())
+
+
+def test_price_delivery_failure_survives_sale_but_suppressed_notice_stays_hidden(
+    review_notification_database, monkeypatch
+):
+    _migrate(review_notification_database, "head")
+
+    async def exercise():
+        async with _client(review_notification_database) as (client, database):
+            warrant = await product(client)
+            bought = await client.post(BASE + "/purchases/external", json=purchase(warrant))
+            assert bought.status_code == 201, bought.text
+            trade = UUID(bought.json()["trade"]["id"])
+            position = UUID(bought.json()["position"]["id"])
+            _, failed = await pending(database, trade, position, AlertType.STOP_REACHED)
+            _, suppressed = await pending(database, trade, position, AlertType.TARGET_REACHED)
+            _, adapter, delivery = mocked_delivery(database, monkeypatch)
+            adapter.deliver.return_value = DeliveryResult(
+                status=DeliveryStatus.FAILED, retryable=False, error_code="SYNTHETIC_REJECTED"
+            )
+            assert (await delivery.deliver(failed.id)).error_code == "SYNTHETIC_REJECTED"
+            closed = await client.post(
+                f"{BASE}/trades/{trade}/sales",
+                json={
+                    "quantity": 10,
+                    "price_per_unit": "0.48",
+                    "executed_on": "2026-08-18",
+                    "execution_timezone": "Europe/Berlin",
+                    "request_id": str(uuid4()),
+                },
+            )
+            assert closed.status_code == 201, closed.text
+            assert closed.json()["position"]["open_quantity"] == 0
+            assert (await delivery.deliver(suppressed.id)).error_code == "RULE_POSITION_CLOSED"
+            adapter.deliver.assert_awaited_once()
+            async with database.session_context() as session:
+                actions = await OperationalWorkspaceReadModel(
+                    session
+                )._notification_failure_actions(UUID(WORKSPACE))
+                assert [action.resource_id for action in actions] == [failed.id]
+
+    asyncio.run(exercise())

@@ -25,6 +25,7 @@ from app.features.notification.persistence.models import (
 from app.features.notification.service.hebeltrader_lifecycle import (
     POSITION_GUARDED_ALERT_TYPES,
     POSITION_SUPPRESSION_CODES,
+    PRICE_RULE_ALERT_TYPES,
 )
 from app.features.post_trade.persistence.models import (
     ExitReviewModel,
@@ -256,6 +257,18 @@ class OperationalWorkspaceReadModel:
                     NotificationModel.status == NotificationStatus.FAILED.value,
                     or_(
                         AlertModel.alert_type.not_in(POSITION_GUARDED_ALERT_TYPES),
+                        # Genuine price delivery failures remain in history after closure.
+                        and_(
+                            AlertModel.alert_type.in_(PRICE_RULE_ALERT_TYPES),
+                            ~exists().where(
+                                NotificationDeliveryAttemptModel.notification_id
+                                == NotificationModel.id,
+                                NotificationDeliveryAttemptModel.error_code.in_(
+                                    POSITION_SUPPRESSION_CODES
+                                ),
+                                NotificationDeliveryAttemptModel.retryable.is_(False),
+                            ),
+                        ),
                         and_(
                             AlertModel.status == AlertStatus.OPEN.value,
                             exists().where(
