@@ -58,7 +58,7 @@ from app.providers.product_review_documents import (
     PARSER_VERSION,
     REPARSEABLE_PARSER_VERSIONS,
     extract_kid,
-    kid_url,
+    kid_source_matches,
 )
 
 FACTS = TypeAdapter(ExtractedProductFacts)
@@ -141,7 +141,7 @@ async def record_original_kid(
         )
     ).one()
     warrant, terms, issuer, underlying = row
-    if source_reference != kid_url(issuer.legal_name, warrant.isin):
+    if not kid_source_matches(issuer.legal_name, warrant.isin, source_reference):
         raise ValueError("PRODUCT_DOCUMENT_SOURCE_BINDING_MISMATCH")
     facts = extract_kid(document, isin=warrant.isin, source_url=source_reference)
     issues = list(facts.issues)
