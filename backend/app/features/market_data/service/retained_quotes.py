@@ -18,6 +18,7 @@ from app.features.market_data.domain.enums import (
     MarketDataProvider,
     QualityStatus,
 )
+from app.features.market_data.domain.gettex_sessions import gettex_closed_day_last_session_close
 from app.features.market_data.domain.models import WarrantQuoteSnapshot
 from app.features.market_data.persistence.models import (
     WarrantQuoteObservationModel,
@@ -90,7 +91,12 @@ class RetainedWarrantQuoteProvider:
                 result,
                 correlation_id=request.correlation_id,
                 cache_status=CacheStatus.HIT,
-                data=replace(result.data, assessed_at=self._capture_clock()),
+                data=replace(
+                    result.data,
+                    assessed_at=self._capture_clock(),
+                    retained=row.last_refresh_error is not None,
+                    refresh_error=row.last_refresh_error,
+                ),
             )
 
     async def get_warrant_listing_quote(self, request: WarrantQuoteRequest) -> QuoteResult:
@@ -200,6 +206,13 @@ class RetainedWarrantQuoteProvider:
                         result.retrieved_at < previous.retrieved_at
                     ):
                         reason = "WARRANT_QUOTE_OLDER_THAN_LAST_SUCCESS"
+                    elif (
+                        row is not None
+                        and row.last_refresh_error is not None
+                        and result.retrieved_at == previous.retrieved_at
+                    ):
+                        # Replaying the same cached success cannot prove recovery.
+                        reason = row.last_refresh_error
                 if reason is None:
                     # Persist only provider success, never the result of a fallback.
                     payload = _RESULT.dump_python(result, mode="json")
@@ -213,8 +226,9 @@ class RetainedWarrantQuoteProvider:
                                 payload=payload,
                             )
                         )
-                    elif row.payload != payload or row.identity_key != identity.key:
+                    else:
                         row.identity_key, row.payload = identity.key, payload
+                        row.last_refresh_error = None
                     await capture_quote_sample(
                         session,
                         request=request,
@@ -227,6 +241,23 @@ class RetainedWarrantQuoteProvider:
                     )
                     await session.commit()
                     return result
+            if (
+                row is not None
+                and previous is not None
+                and reason is not None
+                and not (
+                    self._name is MarketDataProvider.GETTEX_DELAYED
+                    and reason == "GETTEX_DELAYED_LAST_SESSION_FILE_NOT_AVAILABLE"
+                    and gettex_closed_day_last_session_close(request.as_of) is not None
+                )
+            ):
+                # Preserve the last successful payload and its original clocks. The
+                # separate marker belongs only to this exact verified identity.
+                row.last_refresh_error = (
+                    reason
+                    if re.fullmatch(r"[A-Za-z0-9_]{1,140}", reason)
+                    else "UNCLASSIFIED_PROVIDER_ERROR"
+                )
             await capture_quote_sample(
                 session,
                 request=request,

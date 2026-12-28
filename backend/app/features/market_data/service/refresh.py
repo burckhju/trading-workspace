@@ -22,6 +22,7 @@ from app.features.market.persistence.models import TradingVenueModel
 from app.features.market.service.types import Actor
 from app.features.market_data.domain.enums import MappingStatus, MarketDataProvider
 from app.features.market_data.domain.gettex_sessions import (
+    gettex_certificate_session_active,
     gettex_closed_day_last_session_close,
     gettex_last_session_bid,
 )
@@ -106,6 +107,8 @@ class RefreshLane(StrEnum):
 
 
 _DIRECT_QUOTE_SOURCES = ISSUER_PROVIDERS | {MarketDataProvider.VONTOBEL_MARKETS}
+_GETTEX_BAD_ASK = "GETTEX_ROW_ASK_NOT_POSITIVE"
+_GETTEX_WINDOW_SECONDS = 15 * 60
 _REUSABLE_QUOTE_SOURCES = _DIRECT_QUOTE_SOURCES | {
     MarketDataProvider.GETTEX_DELAYED,
     MarketDataProvider.BOERSE_STUTTGART_DELAYED,
@@ -560,6 +563,28 @@ class MarketDataRefreshRuntime:
         if flights is not None:
             await flights.cancel_owner(self)
 
+    def _gettex_ask_delay(
+        self, interval: int, previous: dict[str, Any], completed: datetime
+    ) -> int:
+        """Try one later publication via the normal shared scan and strict discovery."""
+        gettex = self.container.settings.market_data.gettex_delayed
+        earliest = max(
+            _GETTEX_WINDOW_SECONDS,
+            self.settings.warrants_interval_seconds,
+            gettex.feed_delay_seconds,
+            gettex.unavailable_retry_seconds,
+        )
+        # Preserve deliberately slower discovery and never accelerate repeat failures.
+        if (
+            earliest < interval <= 3600
+            and previous.get("reason") != _GETTEX_BAD_ASK
+            and previous.get("retry_after_seconds") is None
+            and gettex_certificate_session_active(completed)
+            and gettex_certificate_session_active(completed + timedelta(seconds=earliest))
+        ):
+            return earliest
+        return max(interval, _GETTEX_WINDOW_SECONDS)
+
     async def _job(
         self,
         key: str,
@@ -575,6 +600,21 @@ class MarketDataRefreshRuntime:
         if self._current_jobs[lane] is not None or self.timer() < self._due.get(key, 0):
             return
         previous = self.jobs.get(key, {})
+        if (
+            key.startswith("GETTEX_MAPPING:")
+            and previous.get("status") == "BLOCKED"
+            and previous.get("reason") == _GETTEX_BAD_ASK
+            and (delay := previous.get("retry_after_seconds")) is not None
+            and delay < interval
+            and (not item.held or not gettex_certificate_session_active(datetime.now(UTC)))
+        ):
+            # A rescan can drop the holding, or another job can run past the close.
+            # Restore the original deadline instead of starting another interval.
+            self._due[key] += interval - delay
+            previous["next_run_at"] = previous["checked_at"] + timedelta(seconds=interval)
+            previous.pop("retry_after_seconds")
+            if self.timer() < self._due[key]:
+                return
         retry_delay: float = interval
         diagnostic_reason: str | None = None
         self._current_jobs[lane] = key
@@ -698,6 +738,17 @@ class MarketDataRefreshRuntime:
         if catalog_job and key not in self.jobs:
             return
         completed = datetime.now(UTC)
+        held = self.jobs.get(key, {}).get("held", item.held)
+        if (
+            key.startswith("GETTEX_MAPPING:")
+            and held
+            and status == "BLOCKED"
+            and details.get("reason") == _GETTEX_BAD_ASK
+            and details.get("retry_after_seconds") is None
+        ):
+            retry_delay = self._gettex_ask_delay(interval, previous, completed)
+            if retry_delay != interval:
+                details["retry_after_seconds"] = retry_delay
         self._due[key] = self.timer() + retry_delay
         self.jobs[key] = {
             "job": key,
@@ -707,7 +758,7 @@ class MarketDataRefreshRuntime:
             "chart_setup_code": item.setup_code,
             "name": item.name,
             "isin": item.isin,
-            "held": self.jobs.get(key, {}).get("held", item.held),
+            "held": held,
             "lane": lane.value,
             "status": status,
             "checked_at": completed,

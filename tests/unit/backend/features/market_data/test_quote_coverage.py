@@ -199,6 +199,19 @@ async def test_unknown_time_reference_is_never_a_bid_and_error_is_not_hidden():
 
 
 @pytest.mark.asyncio
+async def test_restart_keeps_route_failure_visible_without_runtime_jobs():
+    workspace, route, record, reader, service, scheduler = context()
+    failed = replace(route, last_refresh_error="WARRANT_NO_QUOTE_RETURNED")
+    reader.products_for_coverage.return_value = (replace(record, routes=(failed,)),)
+    result = await service.report(workspace, scheduler, as_of=NOW)
+    item = result.items[0]
+    assert item.coverage == "HISTORICAL_BID_ONLY"
+    assert item.routes[0].refresh_error == "WARRANT_NO_QUOTE_RETURNED"
+    assert item.routes[0].bid == Decimal("1.01")
+    assert item.routes[0].age_seconds == 60
+
+
+@pytest.mark.asyncio
 async def test_latest_failed_attempt_does_not_turn_retained_quote_into_fresh_success():
     workspace, route, record, _, service, scheduler = context()
     scheduler["jobs"] = [

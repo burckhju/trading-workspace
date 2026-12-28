@@ -189,6 +189,7 @@ class QuoteCoverageRepository:
                                 identity.key if identity else None,
                                 observation.identity_key if observation else None,
                                 observation.payload if observation else None,
+                                observation.last_refresh_error if observation else None,
                             )
                         )
                 result.append(

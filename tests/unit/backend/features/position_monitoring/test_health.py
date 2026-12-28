@@ -3,6 +3,7 @@ from dataclasses import replace
 from datetime import UTC, date, datetime
 from decimal import Decimal
 from types import SimpleNamespace
+from unittest.mock import AsyncMock
 from uuid import uuid4
 
 import pytest
@@ -245,6 +246,61 @@ async def test_provider_disabled_preserves_selected_basis(monkeypatch):
     assert result.reason == "MARKET_DATA_PROVIDER_UNAVAILABLE"
     assert result.basis.listing_id == LISTING_ID
     assert result.daily_price is None
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize("case", ["unmapped", "no_primary", "changed", "self_reference"])
+async def test_health_keeps_only_the_exact_unmapped_primary_listing_without_a_price(case):
+    workspace = uuid4()
+    position = SimpleNamespace(id=uuid4())
+    trade = SimpleNamespace(id=uuid4(), workspace_id=workspace)
+    warrant = SimpleNamespace(underlying_id=UNDERLYING_ID, isin="DE000AB12CD8")
+    listing = SimpleNamespace(id=LISTING_ID, currency_code="USD", ticker="TEST")
+    stock = SimpleNamespace(
+        id=UNDERLYING_ID,
+        name="Synthetic",
+        isin=warrant.isin if case == "self_reference" else "US0378331005",
+    )
+    row = None if case == "changed" else (listing, stock, SimpleNamespace(mic="XNAS"))
+    session = SimpleNamespace(
+        scalar=AsyncMock(side_effect=[position, None if case == "no_primary" else listing, None]),
+        execute=AsyncMock(
+            side_effect=[
+                SimpleNamespace(all=lambda: [(position, trade, warrant)]),
+                SimpleNamespace(first=lambda: row),
+            ]
+        ),
+    )
+
+    @asynccontextmanager
+    async def session_context():
+        yield session
+
+    reader = AsyncMock()
+    service = PositionMonitoringHealthService(
+        database=SimpleNamespace(session_context=session_context),
+        market_data=reader,
+        max_completed_price_age_days=4,
+        now=lambda: NOW,
+    )
+    result = await service.for_trade(trade.id)
+    assert result.status is MonitoringHealthStatus.ERROR
+    assert result.daily_price is None and result.trading_date is None
+    reader.get_latest_completed_daily_price.assert_not_awaited()
+    if case == "no_primary":
+        assert result.reason == "NO_PRIMARY_LISTING"
+        assert result.basis is None and session.execute.await_count == 1
+        return
+    query = session.execute.await_args.args[0]
+    assert {workspace, LISTING_ID, UNDERLYING_ID} <= set(query.compile().params.values())
+    if case == "unmapped":
+        assert result.reason == "NO_ACTIVE_MAPPING" and result.symbol == "TEST"
+        assert result.basis.underlying_id == UNDERLYING_ID
+        assert result.basis.listing_id == LISTING_ID and result.basis.isin == stock.isin
+        assert result.basis.venue_mic == "XNAS" and result.basis.currency == "USD"
+    else:
+        assert result.reason == "MARKET_DATA_IDENTITY_MISMATCH"
+        assert result.basis is None and result.symbol is None
 
 
 @pytest.mark.asyncio

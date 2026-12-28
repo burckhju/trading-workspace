@@ -83,6 +83,19 @@ function SupplyDetails({ tradeId, positionId }: Props) {
       ) : (
         <>
           <p>{quoteLabel(item)}</p>
+          {item.source_health === 'RETAINED_AFTER_REFRESH_ERROR' && (
+            <p className="text-amber-300">
+              Nur zur Bewertung. Dieser Kurs löst keine aktuellen Stop- oder Zielwarnungen aus.
+            </p>
+          )}
+          {item.refresh_error && (
+            <p>
+              {item.refresh_error === 'WARRANT_NO_QUOTE_RETURNED'
+                ? 'Die Quelle hat beim letzten Abruf keinen Kurs geliefert.'
+                : 'Fehler beim letzten Kursabruf.'}{' '}
+              <code>{item.refresh_error}</code>
+            </p>
+          )}
           {item.selected_provider && (
             <p>
               {item.selected_provider === 'GETTEX_DELAYED'
@@ -98,6 +111,14 @@ function SupplyDetails({ tradeId, positionId }: Props) {
             <p>
               Gespeicherter Geldkurs: {item.bid} {item.currency}
             </p>
+          )}
+          {item.ask != null && (
+            <p>
+              Gespeicherter Briefkurs {item.ask} {item.currency}
+            </p>
+          )}
+          {item.observed_at && item.age_seconds != null && item.age_seconds >= 0 && (
+            <p>Alter bei Prüfung {Math.floor(item.age_seconds / 60)} Min.</p>
           )}
           {item.observed_at && (
             <p>

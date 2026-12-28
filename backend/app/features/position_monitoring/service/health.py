@@ -9,6 +9,7 @@ from uuid import UUID, uuid4
 from sqlalchemy import exists, select
 
 from app.database import DatabaseManager
+from app.features.market.domain.enums import LifecycleStatus
 from app.features.market.persistence.models import (
     ListingModel,
     TradingVenueModel,
@@ -20,6 +21,7 @@ from app.features.market_data.service.contracts import LatestCompletedDailyPrice
 from app.features.market_data.service.types import LatestDailyPriceRequest
 from app.features.position_monitoring.service.subjects import (
     SqlAlchemyMonitoringSubjectReader,
+    SubjectResolutionIssue,
 )
 from app.features.trade_position.persistence.models import PositionModel, TradeModel
 
@@ -104,7 +106,9 @@ class PositionMonitoringHealthService:
                     status=MonitoringHealthStatus.ERROR,
                     reason="MONITORING_SUBJECT_NOT_RESOLVED",
                 )
-            if resolution.subject is None:
+            subject = resolution.subject
+            address = subject or resolution.unmapped_listing
+            if address is None:
                 return PositionMonitoringHealth(
                     trade_id=trade_id,
                     position_id=position.id,
@@ -116,8 +120,6 @@ class PositionMonitoringHealthService:
                     ),
                 )
 
-            subject = resolution.subject
-            assert subject.listing_id is not None and subject.mapping_id is not None
             basis_row = (
                 await session.execute(
                     select(ListingModel, UnderlyingModel, TradingVenueModel)
@@ -130,31 +132,42 @@ class PositionMonitoringHealthService:
                         TradingVenueModel.id == ListingModel.trading_venue_id,
                     )
                     .where(
-                        ListingModel.id == subject.listing_id,
-                        ListingModel.workspace_id == subject.workspace_id,
-                        UnderlyingModel.workspace_id == subject.workspace_id,
+                        ListingModel.id == address.listing_id,
+                        ListingModel.workspace_id == address.workspace_id,
+                        ListingModel.is_primary.is_(True),
+                        ListingModel.lifecycle_status == LifecycleStatus.ACTIVE,
+                        UnderlyingModel.id == address.underlying_id,
+                        UnderlyingModel.workspace_id == address.workspace_id,
                     )
                 )
             ).first()
-            basis = None
-            if basis_row is not None:
-                listing, underlying, venue = basis_row
-                basis = MonitoringBasis(
-                    underlying.id,
-                    underlying.name,
-                    underlying.isin,
-                    listing.id,
-                    venue.mic,
-                    listing.currency_code,
-                )
             base = PositionMonitoringHealth(
                 trade_id=trade_id,
                 position_id=position.id,
                 status=MonitoringHealthStatus.ERROR,
                 reason="MARKET_DATA_PROVIDER_UNAVAILABLE",
-                symbol=subject.symbol,
+            )
+            if basis_row is None:
+                return replace(base, reason="MARKET_DATA_IDENTITY_MISMATCH")
+            listing, underlying, venue = basis_row
+            if address.warrant_isin and address.warrant_isin == underlying.isin:
+                return replace(base, reason="MARKET_DATA_IDENTITY_MISMATCH")
+            basis = MonitoringBasis(
+                underlying.id,
+                underlying.name,
+                underlying.isin,
+                listing.id,
+                venue.mic,
+                listing.currency_code,
+            )
+            base = replace(
+                base,
+                symbol=subject.symbol if subject is not None else listing.ticker,
                 basis=basis,
             )
+            if subject is None:
+                return replace(base, reason=SubjectResolutionIssue.NO_ACTIVE_MAPPING.value)
+            assert subject.listing_id is not None and subject.mapping_id is not None
             if self._market_data is None:
                 return base
 
@@ -179,9 +192,7 @@ class PositionMonitoringHealthService:
                     status=MonitoringHealthStatus.MISSING,
                     reason="NO_COMPLETED_DAILY_PRICE",
                 )
-            if price.listing_id != subject.listing_id or (
-                basis is not None and price.currency != basis.currency
-            ):
+            if price.listing_id != subject.listing_id or price.currency != basis.currency:
                 return replace(base, reason="MARKET_DATA_IDENTITY_MISMATCH")
             if price.trading_date > now.date():
                 return replace(base, reason="DAILY_PRICE_IN_FUTURE")

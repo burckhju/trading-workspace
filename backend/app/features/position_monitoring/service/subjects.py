@@ -56,10 +56,21 @@ class MonitoringSubject:
 
 
 @dataclass(frozen=True, slots=True)
+class UnmappedPrimaryListing:
+    """Local identity for diagnostics only. It cannot authorize a price request."""
+
+    workspace_id: UUID
+    underlying_id: UUID
+    listing_id: UUID
+    warrant_isin: str | None
+
+
+@dataclass(frozen=True, slots=True)
 class MonitoringSubjectResolution:
     position_id: UUID
     subject: MonitoringSubject | None
     issue: SubjectResolutionIssue | None = None
+    unmapped_listing: UnmappedPrimaryListing | None = None
 
 
 class SqlAlchemyMonitoringSubjectReader:
@@ -283,10 +294,14 @@ class SqlAlchemyMonitoringSubjectReader:
             )
         )
         if mapping is None and not self._for_rule_evaluation:
+            assert listing is not None
             return MonitoringSubjectResolution(
                 position_id=position.id,
                 subject=None,
                 issue=SubjectResolutionIssue.NO_ACTIVE_MAPPING,
+                unmapped_listing=UnmappedPrimaryListing(
+                    trade.workspace_id, warrant.underlying_id, listing.id, warrant.isin
+                ),
             )
         return MonitoringSubjectResolution(
             position_id=position.id,

@@ -220,6 +220,11 @@ export function WarrantTermsEditor({
             className={cls}
           />
         </label>
+        <p className="text-sm text-slate-400">
+          Basiswerteinheiten je Optionsschein laut Produktbedingungen. Entsprechen zehn Scheine einer
+          Aktie, beträgt das Bezugsverhältnis 0,1. Die Währung des Basispreises kann von der
+          Handelswährung abweichen.
+        </p>
       </fieldset>
       {error && (
         <p role="alert" className="rounded border border-rose-800 p-3 text-sm">

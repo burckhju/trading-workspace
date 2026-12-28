@@ -10,6 +10,8 @@ interface PositionQuote {
   source_health: string;
   source_verified: boolean;
   bid: string | null;
+  ask?: string | null;
+  age_seconds?: number | null;
   observed_at: string | null;
   retrieved_at: string | null;
   max_quote_age_seconds: number | null;

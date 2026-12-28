@@ -169,6 +169,15 @@ async def test_acquisition_passes_over_a_stored_reference_for_a_recent_bid():
     assert len(active.calls) == 1
 
 
+def test_retained_delayed_bid_inside_age_budget_is_valuation_only():
+    saved = delayed_saved(age=1000)
+    assert indicative_rule(saved).eligible
+    quote = replace(saved.quote, retained=True, refresh_error="WARRANT_NO_QUOTE_RETURNED")
+    verdict = indicative_rule(replace(saved, quote=quote))
+    assert not verdict.eligible and verdict.reasons == ("WARRANT_QUOTE_REFRESH_FAILED",)
+    assert verdict.bid == saved.quote.bid and verdict.observed_at == saved.quote.observed_at
+
+
 @pytest.mark.parametrize("age", [1200, 1201])
 def test_confirmed_delayed_bid_must_be_inside_rule_age_budget(age):
     saved = delayed_saved(age=age)

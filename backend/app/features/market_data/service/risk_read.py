@@ -200,9 +200,12 @@ class RiskMarketDataReader:
             return SavedQuoteEvidence(
                 "SAVED_QUOTE_IDENTITY_OR_TIME_INVALID", route=route, provenance=provenance
             )
+        quote = result.data
+        if record.last_refresh_error is not None:
+            quote = replace(quote, retained=True, refresh_error=record.last_refresh_error)
         return SavedQuoteEvidence(
             "LAST_SUCCESS_IS_NOT_A_PRICE_SERIES",
-            result.data,
+            quote,
             provider.value,
             result.retrieved_at,
             identity.key,

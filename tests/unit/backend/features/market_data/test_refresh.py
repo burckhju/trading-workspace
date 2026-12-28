@@ -202,6 +202,103 @@ async def test_gettex_staggered_publication_rechecks_once_after_the_file_cooldow
 
 
 @pytest.mark.asyncio
+@pytest.mark.parametrize("recovered", [True, False])
+async def test_gettex_held_bad_ask_rechecks_one_later_publication(monkeypatch, recovered):
+    value = runtime(auto_configure_gettex=True)
+    item = RefreshInstrument(uuid4(), "Synthetic", "DE000SYN0013", held=True)
+    key = f"GETTEX_MAPPING:{item.id}:{item.isin}"
+    clock = 1000
+    value.timer = lambda: clock
+    now = datetime(2026, 12, 28, 10, tzinfo=UTC)
+    monkeypatch.setattr(module, "datetime", Mock(now=Mock(return_value=now)))
+    blocked = {"status": "SKIPPED", "reason": "GETTEX_ROW_ASK_NOT_POSITIVE"}
+    verified = {"status": "CONFIGURED", "reason": "GETTEX_DISCOVERY_VERIFIED"}
+    discovery = AsyncMock(side_effect=[blocked, verified if recovered else blocked])
+    monkeypatch.setattr(module, "discover_gettex_route", discovery)
+    session = AsyncMock()
+    value.container = SimpleNamespace(
+        settings=value.container.settings,
+        database=SimpleNamespace(session_context=lambda: session_context(session)),
+    )
+    targets = frozenset({item.isin, "DE000SYN0021"})
+
+    async def operation():
+        return await value._configure_gettex(item, targets)
+
+    await value._job(key, item, 3600, operation)
+    assert value.jobs[key]["status"] == "BLOCKED"
+    assert value.jobs[key]["reason"] == blocked["reason"]
+    assert value.jobs[key]["last_success_at"] is None
+    assert value.jobs[key]["next_run_at"] == now + timedelta(minutes=15)
+    clock += 899
+    await value._job(key, item, 3600, operation)
+    discovery.assert_awaited_once()
+    session.execute.assert_not_awaited()
+    clock += 1
+    await value._job(key, item, 3600, operation)
+    assert discovery.await_count == 2
+    assert discovery.await_args.kwargs["discovery_isins"] == targets
+    assert discovery.await_args.kwargs["expected_isin"] == item.isin
+    assert value.jobs[key]["status"] == ("AVAILABLE" if recovered else "BLOCKED")
+    assert session.commit.await_count == int(recovered)
+    assert value._due[key] == clock + 3600
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize(
+    ("held", "when", "interval", "quotes", "expected"),
+    [
+        (False, "2026-12-28T10:00", 3600, 900, 3600),
+        (True, "2026-12-28T10:00", 300, 300, 900),
+        (True, "2026-12-28T10:00", 3600, 1800, 1800),
+        (True, "2026-12-28T10:00", 7200, 900, 7200),
+        (True, "2026-12-25T10:00", 3600, 900, 3600),
+        (True, "2026-12-27T10:00", 3600, 900, 3600),
+        (True, "2026-12-30T12:50", 3600, 900, 3600),
+        (True, "2026-07-01T19:50", 3600, 900, 3600),
+        (True, "2028-01-03T10:00", 3600, 900, 3600),
+    ],
+)
+async def test_gettex_ask_retry_respects_budget_and_session(
+    monkeypatch, held, when, interval, quotes, expected
+):
+    value = runtime(warrants_interval_seconds=quotes)
+    item = RefreshInstrument(uuid4(), "Synthetic", "DE000SYN0013", held=held)
+    key = f"GETTEX_MAPPING:{item.id}:{item.isin}"
+    now = datetime.fromisoformat(when).replace(tzinfo=UTC)
+    monkeypatch.setattr(module, "datetime", Mock(now=Mock(return_value=now)))
+    blocked = {"status": "BLOCKED", "reason": "GETTEX_ROW_ASK_NOT_POSITIVE"}
+    await value._job(key, item, interval, AsyncMock(return_value=blocked))
+    assert value._due[key] == 1000 + expected
+    assert value.jobs[key]["next_run_at"] == now + timedelta(seconds=expected)
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize("still_held", [True, False])
+async def test_gettex_ask_retry_restores_deadline_after_position_or_session_close(
+    monkeypatch, still_held
+):
+    value = runtime()
+    item = RefreshInstrument(uuid4(), "Synthetic", "DE000SYN0013", held=True)
+    key = f"GETTEX_MAPPING:{item.id}:{item.isin}"
+    now = datetime(2026, 12, 28, 20, 40, tzinfo=UTC)
+    wall = Mock(now=Mock(return_value=now))
+    monkeypatch.setattr(module, "datetime", wall)
+    blocked = {"status": "BLOCKED", "reason": "GETTEX_ROW_ASK_NOT_POSITIVE"}
+    operation = AsyncMock(return_value=blocked)
+    await value._job(key, item, 3600, operation)
+    assert value._due[key] == 1900
+    current = RefreshInstrument(item.id, item.name, item.isin, held=still_held)
+    elapsed = 1200 if still_held else 900
+    wall.now.return_value = now + timedelta(seconds=elapsed)
+    value.timer = lambda: 1000 + elapsed
+    await value._job(key, current, 3600, operation)
+    operation.assert_awaited_once()
+    assert value._due[key] == 4600
+    assert value.jobs[key]["next_run_at"] == now + timedelta(hours=1)
+
+
+@pytest.mark.asyncio
 async def test_item_errors_are_isolated_and_disabled_scheduler_is_inert(monkeypatch):
     value = runtime()
     items = [
