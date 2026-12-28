@@ -342,7 +342,7 @@ it('does not count missing or outdated evidence against a changed threshold as a
   expect(screen.queryByText(/Erreicht|Unauffällig/)).not.toBeInTheDocument();
 });
 
-it('retires checked bids at the server limit while the depot stays open', async () => {
+it('retires checked bids at the server limit while the depot stays open', () => {
   vi.useFakeTimers();
   try {
     const at = new Date().toISOString();
@@ -373,7 +373,7 @@ it('retires checked bids at the server limit while the depot stays open', async 
       }),
     ]);
     expect(screen.getByText(/1 von 1 Stop-/)).toBeInTheDocument();
-    await act(() => {
+    act(() => {
       vi.advanceTimersByTime(1001);
     });
     expect(screen.getByText(/0 von 1 Stop-/)).toBeInTheDocument();
