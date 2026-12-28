@@ -18,7 +18,7 @@ from app.features.product.domain.review_evidence import (
     ProductPaymentQualifier,
 )
 
-PARSER_VERSION = "current-product-document-v6"
+PARSER_VERSION = "current-product-document-v7"
 REPARSEABLE_PARSER_VERSIONS = frozenset(
     {
         "current-product-document-v1",
@@ -26,6 +26,7 @@ REPARSEABLE_PARSER_VERSIONS = frozenset(
         "current-product-document-v3",
         "current-product-document-v4",
         "current-product-document-v5",
+        "current-product-document-v6",
     }
 )
 MAX_BYTES = 2_000_000
@@ -230,6 +231,8 @@ def kid_url(issuer: str, isin: str, *, speculative: bool = False) -> str | None:
             "https://www.onemarkets.de/content/onemarkets-relaunch/de.pdf"
             f"?document=KID_DE_{isin}.pdf"
         )
+    if name in {"hsbc", "hsbctrinkausburkhardtgmbh"} and not speculative:
+        return f"https://kid.hsbc-zertifikate.de/DE/{isin}.pdf"
     if name.startswith("dzbank") and not speculative:
         return f"https://www.dzbank-wertpapiere.de/product/detail/bib/isin/{isin}"
     if name.startswith("vontobelfinancialproducts") and not speculative:
@@ -629,15 +632,163 @@ def _vontobel_kid(text: str, *, isin: str) -> ExtractedProductFacts:
     )
 
 
+def _index_call(text: str, *, isin: str, hsbc: bool) -> ExtractedProductFacts:
+    """Two observed German index tables. Never read strike from a payoff example."""
+    rows = "\n".join(line.strip() for line in text.splitlines())
+    error = "PRODUCT_DOCUMENT_IDENTITY_UNVERIFIED"
+    if not is_canonical_isin(isin) or "Basisinformationsblatt" not in rows.splitlines():
+        raise ValueError(error)
+    digits = r"(\d{2}\.\d{2}\.\d{4})"
+    flat = " ".join(rows.split())
+    payment = None
+    payment_basis: ProductPaymentBasis | None = None
+    qualifier: ProductPaymentQualifier | None = None
+    last = None
+    strike = None
+    if hsbc:
+        issuer = "HSBC Trinkaus & Burkhardt GmbH"
+        header = re.search(
+            r"(?m)^Name des Produkts: (Call Optionsschein auf S&P 500®-Kursindex)\n"
+            r"WKN / ISIN: ([A-Z0-9]{6}) / ([A-Z0-9]{12})\n"
+            r"Hersteller des Produkts: HSBC Trinkaus & Burkhardt GmbH \(Emittent\) /",
+            rows,
+        )
+        table = re.search(
+            r"(?m)^Basiswert \(ISIN\) (S&P 500®)\n\(([A-Z0-9]{12})\) "
+            r"Währung des Produkts Euro \(EUR\)\nWährung des Basis-\n"
+            r"werts US-Dollar \(USD\) Basispreis ([0-9.]+,[0-9]+) Pkt\.\n"
+            r"Bezugsverhältnis (0,[0-9]+) Ausübungstag " + digits + r"\nAusübungsart Europäisch \(",
+            rows,
+        )
+        if (
+            not header
+            or not table
+            or header[3] != isin
+            or rows.count("WKN / ISIN:") != 1
+            or rows.count("Basiswert (ISIN)") != 1
+            or "Das Produkt hat eine feste Laufzeit, die am Ausübungstag endet." not in flat
+        ):
+            raise ValueError(error)
+        name, wkn = header[1], header[2]
+        underlying_name, underlying = table[1], table[2]
+        currency = "USD"
+        strike = _number(table[3])  # points, no strike currency printed
+        ratio = _number(table[4])
+        end = _one_date(digits, table[5])
+        basis: ProductEndBasis = "VALUATION_OR_EXERCISE_DAY"
+        last = _one_date(r"\bLetzter Börsenhandelstag " + digits + r"\b", flat)
+        quoted = "Kleinste handelbare Einheit 1,00 Stück (Produkt) Notierung Stücknotiz" in flat
+    else:
+        issuer = "J.P. Morgan SE"
+        header = re.search(
+            r"(?m)^Name des Produkts (Call Optionsschein bezogen auf einen Index)\n"
+            r"Produktkennnummern ISIN: ([A-Z0-9]{12}) \| WKN: ([A-Z0-9]{6})$",
+            rows,
+        )
+        table = re.search(
+            r"\bRichtung Call Währung des Basiswerts EUR Ausübungsart Europäisch "
+            r"Emissionstag \d{2}\.\d{2}\.\d{4} Ausübungstag "
+            + digits
+            + r" Referenzstand Der endgültige Abrechnungspreis des Derivatekontrakts "
+            r"auf den Basiswert gemäß der Referenzstelle Basiswert "
+            r"(Deutsche Boerse AG German Stock Index DAX \(Performance-Index\)) "
+            r"\(ISIN: ([A-Z0-9]{12}); Bloomberg: DAX Index\) Referenzstelle EUREX "
+            r"Zugrundeliegender Markt Aktien Endgültiger Referenzstand Der Referenzstand am "
+            r"Bewertungstag Bezugsverhältnis (0,[0-9]+) Bewertungstag "
+            + digits
+            + r" Emissionspreis [0-9.,]+ EUR Rückzahlungstermin Der 5\. Geschäftstag nach dem "
+            r"Bewertungstag, voraussichtl?ich am " + digits + r" Währung des Produkts Euro \(EUR\)",
+            flat,
+        )
+        if (
+            not header
+            or not table
+            or header[2] != isin
+            or rows.count("Produktkennnummern") != 1
+            or "PRIIP-Hersteller J.P. Morgan SE (" not in flat
+            or "Die Emittentin des Produkts ist J.P. Morgan SE." not in flat
+            or table[1] != table[5]
+            or len(re.findall(r"\bBewertungstag\s*:?\s*\d", flat)) != 1
+            or len(
+                re.findall(
+                    r"\bRückzahlungstermin\s*:?\s*(?:Der \d+\. Geschäftstag|\d{2}\.\d{2}\.\d{4})",
+                    flat,
+                )
+            )
+            != 1
+        ):
+            raise ValueError(error)
+        name, wkn = header[1], header[3]
+        underlying_name, underlying = table[2], table[3]
+        currency = "EUR"
+        ratio = _number(table[4])
+        end = _one_date(digits, table[5])
+        basis = "FINAL_VALUATION_DAY"
+        payment = _one_date(digits, table[6])
+        if payment is not None:
+            payment_basis = "REDEMPTION_DAY"
+            qualifier = "EXPECTED"
+        quoted = "Börsennotierung Börse Stuttgart Kursnotierung Stücknotiz" in flat
+
+    if (
+        not is_canonical_isin(underlying)
+        or underlying == isin
+        or (isin.startswith("DE000") and isin[5:11] != wkn)
+        or re.findall(r"\b[A-Z]{2}[A-Z0-9]{9}\d\b", flat) != [isin, underlying]
+        or len(re.findall(r"\bWKN\b", flat)) != 1
+        or len(re.findall(r"\bBezugsverhältnis\s*:?\s*\d", flat)) != 1
+        or len(re.findall(r"\bAusübungstag\s*:?\s*\d", flat)) != 1
+        or len(re.findall(r"\bWährung des Produkts\s*:?\s*(?:Euro |[A-Z]{3}\b)", flat)) != 1
+    ):
+        raise ValueError(error)
+    issues = []
+    if payment and end and payment < end:
+        issues.append("PRODUCT_DOCUMENT_PAYMENT_BEFORE_END")
+    return ExtractedProductFacts(
+        isin=isin,
+        wkn=wkn,
+        issuer_name=issuer,
+        display_name=name,
+        underlying_isin=underlying,
+        underlying_name=underlying_name,
+        underlying_currency=currency,
+        currency="EUR",
+        option_direction="CALL",
+        strike=strike if strike and strike > 0 else None,
+        ratio=ratio if ratio and ratio > 0 else None,
+        unit="CURRENCY_PER_WARRANT" if quoted and "Prozentnotiz" not in flat else None,
+        reference_venue_mic=None,
+        maturity_on=end,
+        product_end_on=end,
+        product_end_basis=basis if end else None,
+        payment_on=payment,
+        payment_basis=payment_basis,
+        payment_qualifier=qualifier,
+        last_trading_on=last,
+        issues=tuple(issues),
+    )
+
+
 def extract_kid_text(text: str, *, isin: str, source_url: str) -> ExtractedProductFacts:
     """Recognize only observed labeled fields, never investment/ratio example amounts."""
-    if urlparse(source_url).hostname == "derinet.vontobel.ch":
+    host = urlparse(source_url).hostname
+    if host == "kid.hsbc-zertifikate.de":
+        if source_url != kid_url("HSBC", isin):
+            raise ValueError("PRODUCT_DOCUMENT_SOURCE_BINDING_MISMATCH")
+        return _index_call(text, isin=isin, hsbc=True)
+    if host in {"priips.jpmorgan.com", "www.jpmorgan-key-information-documents.com"} and (
+        "Name des Produkts Call Optionsschein bezogen auf einen Index" in text
+    ):
+        if not kid_source_matches("JPMorgan", isin, source_url):
+            raise ValueError("PRODUCT_DOCUMENT_SOURCE_BINDING_MISMATCH")
+        return _index_call(text, isin=isin, hsbc=False)
+    if host == "derinet.vontobel.ch":
         if source_url != kid_url("Vontobel Financial Products GmbH", isin):
             raise ValueError("PRODUCT_DOCUMENT_SOURCE_BINDING_MISMATCH")
         if "Basisinformationsblatt" not in text:
             raise ValueError("PRODUCT_DOCUMENT_IDENTITY_UNVERIFIED")
         return _vontobel_kid(text, isin=isin)
-    if urlparse(source_url).hostname == "www.dzbank-wertpapiere.de":
+    if host == "www.dzbank-wertpapiere.de":
         if source_url != kid_url("DZ BANK", isin):
             raise ValueError("PRODUCT_DOCUMENT_SOURCE_BINDING_MISMATCH")
         if "Basisinformationsblatt" not in text:
@@ -653,7 +804,6 @@ def extract_kid_text(text: str, *, isin: str, source_url: str) -> ExtractedProdu
         or "Optionsschein" not in text
     ):
         raise ValueError("PRODUCT_DOCUMENT_IDENTITY_UNVERIFIED")
-    host = urlparse(source_url).hostname
     if host not in {
         "www.jpmorgan-key-information-documents.com",
         "priips.jpmorgan.com",
