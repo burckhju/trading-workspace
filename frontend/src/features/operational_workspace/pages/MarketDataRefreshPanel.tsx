@@ -434,6 +434,20 @@ function discoveryReason(reason: string): string | null {
     HELD_STOCK_ISIN_INVALID: 'Die ISIN des Basiswerts ist ungültig.',
     EODHD_INCLUDED_QUOTA_UNCONFIRMED:
       'EODHD hat das Tageskontingent ohne Zusatzguthaben nicht bestätigt. Die Suche pausiert.',
+    EODHD_QUOTA_DAY_STALE:
+      'EODHD meldet noch den Verbrauch eines früheren Tages. Nach einem regulären Abruf kann die Prüfung wieder gelingen.',
+    EODHD_QUOTA_DAY_INVALID:
+      'Das Datum des EODHD-Verbrauchs fehlt, ist ungültig oder liegt in der Zukunft.',
+    EODHD_QUOTA_USAGE_INVALID:
+      'EODHD hat den heutigen Verbrauch nicht eindeutig als ganze Zahl bestätigt.',
+    EODHD_QUOTA_LIMIT_INVALID:
+      'Das tägliche EODHD-Limit fehlt oder ist ungültig. Die Suche pausiert.',
+    EODHD_QUOTA_PLAN_INSUFFICIENT:
+      'Das gemeldete Tageslimit liegt unter den für die Bestandssuche erforderlichen 100.000 Einheiten.',
+    EODHD_QUOTA_EXTRA_INVALID:
+      'EODHD hat den Stand zugekaufter Abrufe nicht eindeutig bestätigt. Die Suche pausiert.',
+    EODHD_QUOTA_EXTRA_PRESENT:
+      'EODHD meldet Zusatzguthaben. Die Bestandssuche pausiert zum Schutz vor dessen Verbrauch.',
     EODHD_INCLUDED_QUOTA_LOW:
       'Das verbleibende EODHD-Kontingent reicht für die Suche mit Sicherheitsreserve nicht aus.',
     EODHD_HELD_DISCOVERY_COOLDOWN:
@@ -446,6 +460,16 @@ function discoveryReason(reason: string): string | null {
     EXISTING_MAPPING_PRESERVED: 'Die vorhandene Zuordnung bleibt unverändert.',
     VALIDATED_EODHD_MAPPING_REQUIRED:
       'Der Tagesschlusskurs benötigt eine geprüfte EODHD-Zuordnung für diese Notierung.',
+    GETTEX_DISCOVERY_NO_MATCH:
+      'Beide gettex-Dateien wurden geprüft. In diesem Zeitfenster fehlt ein Treffer für die ISIN.',
+    GETTEX_DISCOVERY_MISSING_BID:
+      'Für die erstmalige gettex-Zuordnung fehlt ein gültiger Geldkurs.',
+    GETTEX_DISCOVERY_MISSING_ASK:
+      'Für die erstmalige gettex-Zuordnung fehlt ein gültiger Briefkurs.',
+    VONTOBEL_VERIFIED_BID_REQUIRED:
+      'Vontobel benötigt einen gültigen Geldkurs mit belegtem Kurszeitpunkt.',
+    VONTOBEL_VERIFIED_SPREAD_REQUIRED:
+      'Der Vontobel-Briefkurs fehlt, ist ungültig oder liegt unter dem Geldkurs.',
     ISSUER_ISIN_INVALID:
       'Die ISIN ist formal ungültig. Bitte mit den Originalunterlagen abgleichen.',
     ISSUER_LISTING_MISSING:

@@ -122,6 +122,59 @@ class GettexDelayedWarrantQuoteAdapter:
         else:
             self._pending.pop(workspace_id, None)
 
+    def has_pending_hit(
+        self, workspace_id: UUID, isin: str, *, checked_at: datetime, as_of: datetime
+    ) -> bool:
+        """Hint at a new candidate without I/O. Only discover_route can verify both MICs."""
+        now = monotonic()
+        if (
+            not self._settings.enabled
+            or not self._settings.private_use_confirmed
+            or isin not in self._pending.get(workspace_id, frozenset())
+            or now < self._rate_limited_until
+            or checked_at.utcoffset() is None
+            or as_of.utcoffset() is None
+            or gettex_closed_day_last_session_close(as_of) is not None
+        ):
+            return False
+
+        hit = False
+        for mic in ("MUND", "MUNC"):
+            # Only the current quarter can bring discovery forward. The normal
+            # lookup still owns all fallback windows and historical quotations.
+            name = self._candidate_file_names(as_of, mic)[0]
+            key = (mic, name)
+            if now < self._missing_until.get(key, 0) or now < self._failed_until.get(key, 0):
+                return False
+            entry = self._cache.get((workspace_id, mic))
+            if entry is None or entry.file_name != name:
+                continue
+            batch = entry.batch
+            if (
+                entry.window.mic != mic
+                or not checked_at < entry.window.ends_at <= entry.retrieved_at <= as_of
+                or isin not in entry.tracked_isins
+                or isin not in batch.matching_candidate_rows
+                or not batch.publication_format_verified
+                or isin in batch.unverified_identifiers
+                or isin in batch.errors
+            ):
+                return False
+            row = batch.quotes.get(isin)
+            if row is None:
+                continue
+            if (
+                hit
+                or row.isin != isin
+                or row.mic != mic
+                or row.bid is None
+                or row.ask is None
+                or not 0 < row.bid <= row.ask
+            ):
+                return False
+            hit = True
+        return hit
+
     async def close(self) -> None:
         """Close the HTTP client owned by this adapter."""
         if self._owns_client:
@@ -252,6 +305,8 @@ class GettexDelayedWarrantQuoteAdapter:
         row = hit.batch.quotes[isin]
         if row.bid is None:
             return "GETTEX_DISCOVERY_MISSING_BID"
+        if row.ask is None:
+            return "GETTEX_DISCOVERY_MISSING_ASK"
         return GettexRouteEvidence(
             isin=row.isin,
             mic=hit.window.mic,

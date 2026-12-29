@@ -93,6 +93,7 @@ from app.providers.issuer_pages import (
     provider_for_issuer,
 )
 from app.providers.issuer_rendered import RenderedPageError
+from app.providers.vontobel_markets.configure import VontobelSetupBlocked
 from app.providers.vontobel_markets.configure import (
     configure_warrant as configure_vontobel,
 )
@@ -606,17 +607,20 @@ class MarketDataRefreshRuntime:
         if flights is not None:
             await flights.cancel_owner(self)
 
-    def _gettex_ask_delay(
-        self, interval: int, previous: dict[str, Any], completed: datetime
-    ) -> int:
-        """Try one later publication via the normal shared scan and strict discovery."""
+    def _gettex_minimum_delay(self) -> int:
         gettex = self.container.settings.market_data.gettex_delayed
-        earliest = max(
+        return max(
             _GETTEX_WINDOW_SECONDS,
             self.settings.warrants_interval_seconds,
             gettex.feed_delay_seconds,
             gettex.unavailable_retry_seconds,
         )
+
+    def _gettex_ask_delay(
+        self, interval: int, previous: dict[str, Any], completed: datetime
+    ) -> int:
+        """Try one later publication via the normal shared scan and strict discovery."""
+        earliest = self._gettex_minimum_delay()
         # Preserve deliberately slower discovery and never accelerate repeat failures.
         if (
             earliest < interval <= 3600
@@ -627,6 +631,33 @@ class MarketDataRefreshRuntime:
         ):
             return earliest
         return max(interval, _GETTEX_WINDOW_SECONDS)
+
+    def _new_gettex_hit(self, key: str, item: RefreshInstrument, interval: int) -> bool:
+        """Only revisit an ordinary miss if a later shared file already contains a quote."""
+        if not item.held or not item.isin or key != f"GETTEX_MAPPING:{item.id}:{item.isin}":
+            return False
+        job = self.jobs.get(key, {})
+        checked = job.get("checked_at")
+        if (
+            job.get("status") != "BLOCKED"
+            or job.get("reason") != "GETTEX_DISCOVERY_NO_MATCH"
+            or job.get("retry_after_seconds") is not None
+            or job.get("isin") != item.isin
+            or checked is None
+            or not self.settings.gettex_setup_enabled
+            or interval > 3600
+        ):
+            return False
+        adapter = self.container.gettex
+        now = datetime.now(UTC)
+        minimum = self._gettex_minimum_delay()
+        return (
+            adapter is not None
+            and self.timer() >= self._due[key] - interval + minimum
+            and now >= checked + timedelta(seconds=minimum)
+            and gettex_certificate_session_active(now)
+            and adapter.has_pending_hit(self.workspace_id, item.isin, checked_at=checked, as_of=now)
+        )
 
     async def _job(
         self,
@@ -641,7 +672,9 @@ class MarketDataRefreshRuntime:
         lane = _job_lane(key)
         # Discovery can retry a quote after its original lane worker finishes.
         # Rescans must leave new work due while that retry owns the quote lane.
-        if self._current_jobs[lane] is not None or self.timer() < self._due.get(key, 0):
+        if self._current_jobs[lane] is not None:
+            return None
+        if self.timer() < self._due.get(key, 0) and not self._new_gettex_hit(key, item, interval):
             return None
         previous = self.jobs.get(key, {})
         if (
@@ -668,6 +701,19 @@ class MarketDataRefreshRuntime:
         try:
             details = dict(await operation())
             status = details.pop("status", "AVAILABLE")
+            if (
+                key.startswith("EODHD_MAPPING:")
+                and item.held
+                and status == "BLOCKED"
+                and details.get("reason") == "EODHD_QUOTA_DAY_STALE"
+                and previous.get("reason") != "EODHD_QUOTA_DAY_STALE"
+                and details.get("retry_after_seconds") is None
+                and 300 < interval <= 3600
+            ):
+                # The free account read does not advance the provider's day.
+                # Recheck once after cache expiry, never issue a paid reset probe.
+                retry_delay = 300
+                details["retry_after_seconds"] = retry_delay
             if (
                 key.startswith("GETTEX_MAPPING:")
                 and details.get("reason") == "GETTEX_DISCOVERY_WINDOWS_DIFFER"
@@ -931,13 +977,16 @@ class MarketDataRefreshRuntime:
     async def _configure_vontobel(self, item: RefreshInstrument) -> dict[str, Any]:
         assert self.container.vontobel is not None
         await self._pace_other()
-        async with self.container.database.session_context() as session:
-            listing_id = await configure_vontobel(
-                session,
-                self.container.vontobel,
-                workspace_id=self.workspace_id,
-                warrant_id=item.id,
-            )
+        try:
+            async with self.container.database.session_context() as session:
+                listing_id = await configure_vontobel(
+                    session,
+                    self.container.vontobel,
+                    workspace_id=self.workspace_id,
+                    warrant_id=item.id,
+                )
+        except VontobelSetupBlocked as exc:
+            return {"status": "BLOCKED", "reason": safe_reason(str(exc), "VONTOBEL_SETUP_BLOCKED")}
         return {"reason": "ISSUER_IDENTITY_VERIFIED", "warrant_listing_id": listing_id}
 
     async def _warrant(

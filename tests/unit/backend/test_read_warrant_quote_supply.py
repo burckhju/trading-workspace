@@ -512,8 +512,11 @@ def test_held_mapping_shows_absence_running_and_outcome_with_global_auto_off(mat
     )
     assert "EODHD_MAPPING RUNNING" in brief() and "EODHD_DISABLED" not in brief()
     assert "davon 0 vor erster Suche und 1 in Prüfung" in brief()
+    assert "Zuordnung blockiert" not in brief()
     runtime["jobs"][-1]["execution"]["running"] = False
     assert "EODHD_MAPPING BLOCKED EODHD_DISABLED" in brief()
+    runtime["jobs"][-1]["reason"] = "EODHD_QUOTA_EXTRA_INVALID"
+    assert "Zuordnung blockiert · 1 · EODHD_QUOTA_EXTRA_INVALID" in brief()
 
 
 def test_discovery_states_are_position_specific_and_separate_from_lane(matrix_responses):
@@ -614,6 +617,7 @@ def test_sparcero_display_is_separate_from_bid_and_binding(reference_responses, 
     brief = reader.brief_report(report)
     assert "Data by Sparcero" in brief
     assert f"SPARCERO {kind} XSTU EUR 1.21 {OBSERVED} Alter=120s" in brief
+    assert f"Referenzen mit Originalzeit vom {OBSERVED[:10]} UTC · 1" in brief
     assert "Preisanzeige einschließlich Referenzen · 1/1" in brief
     assert "0 mit frischem Geldkurs" in brief
     if kind == "LAST_TRADE":

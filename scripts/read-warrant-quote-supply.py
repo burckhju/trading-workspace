@@ -13,6 +13,7 @@ import json
 import re
 import sys
 import time
+from collections import Counter
 from collections.abc import Callable, Mapping
 from datetime import UTC, date, datetime
 from decimal import Decimal, InvalidOperation
@@ -1323,6 +1324,7 @@ def brief_report(report: JsonObject) -> str:
         for row in rows
     )
     pending = running = missing = 0
+    blocked: Counter[str] = Counter()
     for row in rows:
         eod = object_fields(row["underlying_eod"])
         if eod.get("reason") != "NO_ACTIVE_MAPPING":
@@ -1334,6 +1336,10 @@ def brief_report(report: JsonObject) -> str:
                     running += 1
                 elif job.get("status") == "PENDING":
                     pending += 1
+                elif job.get("status") == "BLOCKED":
+                    reason = str(job.get("reason"))
+                    if re.fullmatch(r"[A-Z][A-Z_0-9]{0,139}", reason):
+                        blocked[reason] += 1
     lines = [
         f"Kursprüfung {report['position_coverage_assessed_at']} · {totals['open_positions']} offen"
         f" · {totals['bound_source_verified']} gebunden"
@@ -1351,10 +1357,13 @@ def brief_report(report: JsonObject) -> str:
             f"EODHD · {missing} Positionen ohne aktive Zuordnung"
             f" · davon {pending} vor erster Suche und {running} in Prüfung"
         )
+        for reason, count in blocked.most_common():
+            lines.append(f"EODHD · Zuordnung blockiert · {count} · {reason}")
     if report["sparcero"] is not None:
         status = object_fields(report["sparcero"])
         if status["configured"] is True:
             trades = closes = visible = 0
+            days: Counter[str] = Counter()
             for row in rows:
                 reference = object_fields(row.get("sparcero_reference") or {})
                 if row.get("valuation_evidence") is True:
@@ -1363,12 +1372,16 @@ def brief_report(report: JsonObject) -> str:
                     visible += 1
                     trades += reference["reference_price_type"] == "LAST_TRADE"
                     closes += reference["reference_price_type"] == "PREVIOUS_CLOSE"
+                    observed = datetime.fromisoformat(str(reference["quote_observed_at"]))
+                    days[observed.astimezone(UTC).date().isoformat()] += 1
             lines.append(
                 f"{ATTRIBUTION} · {report['sparcero_reference_count']} separate Referenzen"
                 f" ({trades} letzter Handel, {closes} früherer Schlusskurs)"
                 " · nur Anzeige, kein Regelgeldkurs"
                 f" · Abruf={status.get('last_status', '?')}"
             )
+            for day, count in sorted(days.items(), reverse=True):
+                lines.append(f"Referenzen mit Originalzeit vom {day} UTC · {count}")
             lines.append(f"Preisanzeige einschließlich Referenzen · {visible}/{len(rows)}")
         else:
             lines.append(f"Sparcero · {status.get('read_error', 'nicht eingerichtet')}")

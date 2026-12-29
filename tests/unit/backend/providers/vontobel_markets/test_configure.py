@@ -1,4 +1,5 @@
 from datetime import UTC, datetime, timedelta
+from decimal import Decimal
 from types import SimpleNamespace
 from unittest.mock import AsyncMock, Mock
 from uuid import uuid4
@@ -6,7 +7,7 @@ from uuid import uuid4
 import httpx
 import pytest
 
-from app.providers.vontobel_markets.configure import configure_warrant
+from app.providers.vontobel_markets.configure import VontobelSetupBlocked, configure_warrant
 from tests.unit.backend.providers.vontobel_markets.test_adapter import _adapter, _html, _identity
 
 
@@ -89,7 +90,66 @@ async def test_unverified_mapping_never_writes(failure):
         )
     if failure == "payload":
         adapter.probe.side_effect = ValueError("ISIN mismatch")
-    with pytest.raises(ValueError):
+    with pytest.raises(ValueError) as error:
+        await configure_warrant(session, adapter, workspace_id=workspace, warrant_id=warrant_id)
+    if failure in {"quote", "future", "payload"}:
+        assert not isinstance(error.value, VontobelSetupBlocked)
+        adapter.probe.assert_awaited_once()
+    else:
+        assert isinstance(error.value, VontobelSetupBlocked)
+        adapter.probe.assert_not_awaited()
+    session.add.assert_not_called()
+    session.commit.assert_not_awaited()
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize(
+    ("bid", "ask", "reason"),
+    [
+        (None, 0.25, "VONTOBEL_VERIFIED_BID_REQUIRED"),
+        (0.24, None, "VONTOBEL_VERIFIED_SPREAD_REQUIRED"),
+    ],
+)
+async def test_partial_issuer_quote_cannot_verify_a_new_mapping(bid, ask, reason):
+    session, adapter, workspace, warrant_id, _ = setup()
+    quote = _adapter()._parse(_html(bid=bid, ask=ask), _identity())
+    assert quote is not None
+    adapter.probe.return_value = (quote, datetime.now(UTC), False)
+    with pytest.raises(ValueError, match=reason) as error:
+        await configure_warrant(session, adapter, workspace_id=workspace, warrant_id=warrant_id)
+    assert not isinstance(error.value, VontobelSetupBlocked)
+    session.add.assert_not_called()
+    session.commit.assert_not_awaited()
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize(
+    ("bid", "ask"),
+    [
+        ("NaN", "1"),
+        ("0", "1"),
+        ("1", "Infinity"),
+        ("1", "0"),
+        ("1", "0.99"),
+    ],
+)
+async def test_invalid_probe_sides_cannot_establish_a_mapping(bid, ask):
+    session, adapter, workspace, warrant_id, _ = setup()
+    probe = SimpleNamespace(bid=Decimal(bid), ask=Decimal(ask), observed_at=datetime.now(UTC))
+    adapter.probe.return_value = (probe, datetime.now(UTC), False)
+    with pytest.raises(ValueError, match="VONTOBEL_VERIFIED_"):
+        await configure_warrant(session, adapter, workspace_id=workspace, warrant_id=warrant_id)
+    session.add.assert_not_called()
+    session.commit.assert_not_awaited()
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize("observed_at", [None, datetime(2026, 9, 11, 19, 59)])
+async def test_missing_or_naive_original_time_blocks_new_mapping(observed_at):
+    session, adapter, workspace, warrant_id, _ = setup()
+    probe = SimpleNamespace(bid=Decimal("1"), ask=Decimal("2"), observed_at=observed_at)
+    adapter.probe.return_value = (probe, datetime.now(UTC), False)
+    with pytest.raises(ValueError, match="VONTOBEL_VERIFIED_BID_REQUIRED"):
         await configure_warrant(session, adapter, workspace_id=workspace, warrant_id=warrant_id)
     session.add.assert_not_called()
     session.commit.assert_not_awaited()
@@ -124,7 +184,7 @@ async def test_existing_mappings_are_idempotent_and_never_reactivated_or_overwri
         [mapping, mapping] if failure == "duplicate" else [mapping],
     ]
     if failure:
-        with pytest.raises(ValueError, match="CONFLICT"):
+        with pytest.raises(VontobelSetupBlocked, match="VONTOBEL_MAPPING_CONFLICT"):
             await configure_warrant(session, adapter, workspace_id=workspace, warrant_id=warrant_id)
     else:
         assert (

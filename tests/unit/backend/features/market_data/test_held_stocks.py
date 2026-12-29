@@ -110,24 +110,30 @@ async def test_ineligible_held_stock_makes_no_request(monkeypatch, failure):
 
 @pytest.mark.asyncio
 @pytest.mark.parametrize(
-    "info",
+    ("info", "reason"),
     [
-        {**ACCOUNT, "dailyRateLimit": 20},
-        {**ACCOUNT, "apiRequestsDate": "2026-12-27"},
-        {**ACCOUNT, "extraLimit": 1},
-        {**ACCOUNT, "apiRequests": True},
-        {k: v for k, v in ACCOUNT.items() if k != "extraLimit"},
-        {**ACCOUNT, "apiRequests": 98999},
-        None,
+        ({**ACCOUNT, "dailyRateLimit": 20}, "EODHD_QUOTA_PLAN_INSUFFICIENT"),
+        ({**ACCOUNT, "dailyRateLimit": None}, "EODHD_QUOTA_LIMIT_INVALID"),
+        ({**ACCOUNT, "apiRequestsDate": "2026-12-27"}, "EODHD_QUOTA_DAY_STALE"),
+        ({**ACCOUNT, "apiRequestsDate": "2026-12-29"}, "EODHD_QUOTA_DAY_INVALID"),
+        ({**ACCOUNT, "apiRequestsDate": None}, "EODHD_QUOTA_DAY_INVALID"),
+        ({**ACCOUNT, "apiRequestsDate": "2026-02-31"}, "EODHD_QUOTA_DAY_INVALID"),
+        ({**ACCOUNT, "extraLimit": 1}, "EODHD_QUOTA_EXTRA_PRESENT"),
+        ({**ACCOUNT, "apiRequests": True}, "EODHD_QUOTA_USAGE_INVALID"),
+        ({**ACCOUNT, "apiRequests": "9,999"}, "EODHD_QUOTA_USAGE_INVALID"),
+        ({k: v for k, v in ACCOUNT.items() if k != "extraLimit"}, "EODHD_QUOTA_EXTRA_INVALID"),
+        ({**ACCOUNT, "apiRequests": 98999}, "EODHD_INCLUDED_QUOTA_LOW"),
+        (None, "EODHD_INCLUDED_QUOTA_UNCONFIRMED"),
     ],
 )
-async def test_no_catalog_calls_without_included_quota(monkeypatch, info):
+async def test_no_catalog_calls_without_included_quota(monkeypatch, info, reason):
     container, _, admin, workspace, listing, _, _ = runtime(monkeypatch)
     container.eodhd.client.get_json.return_value = info
     result = await discover_underlying(
         container, workspace, listing.id, held_only=HeldStockDiscovery(lambda: 0)
     )
-    assert result["reason"] in {"EODHD_INCLUDED_QUOTA_UNCONFIRMED", "EODHD_INCLUDED_QUOTA_LOW"}
+    assert result["status"] == "BLOCKED"
+    assert result["reason"] == reason
     container.eodhd.adapter.stock_catalog.discover_with_search.assert_not_awaited()
     admin.create_or_update.assert_not_awaited()
 

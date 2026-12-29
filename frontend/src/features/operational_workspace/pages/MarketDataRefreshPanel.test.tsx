@@ -41,6 +41,36 @@ beforeEach(() => {
 });
 
 describe('MarketDataRefreshPanel', () => {
+  it('explains quota, local listing and market data gaps separately', async () => {
+    const reasons = [
+      'EODHD_QUOTA_DAY_STALE',
+      'EODHD_QUOTA_EXTRA_INVALID',
+      'EODHD_QUOTA_EXTRA_PRESENT',
+      'VONTOBEL_ACTIVE_LISTING_REQUIRED',
+      'VONTOBEL_VERIFIED_SPREAD_REQUIRED',
+      'GETTEX_DISCOVERY_NO_MATCH',
+    ];
+    request.mockResolvedValue({
+      ...sample,
+      jobs: reasons.map((reason, index) => ({
+        ...sample.jobs[1],
+        job: `${reason.split('_')[0]}_MAPPING:${index}`,
+        reason,
+        held: true,
+      })),
+    });
+    render(<MarketDataRefreshPanel />);
+    fireEvent.click(screen.getByText('Automatischer Kursabruf'));
+    fireEvent.click(screen.getByRole('button', { name: 'Abrufstatus laden' }));
+    expect(await screen.findByText(/Verbrauch eines früheren Tages/)).toBeInTheDocument();
+    expect(screen.getByText(/Stand zugekaufter Abrufe/)).toBeInTheDocument();
+    expect(screen.getByText(/meldet Zusatzguthaben/)).toBeInTheDocument();
+    expect(screen.getByText(/Für Vontobel fehlt eine aktive Notierung/)).toBeInTheDocument();
+    expect(screen.getByText(/Vontobel-Briefkurs/)).toBeInTheDocument();
+    expect(screen.getByText(/Beide gettex-Dateien/)).toBeInTheDocument();
+    expect(request).toHaveBeenCalledTimes(1);
+  });
+
   it('counts waiting and running initial searches for held instruments separately', async () => {
     const pending = { ...sample.jobs[0], held: true, status: 'PENDING' };
     request.mockResolvedValue({
