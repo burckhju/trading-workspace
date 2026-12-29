@@ -602,14 +602,17 @@ def test_day_only_original_calendar_flows_without_invented_hours_and_cannot_bypa
                 body["supersedes_revision_id"] = strict["id"]
                 body["manifest_json"] = json.dumps(manifest)
                 body["manifest_sha256"] = hashlib.sha256(body["manifest_json"].encode()).hexdigest()
-                await post(client, "/api/v1/market-data/session-evidence/imports", body)
+                withdrawn = await post(client, "/api/v1/market-data/session-evidence/imports", body)
+                # The two imports can finish after the original simulated check time.
+                # The as-of read must include the recorded withdrawal, even on slow runners.
+                withdrawn_at = datetime.fromisoformat(withdrawn["recorded_at"])
                 forbidden_fallback = AsyncMock(
                     side_effect=AssertionError("Withdrawal must not fall back")
                 )
                 monkeypatch.setattr(
                     review_calendars, "read_review_deadline_calendar", forbidden_fallback
                 )
-                unavailable = await evaluate(engine, scope, now=at + timedelta(seconds=1))
+                unavailable = await evaluate(engine, scope, now=max(at, withdrawn_at))
                 assert unavailable.outcome == "UNAVAILABLE" and unavailable.reminder_active
                 assert "SESSION_EVIDENCE_WITHDRAWN" in unavailable.reasons
                 forbidden_fallback.assert_not_awaited()
