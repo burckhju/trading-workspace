@@ -19,7 +19,9 @@ class Uow:
             id=uuid4(), workspace_id=uuid4(), warrant_id=uuid4(), underlying_id=uuid4()
         )
         self.version = SimpleNamespace(id=uuid4(), version=3, status=TradePlanStatus.APPROVED)
-        self.approval = SimpleNamespace(trade_plan_version_id=self.version.id, version=3)
+        self.approval = SimpleNamespace(
+            trade_plan_id=self.plan.id, trade_plan_version_id=self.version.id, version=3
+        )
         self.plans = SimpleNamespace(
             lock=AsyncMock(return_value=True), get=AsyncMock(return_value=self.plan)
         )

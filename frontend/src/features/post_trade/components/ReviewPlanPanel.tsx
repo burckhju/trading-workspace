@@ -112,11 +112,32 @@ export function ReviewPlanPanel({ context }: { context: PostTradeReviewContextRe
         <>
           <div className="space-y-1">
             <h4 className="font-semibold text-sky-200">
-              Ursprüngliche Planversion V{plan.version}
+              {planning.purchase_timings &&
+              !Object.values(planning.purchase_timings).every(
+                (value) => value === 'VALID_AT_EXECUTION',
+              )
+                ? 'Gespeicherte Planversion'
+                : 'Ursprüngliche Planversion'}{' '}
+              V{plan.version}
             </h4>
             <p className="text-xs text-slate-400">
               Gespeichert am {reviewDateTime(plan.created_at, context.chart_timezone)} ·{' '}
               {planStatusLabel(plan.status)}
+            </p>
+            {planning.approved_at && (
+              <p className="text-xs text-slate-400">
+                Freigegeben am {reviewDateTime(planning.approved_at, context.chart_timezone)}
+                {planning.superseded_at && (
+                  <>
+                    {' '}
+                    · Abgelöst am {reviewDateTime(planning.superseded_at, context.chart_timezone)}
+                  </>
+                )}
+              </p>
+            )}
+            <p className="text-sm text-slate-300">
+              Die zeitliche Zuordnung steht bei jedem Kauf in der Buchungstabelle. Der Zeitpunkt der
+              Kaufentscheidung ist nicht gesondert belegt.
             </p>
             <p className="text-sm text-slate-300">
               Kursbezug: Basiswert {context.underlying_name ?? 'mit gespeicherter Kennung'} ·{' '}

@@ -465,3 +465,86 @@ def test_published_onboarding_upgrade_preserves_drafts_receipts_bookings_and_leg
             assert len(listings) == 1 and listings[0]["quotation_currency_code"] == "EUR"
 
     asyncio.run(verify_round_trip_and_onboarding_handoff())
+
+
+def test_late_exact_purchase_keeps_its_version_and_rechecks_a_corrected_time(database):
+    _migrate(database, "head")
+
+    async def exercise():
+        async with _client(database) as (client, _):
+            product = await post(client, "/api/v1/warrants", await _product_payload(client))
+            before = datetime.now(UTC)
+            plan = await make_plan(client, product)
+            plan_id = plan["plan"]["id"]
+            original = plan["latest_version"]["id"]
+            path = f"{PLANS}/{plan_id}/versions"
+            execution = datetime.now(UTC)
+            amendment = await post(
+                client,
+                f"{path}/{original}/amendments",
+                {**content("Revision", 12, product["underlying_id"]), "change_reason": "Update"},
+            )
+            for action in ("submit-review", "approve"):
+                await post(client, f"{path}/{amendment['id']}/{action}")
+
+            body = plan_payload(plan, product)
+            del body["executed_on"], body["execution_timezone"]
+            body["executed_at"] = execution.isoformat()
+            capture = await post(client, BASE + "/purchases/from-plan", body)
+            trade = capture["trade"]["id"]
+            initial = capture["execution"]["id"]
+            assert capture["trade"]["trade_plan_version_id"] == original
+            assert (await client.get(PLANS)).json()[0]["execution"]["trades"][0][
+                "opening_plan_timing"
+            ] == "VALID_AT_EXECUTION"
+
+            async def review():
+                response = await client.get(f"/api/v1/post-trade/trades/{trade}/review-context")
+                assert response.status_code == 200, response.text
+                return response.json()
+
+            assert (await review())["planning"]["purchase_timings"] == {
+                initial: "VALID_AT_EXECUTION"
+            }
+            corrected = await post(
+                client,
+                f"{BASE}/trades/{trade}/executions/{initial}/corrections",
+                {
+                    "side": "BUY",
+                    "quantity": 10,
+                    "price_per_unit": body["price_per_unit"],
+                    "executed_at": before.isoformat(),
+                },
+            )
+            view = await review()
+            assert view["planning"]["bound_version_id"] == original
+            assert view["planning"]["purchase_timings"] == {
+                corrected["execution"]["id"]: "BEFORE_APPROVAL"
+            }
+            assert not view["levels"]
+            assert len(view["executions"]) == 2
+            assert (await client.get(PLANS)).json()[0]["execution"]["trades"][0][
+                "opening_plan_timing"
+            ] == "BEFORE_APPROVAL"
+            await post(
+                client,
+                BASE + f"/trades/{trade}/sales",
+                {
+                    "quantity": 10,
+                    "price_per_unit": "2.50",
+                    "executed_at": datetime.now(UTC).isoformat(),
+                },
+            )
+            failed = await client.post(
+                BASE + "/purchases/from-plan",
+                json=body
+                | {"request_id": str(uuid4()), "executed_at": datetime.now(UTC).isoformat()},
+            )
+            assert failed.status_code == 409
+            assert failed.json()["code"] == "TRADE_PLAN_PURCHASE_NOT_APPROVED"
+            external = await post(client, BASE + "/purchases/external", purchase(product["id"]))
+            assert external["trade"]["trade_plan_id"] is None
+            assert external["trade"]["trade_plan_version_id"] is None
+            assert len((await client.get(PLANS)).json()[0]["execution"]["trades"]) == 1
+
+    asyncio.run(exercise())
