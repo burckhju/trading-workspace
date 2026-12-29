@@ -34,6 +34,10 @@ const sourceLabels: Record<string, string> = {
 };
 const reasonLabels: Record<string, string> = {
   RULE_PRICE_BASIS_UNCONFIRMED: 'Der Kursbezug der Regel ist noch nicht bestätigt.',
+  PRODUCT_DOCUMENT_UNDERLYING_AMBIGUOUS:
+    'Das Produktdokument belegt den Basiswert nicht eindeutig. Bitte die Basiswert-ISIN prüfen.',
+  PRODUCT_REVIEW_UNIT_UNPROVEN:
+    'Für diese Notierung fehlt der Nachweis, dass der Preis für einen einzelnen Optionsschein gilt.',
   POSITION_QUOTE_SOURCE_IDENTITY_CHANGED_OR_DISABLED:
     'Die festgelegte Kursquelle ist deaktiviert oder stimmt nicht mehr mit ihrer bestätigten Identität überein.',
   NO_CONFIRMED_ROUTE_ON_FIXED_VENUE:
@@ -176,6 +180,8 @@ function Acquisition({ tradeId, positionId }: Props) {
                 </p>
               )}
             </>
+          ) : report.status === 'BLOCKED' ? (
+            <p>Die Prüfung wartet auf die Klärung der folgenden Voraussetzungen.</p>
           ) : (
             <p>Die betroffene Prüfung bleibt ohne geeigneten Kurs nicht auswertbar.</p>
           )}

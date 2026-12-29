@@ -475,12 +475,50 @@ function discoveryReason(reason: string): string | null {
 }
 
 function taskLabel(job: string): string {
+  if (job.startsWith('VONTOBEL_MAPPING:')) return 'Vontobel · Emittentenzuordnung';
+  if (job.startsWith('GETTEX_MAPPING:')) return 'gettex · Notierung prüfen';
   if (job.startsWith('EODHD_MAPPING:')) return 'Basiswert · EODHD-Zuordnung';
   if (job.startsWith('ISSUER_MAPPING:')) return 'Emittentenquelle prüfen';
   if (job.startsWith('ISSUER_QUOTES:')) return 'Emittentenkurse';
   if (job.startsWith('WARRANT_QUOTES:')) return 'Optionsscheinkurse';
   if (job.startsWith('UNDERLYING_EOD:')) return 'Basiswert · Tagesschlusskurse';
   return 'Kursquelle zuordnen';
+}
+
+function isRunning(value: RefreshStatus, job: RefreshStatus['jobs'][number]) {
+  const active = Object.values(value.current_jobs ?? {});
+  return job.execution?.running ?? (active.includes(job.job) || value.current_job === job.job);
+}
+
+function HeldSetup({ value }: { value: RefreshStatus }) {
+  const pending = value.jobs.filter((job) => job.held && job.status === 'PENDING');
+  const groups = [
+    ['EODHD_MAPPING:', 'EODHD'],
+    ['VONTOBEL_MAPPING:', 'Vontobel'],
+    ['GETTEX_MAPPING:', 'gettex'],
+    ['ISSUER_MAPPING:', 'Weitere Emittenten'],
+    ['FRANKFURT_MAPPING:', 'Frankfurt'],
+  ] as const;
+  const lines = groups.flatMap(([prefix, provider]) => {
+    const jobs = pending.filter((job) => job.job.startsWith(prefix));
+    if (!jobs.length) return [];
+    const running = jobs.filter((job) => isRunning(value, job)).length;
+    return [`${provider} · ${jobs.length - running} wartend · ${running} laufend`];
+  });
+  if (!lines.length) return null;
+  return (
+    <div className="mt-3 border-l-2 border-sky-600 pl-3">
+      <p className="font-medium text-slate-200">Offene Erstprüfungen im Bestand</p>
+      <ul className="mt-1 text-slate-300">
+        {lines.map((line) => (
+          <li key={line}>{line}</li>
+        ))}
+      </ul>
+      <p className="mt-1 text-xs text-slate-400">
+        Für eine Position können mehrere Anbieter gleichzeitig eingeplant sein.
+      </p>
+    </div>
+  );
 }
 
 export function MarketDataRefreshPanel() {
@@ -550,6 +588,7 @@ export function MarketDataRefreshPanel() {
             verzögern. Ein abgeschlossener Schedulerlauf bestätigt nicht den Erfolg jeder
             Kursquelle.
           </p>
+          {value.enabled && <HeldSetup value={value} />}
           {value.settings.held_eodhd_enabled !== undefined && (
             <p className="mt-2 text-slate-400">
               {value.settings.auto_configure
@@ -632,11 +671,7 @@ export function MarketDataRefreshPanel() {
                   {job.held && ' · Offene Position'}
                 </p>
                 <p>
-                  {(job.execution?.running ??
-                  (Object.values(value.current_jobs ?? {}).includes(job.job) ||
-                    value.current_job === job.job))
-                    ? 'Abruf läuft'
-                    : statusLabel(job.status)}
+                  {isRunning(value, job) ? 'Abruf läuft' : statusLabel(job.status)}
                   {job.next_run_at && (
                     <>
                       {' '}
