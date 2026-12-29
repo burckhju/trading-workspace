@@ -5,7 +5,7 @@ from __future__ import annotations
 import asyncio
 import logging
 from collections.abc import Awaitable, Callable, Iterable
-from contextlib import nullcontext
+from contextlib import AbstractContextManager, nullcontext
 from dataclasses import asdict
 from datetime import UTC, datetime, timedelta
 from enum import StrEnum
@@ -1424,10 +1424,13 @@ class MarketDataRefreshRuntime:
                 dates.order_by(DailyPriceModel.trading_date.desc()).limit(1)
             )
         await self._pace_underlying()
+        scope: AbstractContextManager[None] = nullcontext()
         if proof is not None:
             issue = await self._held_stocks.import_issue(self.container)
             if issue:
                 return {"status": "BLOCKED", "reason": issue}
+            budget = self.container.eodhd.call_budget
+            scope = budget.restrict_calls(self._held_stocks.charge_check(self.container))
             # Pacing and checking the account both yield to other tasks. Recheck
             # the position, original proof and mapping version in a fresh snapshot.
             async with self.container.database.session_context() as session:
@@ -1447,17 +1450,18 @@ class MarketDataRefreshRuntime:
             if last_day
             else end - timedelta(days=400)
         )
-        async with self.container.daily_price_import_service() as service:
-            result = await service.import_daily_prices(
-                DailyPriceRequest(
-                    self.workspace_id,
-                    item.listing_id,
-                    mapping.id,
-                    start,
-                    end,
-                    uuid4(),
+        with scope:
+            async with self.container.daily_price_import_service() as service:
+                result = await service.import_daily_prices(
+                    DailyPriceRequest(
+                        self.workspace_id,
+                        item.listing_id,
+                        mapping.id,
+                        start,
+                        end,
+                        uuid4(),
+                    )
                 )
-            )
         return {
             "status": "AVAILABLE" if result.processed else "MISSING",
             "reason": (

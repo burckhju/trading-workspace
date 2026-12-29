@@ -322,8 +322,8 @@ class EodhdMarketDataAdapter:
             )
 
         async def operation() -> tuple[DailyPrice, ...]:
-            await self._budget.consume(self._settings.provider_call_cost, capability=capability)
             await self._rate_limiter.acquire()
+            await self._budget.consume(self._settings.provider_call_cost, capability=capability)
             payload = await self._client.get_json(
                 f"/eod/{mapping.provider_symbol}.{mapping.provider_exchange_code}",
                 capability=capability,

@@ -1311,6 +1311,49 @@ def _settled_or_unheld(job: object) -> bool:
     )
 
 
+def _daily_import_lines(rows: list[JsonObject]) -> list[str]:
+    """Count positions with a saved close, grouped by the separate import job outcome."""
+    groups: dict[str, Counter[str]] = {"OK": Counter(), "STALE": Counter()}
+    for row in rows:
+        eod = object_fields(row["underlying_eod"])
+        health = str(eod.get("status"))
+        if health not in groups or not eod.get("daily_price"):
+            continue
+        # underlying_jobs has already checked identity and uniqueness for this listing.
+        jobs = cast(list[JsonObject], eod.get("refresh_jobs") or [])
+        daily = next((j for j in jobs if str(j["job"]).startswith("UNDERLYING_EOD:")), None)
+        if daily is None:
+            label = "ohne Importauftrag"
+        elif daily.get("running") is True:
+            label = "laufend"
+        else:
+            status = str(daily.get("status"))
+            reason = str(daily.get("reason"))
+            if status == "AVAILABLE" and reason == "COMPLETED_EOD_IMPORTED":
+                label = "erfolgreich"
+            elif status == "PENDING":
+                label = "ausstehend"
+            else:
+                label = {
+                    "BLOCKED": "blockiert",
+                    "DEFERRED": "zurückgestellt",
+                    "MISSING": "ohne Ergebnis",
+                    "ERROR": "fehlgeschlagen",
+                }.get(status, "ungeklärt")
+                if re.fullmatch(r"[A-Z][A-Z_0-9]{0,139}", reason):
+                    label += f" ({reason})"
+        groups[health][label] += 1
+    lines = []
+    for health, outcomes in groups.items():
+        if outcomes:
+            details = " · ".join(f"{n} {label}" for label, n in outcomes.most_common())
+            lines.append(
+                f"EODHD · gespeicherter Tageskurs {health} · Positionen {sum(outcomes.values())}"
+                f" · Tagesimport je Position · {details}"
+            )
+    return lines
+
+
 def brief_report(report: JsonObject) -> str:
     """Local support excerpt with no trade IDs, amounts, rule values or provider URLs."""
     totals = object_fields(report["matrix_summary"])
@@ -1348,6 +1391,7 @@ def brief_report(report: JsonObject) -> str:
         f" · {totals['rule_bid_suitable']} geeignete Regelgeldkurse"
         f" · {totals['rule_assessment_unknown']} unbekannt",
         f"EODHD {report['underlying_eod_by_position']}",
+        *_daily_import_lines(rows),
         f"WARRANT_DISCOVERY {lane['state']} · gesamter Katalog"
         f" · Erstprüfung offen (inkl. laufend)={lane.get('pending_jobs', '?')}"
         f" · fällig={lane.get('due_jobs', '?')}",

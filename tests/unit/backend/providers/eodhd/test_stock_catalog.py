@@ -131,6 +131,52 @@ async def test_unsupported_or_ambiguous_venue_does_not_fetch_symbols(exchanges, 
 
 
 @pytest.mark.asyncio
+@pytest.mark.parametrize("reverse", [False, True])
+async def test_duplicate_exchange_code_for_another_mic_blocks_before_ticker_request(reverse):
+    exchanges = [
+        {"Code": "STU", "OperatingMIC": "XSTU"},
+        {"Code": "stu", "OperatingMIC": "XFRA"},
+    ]
+    adapter, client, _ = catalog(exchanges=exchanges[::-1] if reverse else exchanges)
+    result = await adapter.stock_catalog.discover_with_search(
+        isin="US0000000001", currency="EUR", mic="XSTU", current_venue_only=True
+    )
+    assert result.reason == "EODHD_VENUE_CATALOG_AMBIGUOUS"
+    assert result.identity is None
+    assert [call.args[0] for call in client.get_json.await_args_list] == ["/exchanges-list/"]
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize(("code", "mic"), [("F", "XFRA"), ("STU", "XSTU"), ("XETRA", "XETR")])
+@pytest.mark.parametrize("reverse", [False, True])
+@pytest.mark.parametrize(
+    ("change", "reason"),
+    [
+        ({"Code": " example "}, "EODHD_CATALOG_IDENTITY_VERIFIED"),
+        ({"Code": " "}, "EODHD_INSTRUMENT_VENUE_MISMATCH"),
+        ({"Code": "OTHER"}, "EODHD_STOCK_IDENTITY_AMBIGUOUS"),
+        ({"Isin": "US0000000002"}, "EODHD_STOCK_IDENTITY_AMBIGUOUS"),
+    ],
+)
+async def test_held_ticker_duplicates_are_order_independent(code, mic, reverse, change, reason):
+    adapter, client, data = catalog(exchanges=[{"Code": code, "OperatingMIC": mic}])
+    row = stock(Exchange=code, Currency="EUR")
+    rows = [row, {**row, **change}]
+    data[f"/exchange-symbol-list/{code}"] = rows[::-1] if reverse else rows
+    result = await adapter.stock_catalog.discover_with_search(
+        isin=row["Isin"], currency="EUR", mic=mic, current_venue_only=True
+    )
+    assert result.reason == reason
+    assert client.get_json.await_count == 2
+    if reason == "EODHD_CATALOG_IDENTITY_VERIFIED":
+        assert result.identity.item.provider_symbol == "EXAMPLE"
+        assert result.identity.item.provider_exchange_code == code
+        assert result.identity.mic == mic
+    else:
+        assert result.identity is None
+
+
+@pytest.mark.asyncio
 async def test_catalogs_single_flight_and_ttl_share_adapter_budget():
     adapter, client, _ = catalog()
     calls = [

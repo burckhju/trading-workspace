@@ -145,6 +145,10 @@ class EodhdStockCatalog:
             return StockCatalogDiscovery("EODHD_VENUE_CATALOG_AMBIGUOUS")
         exchange = matches[0]
         code = exchange.code.upper()
+        # The catalog URL and price suffix use the code, so it must also
+        # resolve back to this single exchange row.
+        if sum(e.code.upper() == code for e in exchanges.rows) != 1:
+            return StockCatalogDiscovery("EODHD_VENUE_CATALOG_AMBIGUOUS")
         # Query the documented US sub-venue to avoid downloading OTC/fund rows.
         # Still require the row's Exchange to agree, and retain US as price suffix.
         if code == "US":
@@ -174,20 +178,21 @@ class EodhdStockCatalog:
         ]
         venue_rows = [r for r in stocks if r.exchange.upper() == label]
         # A conflicting duplicate is not resolved by choosing the nicer row.
-        symbols = {r.code.strip().upper() for r in venue_rows if r.code.strip()}
+        symbols = {r.code.strip().upper() for r in venue_rows}
+        symbol = next(iter(symbols)) if len(symbols) == 1 else None
         if not same_isin:
             reason = "EODHD_ISIN_NOT_FOUND_ON_VENUE"
         elif not same_currency:
             reason = "EODHD_LISTING_CURRENCY_MISMATCH"
         elif not stocks:
             reason = "EODHD_STOCK_TYPE_REQUIRED"
-        elif len(venue_rows) != len(stocks) or not symbols:
+        elif len(venue_rows) != len(stocks) or "" in symbols:
             reason = "EODHD_INSTRUMENT_VENUE_MISMATCH"
-        elif len(symbols) != 1:
+        elif symbol is None:
             reason = "EODHD_STOCK_IDENTITY_AMBIGUOUS"
-        elif not re.fullmatch(r"[A-Z0-9][A-Z0-9._-]{0,63}", next(iter(symbols))):
+        elif not re.fullmatch(r"[A-Z0-9][A-Z0-9._-]{0,63}", symbol):
             reason = "EODHD_PROVIDER_SYMBOL_UNSUPPORTED"
-        elif any(r.code.strip().upper() in symbols and r not in venue_rows for r in tickers.rows):
+        elif any(r.code.strip().upper() == symbol and r not in venue_rows for r in tickers.rows):
             reason = "EODHD_STOCK_IDENTITY_AMBIGUOUS"
         else:
             row = venue_rows[0]
@@ -196,7 +201,7 @@ class EodhdStockCatalog:
                 StockCatalogIdentity(
                     ProviderInstrumentSearchItem(
                         MarketDataProvider.EODHD,
-                        row.code,
+                        symbol,
                         code,
                         row.name,
                         row.instrument_type,
@@ -395,8 +400,8 @@ class EodhdStockCatalog:
             return cached.value
 
         async def operation() -> _Snapshot[T]:
-            await self._budget.consume(self._call_cost, capability=_CAPABILITY)
             await self._limiter.acquire()
+            await self._budget.consume(self._call_cost, capability=_CAPABILITY)
             payload = await self._client.get_json(path, capability=_CAPABILITY, params=params)
             try:
                 rows = parser.validate_python(payload)

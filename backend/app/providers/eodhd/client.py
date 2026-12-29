@@ -20,6 +20,7 @@ from app.features.market_data.domain.enums import (
 from app.features.market_data.service.errors import (
     MarketDataAuthenticationError,
     MarketDataAuthorizationError,
+    MarketDataBudgetExhaustedError,
     MarketDataConfigurationError,
     MarketDataInvalidResponseError,
     MarketDataNotFoundError,
@@ -38,6 +39,7 @@ class EodhdClient:
         self._settings = settings
         self._client = client
         self._blocked_until = 0.0
+        self._daily_until = 0.0
 
     async def get_json(
         self,
@@ -48,6 +50,15 @@ class EodhdClient:
     ) -> Any:
         """Return decoded JSON or raise a provider-independent market-data error."""
         api_key = self._required_api_key()
+        daily_wait = self._daily_until - monotonic()
+        if daily_wait > 0:
+            raise MarketDataBudgetExhaustedError(
+                "EODHD_DAILY_LIMIT_REACHED",
+                provider=MarketDataProvider.EODHD,
+                capability=capability,
+                retryable=False,
+                retry_after=timedelta(seconds=daily_wait),
+            )
         remaining = self._blocked_until - monotonic()
         if remaining > 0:
             raise MarketDataRateLimitError(
@@ -77,6 +88,11 @@ class EodhdClient:
             ) from exc
         try:
             self._raise_for_status(response, capability=capability)
+        except MarketDataBudgetExhaustedError as exc:
+            if exc.retry_after is not None:
+                deadline = monotonic() + exc.retry_after.total_seconds()
+                self._daily_until = max(self._daily_until, deadline)
+            raise
         except (MarketDataRateLimitError, MarketDataUnavailableError) as exc:
             # One deadline across catalog, search, account and EOD reads. Never
             # let the retry policy truncate a provider-mandated waiting period.
@@ -139,6 +155,16 @@ class EodhdClient:
                 "EODHD rejected credentials",
                 provider=MarketDataProvider.EODHD,
                 capability=capability,
+            )
+        if status == 402:
+            now = datetime.now(UTC)
+            tomorrow = now.replace(hour=0, minute=0, second=0, microsecond=0) + timedelta(days=1)
+            raise MarketDataBudgetExhaustedError(
+                "EODHD_DAILY_LIMIT_REACHED",
+                provider=MarketDataProvider.EODHD,
+                capability=capability,
+                retryable=False,
+                retry_after=max(tomorrow - now, cls._retry_after(response) or timedelta()),
             )
         if status == 403:
             raise MarketDataAuthorizationError(

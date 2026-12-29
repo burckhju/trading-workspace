@@ -353,6 +353,8 @@ class ApplicationContainer:
         settings = self.settings.market_data.eodhd
         used = await self.eodhd.call_budget.usage() if self.eodhd else 0
         effective = max(settings.daily_call_limit - settings.daily_call_safety_reserve, 0)
+        if self.eodhd is not None:
+            effective = min(effective, self.eodhd.call_budget.effective_budget)
         metrics = await self.eodhd.metrics.snapshot() if self.eodhd else {}
         return {
             "provider": MarketDataProvider.EODHD,
