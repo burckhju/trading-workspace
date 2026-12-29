@@ -8,7 +8,6 @@ from datetime import date
 from typing import TYPE_CHECKING
 from uuid import UUID
 
-from pydantic import ValidationError
 from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession
 
@@ -26,7 +25,7 @@ from app.features.market_data.service.errors import MarketDataError
 from app.features.product.domain.models import WarrantLifecycle
 from app.features.product.persistence.models import WarrantModel
 from app.features.trade_position.persistence.models import PositionModel, TradeModel
-from app.providers.eodhd.dto import EodhdUserDto
+from app.providers.eodhd.included_quota import included_quota
 from app.providers.eodhd.stock_catalog import StockCatalogDiscovery
 
 if TYPE_CHECKING:
@@ -99,6 +98,7 @@ class HeldStockDiscovery:
         self._lock = asyncio.Lock()
         self._until = 0.0
         self._day: date | None = None
+        self._quota_issue: str | None = None
         self._ceiling = 0
         self._pause = 0.0
 
@@ -149,32 +149,27 @@ class HeldStockDiscovery:
             payload = await runtime.client.get_json(
                 "/user/", capability=MarketDataCapability.INSTRUMENT_MAPPING_VALIDATION
             )
+            user = included_quota(payload, today)
+            if isinstance(user, str):
+                self._quota_issue = user
+                self._ceiling = 0
+            else:
+                await budget.synchronize_usage(user.apiRequests, usage_day=today)
+                self._ceiling = min(user.dailyRateLimit - 1000, budget.effective_budget)
+                self._quota_issue = None
             self._day = today
             self._until = self._timer() + 300
-            self._ceiling = 0
-            keys = ("apiRequests", "dailyRateLimit", "extraLimit")
-            if not isinstance(payload, dict) or not all(
-                type(payload.get(k)) in (str, int) and str(payload[k]).isdigit() for k in keys
-            ):
-                return "EODHD_INCLUDED_QUOTA_UNCONFIRMED"
-            try:
-                user = EodhdUserDto.model_validate(payload)
-            except ValidationError:
-                return "EODHD_INCLUDED_QUOTA_UNCONFIRMED"
-            if (
-                user.apiRequestsDate != today
-                or user.dailyRateLimit < 100_000
-                or user.extraLimit != 0
-            ):
-                return "EODHD_INCLUDED_QUOTA_UNCONFIRMED"
-            await budget.synchronize_usage(user.apiRequests, usage_day=today)
-            self._ceiling = min(user.dailyRateLimit - 1000, budget.effective_budget)
-        if not self._ceiling or today != budget.clock.utcnow().date():
-            return "EODHD_INCLUDED_QUOTA_UNCONFIRMED"
+        if today != budget.clock.utcnow().date():
+            return "EODHD_QUOTA_DAY_STALE"
+        if self._quota_issue:
+            return self._quota_issue
         # At most exchanges, one venue catalog and one ISIN search plus the
         # subsequent normal EOD import. Include retries and the configured cost.
         settings = container.settings.market_data.eodhd
         reserve = 4 * settings.retry_max_attempts * settings.historical_eod_call_cost
-        if await budget.usage() + reserve > self._ceiling:
+        used = await budget.usage()
+        if today != budget.clock.utcnow().date():
+            return "EODHD_QUOTA_DAY_STALE"
+        if used + reserve > self._ceiling:
             return "EODHD_INCLUDED_QUOTA_LOW"
         return None

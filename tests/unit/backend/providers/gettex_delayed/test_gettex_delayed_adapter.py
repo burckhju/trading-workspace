@@ -1019,6 +1019,7 @@ async def test_discovery_shares_both_venue_scans_with_next_candidate_and_mapped_
         ("EUR,1,1,2,1", "EUR,1,1,2,1", "GETTEX_DISCOVERY_AMBIGUOUS_MIC"),
         ("EUR,1,1,2,1", "EUR,1,1,0,1", "GETTEX_ROW_ASK_NOT_POSITIVE"),
         ("EUR,,0,2,1", "", "GETTEX_DISCOVERY_MISSING_BID"),
+        ("EUR,1,1,,0", "", "GETTEX_DISCOVERY_MISSING_ASK"),
         (
             "EUR,1,1,2,1\n" + _ISIN + ",20:56:00.000001,USD,1,1,2,1",
             "",
