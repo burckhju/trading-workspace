@@ -169,7 +169,9 @@ async def discover_underlying(
         )
         service = ProviderMappingAdministrationService(
             uow,
-            resolver=CatalogMappingResolver(session, workspace_id, listing_id, identity),
+            resolver=CatalogMappingResolver(
+                session, workspace_id, listing_id, identity, held_only=held_only is not None
+            ),
             venue_reconciliation=reconciliation,
             instrument_identity=MarketDataInstrumentIdentityService(session),
         )

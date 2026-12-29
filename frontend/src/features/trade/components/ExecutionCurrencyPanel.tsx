@@ -1,3 +1,4 @@
+import { ActionFeedback } from '../../../shared/notices/ActionFeedback';
 import { useCallback, useEffect, useRef, useState } from 'react';
 
 import { MarketApiError } from '../../market/services/http';
@@ -71,6 +72,7 @@ function ExecutionCurrencyContext({
   const [opened, setOpened] = useState(false);
   const [history, setHistory] = useState<ExecutionCurrencyHistory | null>(null);
   const [draft, setDraft] = useState(emptyExecutionCurrency);
+  const [conflictDraft, setConflictDraft] = useState<ExecutionCurrencyDraft | null>(null);
   const [loading, setLoading] = useState(false);
   const [saving, setSaving] = useState(false);
   const [needsReload, setNeedsReload] = useState(false);
@@ -305,7 +307,7 @@ function ExecutionCurrencyContext({
         refreshRequired.current = true;
         retryOnlyRef.current = false;
         setRetryOnly(false);
-        updateDraft(emptyExecutionCurrency());
+        setConflictDraft(currentDraft);
         setError(
           'Der Buchungs- oder Bestätigungsstand hat sich geändert. Herkunft neu laden und vor einer weiteren Bestätigung prüfen.',
         );
@@ -377,11 +379,7 @@ function ExecutionCurrencyContext({
       {opened && (
         <div className="mt-3 space-y-3">
           {loading && <p role="status">Währungsherkunft wird geladen…</p>}
-          {error && (
-            <p role="alert" className="text-sm text-amber-300">
-              {error}
-            </p>
-          )}
+          {error && <ActionFeedback message={error} kind="error" focusError />}
           {message && (
             <p role="status" className="text-sm">
               {message}
@@ -397,6 +395,20 @@ function ExecutionCurrencyContext({
                     : 'Für diese konkrete Buchung liegt keine eigene Währungsbestätigung vor.'}
               </p>
               <ExecutionCurrencySources resolution={currentResolution} />
+              {!readOnly && conflictDraft && !needsReload && (
+                <button
+                  type="button"
+                  disabled={saving || disabled}
+                  className="rounded border border-slate-700 px-3 py-2 text-sm"
+                  onClick={() => {
+                    setEditing(true);
+                    updateDraft(conflictDraft);
+                    setConflictDraft(null);
+                  }}
+                >
+                  Bisherige Eingabe {conflictDraft.code} zur Prüfung übernehmen
+                </button>
+              )}
               {!readOnly && inherited && !editing && (
                 <button
                   type="button"
@@ -418,6 +430,7 @@ function ExecutionCurrencyContext({
                     value={draft}
                     onChange={(next) => {
                       if (lock.current || retryOnlyRef.current) return;
+                      setConflictDraft(null);
                       updateDraft(next);
                     }}
                     disabled={saving || needsReload || retryOnly}

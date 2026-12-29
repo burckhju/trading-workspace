@@ -67,6 +67,9 @@ def select_observation_points(
         if value.trading_date in seen_dates:
             raise ValueError("multiple observation points for the same trading_date")
         seen_dates.add(value.trading_date)
+        # A stored but rejected daily bar is a gap, never evidence for a crossing.
+        if value.quality_status != "VALID":
+            continue
         result.append(value)
 
         if len(result) == target_count:

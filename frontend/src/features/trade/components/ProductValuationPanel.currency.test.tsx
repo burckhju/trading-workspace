@@ -159,3 +159,40 @@ it('uses the selected analysis qualification independently from the current quot
   expect(await screen.findByText('25 EUR')).toBeInTheDocument();
   expect(screen.getByText('5 EUR')).toBeInTheDocument();
 });
+
+it('uses the owner average of the valuation read and preserves large monetary digits', async () => {
+  const average = '1.333333333333333333333333333';
+  api.productValuation.mockResolvedValue(
+    valuation({
+      position_basis: {
+        basis_id: 'p1',
+        definition_version: 'position-unrealized-gross-v1',
+        position: {
+          ...openPosition,
+          open_quantity: 3,
+          cost_basis: '4.00',
+          average_entry_price: average,
+        },
+        cost_basis_currency: 'EUR',
+        currency_status: 'KNOWN',
+        effective_execution_ids: ['first', 'additional'],
+        buy_currency_evidence: [],
+      },
+      analysis_market_value: '9007199254740993.01',
+      analysis_unrealized_gross_pnl: '9007199254740989.01',
+    }),
+  );
+  render(
+    <ProductValuationPanel
+      tradeId="trade-1"
+      productId="product-1"
+      position={openPosition}
+      cancelled={false}
+      positionRead={{ status: 'ready', revision: 1 }}
+    />,
+  );
+  expect(await screen.findByText('≈ 1,3333 EUR')).toBeVisible();
+  expect(screen.getByText('Ungerundeter Anzeigewert ' + average)).toBeVisible();
+  expect(screen.getByText('9.007.199.254.740.993,01 EUR')).toBeVisible();
+  expect(screen.getByText('9.007.199.254.740.989,01 EUR')).toBeVisible();
+});

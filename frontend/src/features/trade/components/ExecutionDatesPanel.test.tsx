@@ -947,7 +947,8 @@ it('retains amount inputs after backend oversell rejection without reporting a p
   fireEvent.change(screen.getByLabelText('Menge'), { target: { value: '7' } });
   confirm();
   save();
-  await screen.findByText(/Korrektur nicht bestätigt: SELL quantity/);
+  await screen.findByText(/Korrektur nicht bestätigt: Die verkaufte Stückzahl/);
+  expect(screen.getByRole('alert')).toHaveFocus();
   expect(screen.getByLabelText('Menge')).toHaveValue('7');
   expect(screen.getByLabelText('Preis je Einheit')).toHaveValue(buy.price_per_unit);
   expect(timeline).toEqual([buy, sale]);

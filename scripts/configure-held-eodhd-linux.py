@@ -122,7 +122,7 @@ def main(argv=None):
     if enabled:
         print("Weitere Abrufe nutzen EODHD-Kontingent. Zuordnungen und Kurse separat prüfen.")
     else:
-        print("Vorhandene Zuordnungen und reguläre Abrufe bleiben unverändert.")
+        print("Zuordnungen und Kurse bleiben erhalten. Bestandsabrufe ohne gesonderte Automatik pausieren.")
 
 
 if __name__ == "__main__":

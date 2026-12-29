@@ -521,6 +521,9 @@ async def test_underlying_import_uses_incremental_range_and_preserves_eod_kind()
         id=uuid4(),
         status=MappingStatus.ACTIVE,
         validated_at=NOW,
+        validation_message="Validated by administrative review",
+        workspace_id=value.workspace_id,
+        listing_id=uuid4(),
         provider_symbol="UNH",
         provider_exchange_code="US",
     )
@@ -538,7 +541,7 @@ async def test_underlying_import_uses_incremental_range_and_preserves_eod_kind()
         database=SimpleNamespace(session_context=lambda: session_context(session)),
         daily_price_import_service=lambda: session_context(service),
     )
-    item = RefreshInstrument(uuid4(), "Stock", "US91324P1021", listing_id=uuid4())
+    item = RefreshInstrument(uuid4(), "Stock", "US91324P1021", listing_id=mapping.listing_id)
     result = await value._underlying(item)
     request = service.import_daily_prices.await_args.args[0]
     assert request.mapping_id == mapping.id and request.listing_id == item.listing_id

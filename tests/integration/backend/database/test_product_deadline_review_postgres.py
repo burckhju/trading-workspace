@@ -648,3 +648,55 @@ def test_recurring_runtime_creates_one_workspace_hint_with_delivery_disabled(dea
             await engine.dispose()
 
     asyncio.run(exercise())
+
+
+def test_2027_local_calendar_original_unblocks_day_only_reminder(deadline_database, monkeypatch):
+    _migrate(deadline_database, "head")
+
+    async def exercise():
+        engine = engine_for(deadline_database)
+        try:
+            async with _client(deadline_database) as (client, database):
+                scope = await prepare(
+                    client,
+                    database,
+                    with_calendar=False,
+                    product_term=date(2027, 3, 18),
+                    with_choice=False,
+                )
+                before = await evaluate(engine, scope)
+                assert before.outcome == "UNAVAILABLE"
+                raw = b"%PDF-1.4\nSynthetic 2027 original, not a real calendar.\n"
+                monkeypatch.setattr(
+                    review_calendars,
+                    "XSTU_2027_DAY_SHA256",
+                    hashlib.sha256(raw).hexdigest(),
+                )
+                async with async_sessionmaker(database.engine, expire_on_commit=False)() as session:
+                    result = await review_calendars.import_xstu_day_calendar_original(
+                        session,
+                        workspace_id=UUID(WORKSPACE),
+                        document=raw,
+                        now=datetime.now(UTC),
+                        apply=True,
+                    )
+                    await session.commit()
+                assert result["outcome"] == "IMPORTED"
+                at = max(datetime.now(UTC), datetime(2027, 3, 19, 12, tzinfo=UTC))
+                reviewed = await evaluate(engine, scope, now=at)
+                assert reviewed.outcome == "DEADLINE_DAY_PASSED"
+                state = await _state(engine)
+                context = next(
+                    item["price_context"]
+                    for item in state["alerts"]
+                    if item["price_context"].get("calendar_precision") == "DAY_ONLY"
+                )
+                assert context["scheduled_on"] is not None
+                assert context["scheduled_at"] is None
+                assert context["product_cutoff_status"] == "UNVERIFIED"
+                assert state["warrant_quote_observations"] == []
+                assert not state["product_deadline_exit_choices"]
+        finally:
+            await engine.dispose()
+
+    asyncio.run(exercise())

@@ -46,7 +46,7 @@ from app.features.product.service.onboarding_fields import build_fields
 from app.features.product.service.onboarding_listings import listing_additions
 from app.features.product.service.onboarding_messages import explain_issue
 from app.features.product.service.review_evidence import record_original_kid
-from app.providers.product_review_documents import kid_url
+from app.providers.product_review_documents import kid_source_matches
 
 EVIDENCE = TypeAdapter(OnboardingEvidence)
 PREVIEW = TypeAdapter(OnboardingPreview)
@@ -782,7 +782,7 @@ class WarrantOnboardingService:
         references = await self._references.read(row.workspace_id)
         issuer = next(item for item in references.issuers if item.id == str(product.issuer_id))
         for document in _load_evidence(row.evidence).documents:
-            if document.source.reference != kid_url(issuer.name, row.isin):
+            if not kid_source_matches(issuer.name, row.isin, document.source.reference):
                 # Contradictory issuer evidence remains in the reviewed receipt;
                 # it is never promoted into another issuer's authoritative record.
                 continue

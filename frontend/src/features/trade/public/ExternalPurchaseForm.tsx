@@ -51,10 +51,14 @@ function PurchaseContext({ productId }: { productId: string }) {
     listingsSnapshot: read?.listings,
     catalogueRevision: read?.revision,
   });
-  const validation = useCaptureValidation();
+  const validation = useCaptureValidation(() => {
+    setMessage('');
+    setExistingTradeId(null);
+  });
   const [busy, setBusy] = useState(false);
   const [uncertain, setUncertain] = useState(false);
   const [message, setMessage] = useState('');
+  const [existingTradeId, setExistingTradeId] = useState<string | null>(null);
   const [receipt, setReceipt] = useState<InitialPurchaseResponse | null>(null);
   const active = useRef(true);
   const lock = useRef(false);
@@ -136,6 +140,7 @@ function PurchaseContext({ productId }: { productId: string }) {
     lock.current = true;
     setBusy(true);
     setMessage('');
+    setExistingTradeId(null);
     pending.current = request;
     try {
       const result = await tradeManagementApiClient.purchaseExternal(request);
@@ -162,7 +167,7 @@ function PurchaseContext({ productId }: { productId: string }) {
     } catch (error) {
       if (active.current) {
         const unclear = !(error instanceof MarketApiError && error.status < 500);
-        validation.report(error);
+        setExistingTradeId(validation.report(error));
         setUncertain(unclear);
         setMessage(
           unclear
@@ -297,7 +302,7 @@ function PurchaseContext({ productId }: { productId: string }) {
           ) : (
             <form
               noValidate
-              onInput={validation.clear}
+              onInput={validation.onInput}
               aria-label="Externen Kauf buchen"
               onSubmit={(event) => {
                 event.preventDefault();
@@ -355,7 +360,15 @@ function PurchaseContext({ productId }: { productId: string }) {
               </fieldset>
             </form>
           )}
-          {message && <ActionFeedback message={message} kind="error" />}
+          {message && <ActionFeedback message={message} kind="error" {...validation.feedback} />}
+          {existingTradeId && (
+            <Link
+              to={`/trade-management?trade_id=${encodeURIComponent(existingTradeId)}#execution-dates`}
+              className="block text-sky-200 underline"
+            >
+              Bestehende Buchungen prüfen und bei Bedarf Nachkauf erfassen
+            </Link>
+          )}
           {uncertain && pending.current && (
             <button
               type="button"

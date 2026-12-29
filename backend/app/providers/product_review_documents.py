@@ -18,13 +18,15 @@ from app.features.product.domain.review_evidence import (
     ProductPaymentQualifier,
 )
 
-PARSER_VERSION = "current-product-document-v5"
+PARSER_VERSION = "current-product-document-v7"
 REPARSEABLE_PARSER_VERSIONS = frozenset(
     {
         "current-product-document-v1",
         "current-product-document-v2",
         "current-product-document-v3",
         "current-product-document-v4",
+        "current-product-document-v5",
+        "current-product-document-v6",
     }
 )
 MAX_BYTES = 2_000_000
@@ -214,7 +216,7 @@ def _master_data(text: str) -> _MasterData:
     )
 
 
-def kid_url(issuer: str, isin: str) -> str | None:
+def kid_url(issuer: str, isin: str, *, speculative: bool = False) -> str | None:
     if not is_canonical_isin(isin):
         return None
     name = re.sub(r"[^a-z0-9]", "", issuer.casefold().replace("é", "e"))
@@ -229,23 +231,92 @@ def kid_url(issuer: str, isin: str) -> str | None:
             "https://www.onemarkets.de/content/onemarkets-relaunch/de.pdf"
             f"?document=KID_DE_{isin}.pdf"
         )
+    if name in {"hsbc", "hsbctrinkausburkhardtgmbh"} and not speculative:
+        return f"https://kid.hsbc-zertifikate.de/DE/{isin}.pdf"
+    if name.startswith("dzbank") and not speculative:
+        return f"https://www.dzbank-wertpapiere.de/product/detail/bib/isin/{isin}"
+    if name.startswith("vontobelfinancialproducts") and not speculative:
+        return f"https://derinet.vontobel.ch/api/kid?isin={isin}&language=de"
+    if name.startswith("morganstanley") and not speculative:
+        return (
+            "https://api.priiphub.com/hub/kid-portal/kid/identifier/"
+            f"{isin}?documentType=pdf&jurisdiction=DE&language=DE"
+        )
     return None
 
 
-async def fetch_original(client: httpx.AsyncClient, url: str) -> bytes:
-    """Pinned callers only; redirects, HTML gates and oversized documents fail closed."""
-    async with client.stream("GET", url, follow_redirects=False) as response:
-        response.raise_for_status()
-        if response.status_code != 200:
-            raise ValueError("PRODUCT_DOCUMENT_HTTP_UNSUITABLE")
-        data = bytearray()
-        async for chunk in response.aiter_bytes():
-            data.extend(chunk)
-            if len(data) > MAX_BYTES:
-                raise ValueError("PRODUCT_DOCUMENT_TOO_LARGE")
+def kid_fetch_url(issuer: str, isin: str) -> str | None:
+    """Known issuer readiness uses the current exact issuer-published route."""
+    legacy = kid_url(issuer, isin)
+    if legacy and urlparse(legacy).hostname == "www.jpmorgan-key-information-documents.com":
+        return f"https://priips.jpmorgan.com/priips/document/{isin}/DE/pop"
+    return legacy
+
+
+def kid_source_matches(issuer: str, isin: str, source_url: str) -> bool:
+    # Preserve the exact historical source reference; never re-label original bytes.
+    return source_url in {kid_url(issuer, isin), kid_fetch_url(issuer, isin)}
+
+
+async def _response_pdf(response: httpx.Response) -> bytes:
+    response.raise_for_status()
+    if response.status_code != 200:
+        raise ValueError("PRODUCT_DOCUMENT_HTTP_UNSUITABLE")
+    data = bytearray()
+    async for chunk in response.aiter_bytes():
+        data.extend(chunk)
+        if len(data) > MAX_BYTES:
+            raise ValueError("PRODUCT_DOCUMENT_TOO_LARGE")
     if not data.startswith(b"%PDF-"):
         raise ValueError("PRODUCT_DOCUMENT_NOT_PDF")
     return bytes(data)
+
+
+def _ms_redirect(source: str, target: str) -> bool:
+    """One exact issuer-published signed delivery host, never an arbitrary redirect."""
+    parsed = urlparse(source)
+    match = re.fullmatch(r"/hub/kid-portal/kid/identifier/([A-Z0-9]{12})", parsed.path)
+    if not match or source != kid_url("Morgan Stanley", match[1]):
+        return False
+    try:
+        location = urlparse(target)
+        path = re.fullmatch(
+            rf"/{match[1]}\.pdf-[0-9a-f]{{8}}-[0-9a-f]{{4}}-[0-9a-f]{{4}}-"
+            r"[0-9a-f]{4}-[0-9a-f]{12}-[0-9]+\.pdf",
+            location.path,
+        )
+        return bool(
+            location.scheme == "https"
+            and location.hostname == "com-priipcloud-hub-docs-ms-etp.s3.eu-central-1.amazonaws.com"
+            and location.port in {None, 443}
+            and location.username is None
+            and location.password is None
+            and not location.fragment
+            and location.query
+            and path
+        )
+    except ValueError:
+        return False
+
+
+async def fetch_original(client: httpx.AsyncClient, url: str) -> bytes:
+    """Exact public-document routes; only the pinned MS one-hop delivery is supported."""
+    async with client.stream("GET", url, follow_redirects=False) as response:
+        if response.status_code not in {301, 302, 303, 307, 308}:
+            return await _response_pdf(response)
+        target = response.headers.get("location", "")
+        if response.status_code != 302 or not _ms_redirect(url, target):
+            if urlparse(url).hostname == "api.priiphub.com":
+                raise ValueError("PRODUCT_DOCUMENT_HTTP_UNSUITABLE")
+            response.raise_for_status()
+            raise ValueError("PRODUCT_DOCUMENT_HTTP_UNSUITABLE")
+    # The temporary signed URL is transport-only. It is not stored, returned,
+    # or exposed through chained exception messages.
+    try:
+        async with client.stream("GET", target, follow_redirects=False) as response:
+            return await _response_pdf(response)
+    except httpx.HTTPError:
+        raise ValueError("PRODUCT_DOCUMENT_HTTP_UNSUITABLE") from None
 
 
 def _one_date(pattern: str, text: str) -> date | None:
@@ -269,6 +340,13 @@ def _payment_date(
     printed_dates: set[str] = set()
     if host == "kid.bnpparibas.com":
         pattern = r"\bFälligkeitstag\s*:?\s*(\d{2}\.\d{2}\.\d{4})\b"
+        payment = _one_date(pattern, text)
+        printed_dates = set(re.findall(pattern, text, re.I))
+        basis = "MATURITY_PAYMENT_DAY"
+    elif host == "api.priiphub.com":
+        pattern = (
+            r"\bDas Produkt hat eine feste Laufzeit und wird am (\d{2}\.\d{2}\.\d{4}) fällig\."
+        )
         payment = _one_date(pattern, text)
         printed_dates = set(re.findall(pattern, text, re.I))
         basis = "MATURITY_PAYMENT_DAY"
@@ -306,8 +384,416 @@ def _payment_date(
     )
 
 
+def _dz_kid(text: str, *, isin: str) -> ExtractedProductFacts:
+    """Known issuer only: exact labelled product and table fields in the DZ original.
+
+    Payment, exercise, exchange sale and quotation scale are separate concepts.
+    This new source participates in the existing append-only parser revisions.
+    """
+    identities = set(
+        re.findall(
+            r"(?m)^[ \t]*WKN\s*/\s*ISIN\s*:\s*([A-Z0-9]{6})\s*/\s*([A-Z0-9]{12})\b",
+            text,
+        )
+    )
+    if len(identities) != 1 or next(iter(identities))[1] != isin:
+        raise ValueError("PRODUCT_DOCUMENT_IDENTITY_UNVERIFIED")
+    product = set(re.findall(r"(?m)^Produkt:[ \t]*(Optionsschein:[^\r\n]+)$", text))
+    issuers = set(
+        re.findall(r"(?m)^Hersteller / Emittent des Produkts:[ \t]*(DZ BANK AG[^\r\n]*)$", text)
+    )
+    if len(product) != 1 or len(issuers) != 1:
+        raise ValueError("PRODUCT_DOCUMENT_IDENTITY_UNVERIFIED")
+
+    issues: list[str] = []
+    conflicts: dict[str, tuple[str, ...]] = {}
+
+    def field(pattern: str, key: str, name: str) -> str | None:
+        return _one_field(set(re.findall(pattern, text, re.M)), key, issues, conflicts, name)
+
+    # The underlying identity is explicitly nested in the Basiswert table row.
+    underlying_rows = set(
+        re.findall(
+            r"(?m)^Basiswert[ \t]+([^\r\n(]{1,160})\s*\(ISIN:[ \t]*([A-Z0-9]{12})\)"
+            r"[ \t]+Maßgebliche Börse[ \t]+([^\r\n]+)$",
+            text,
+        )
+    )
+    underlyings = {row[1] for row in underlying_rows}
+    underlying = next(iter(underlyings)) if len(underlyings) == 1 else None
+    if underlying is None or underlying == isin or not is_canonical_isin(underlying):
+        issues.append("PRODUCT_DOCUMENT_UNDERLYING_AMBIGUOUS")
+        underlying = None
+    if len(underlyings) > 1:
+        conflicts["underlying_isin"] = tuple(sorted(underlyings))
+    venue = _one_field(
+        {row[2].strip() for row in underlying_rows},
+        "REFERENCE_VENUE",
+        issues,
+        conflicts,
+        "reference_venue_mic",
+    )
+    # Only the observed exact venue label is recognized; do not infer other markets.
+    reference_venue = "XPAR" if venue == "Euronext Paris" else None
+    currencies = set(
+        re.findall(
+            r"(?m)^Basiswertwährung[ \t]+[^\r\n]+?\(([A-Z]{3})\)"
+            r"[ \t]+Produktwährung[ \t]+[^\r\n]+?\(([A-Z]{3})\)$",
+            text,
+        )
+    )
+    product_currency = _one_field(
+        {row[1] for row in currencies},
+        "CURRENCY",
+        issues,
+        conflicts,
+        "product_currency",
+    )
+    underlying_currency = _one_field(
+        {row[0] for row in currencies},
+        "UNDERLYING_CURRENCY",
+        issues,
+        conflicts,
+        "underlying_currency",
+    )
+    end = field(
+        r"^Ausübungsfrist[ \t]+Vom \d{2}\.\d{2}\.\d{4} bis zum (\d{2}\.\d{2}\.\d{4})[ \t]*$",
+        "PRODUCT_END",
+        "product_end_on",
+    )
+    end_on = _one_date(r"^(\d{2}\.\d{2}\.\d{4})$", end) if end else None
+    payment = field(
+        r"^Laufzeit:[ \t]+Dieses Produkt hat eine feste Laufzeit und wird am "
+        r"(\d{2}\.\d{2}\.\d{4}) \(Rückzahlungstermin\) fällig\.",
+        "PAYMENT",
+        "payment_on",
+    )
+    payment_on = _one_date(r"^(\d{2}\.\d{2}\.\d{4})$", payment) if payment else None
+    if end_on and payment_on and payment_on < end_on:
+        issues.append("PRODUCT_DOCUMENT_PAYMENT_BEFORE_END")
+    amounts = set(
+        re.findall(
+            r"(?m)^Bezugsverhältnis[ \t]+([0-9.,]+)[ \t]+Basispreis"
+            r"[ \t]+([0-9.,]+)[ \t]+([A-Z]{3})[ \t]*$",
+            text,
+        )
+    )
+    raw_ratio = _one_field({r[0] for r in amounts}, "RATIO", issues, conflicts, "ratio")
+    raw_strike = _one_field({r[1] for r in amounts}, "STRIKE", issues, conflicts, "strike")
+    strike_currency = _one_field(
+        {r[2] for r in amounts},
+        "STRIKE_CURRENCY",
+        issues,
+        conflicts,
+        "strike_currency_code",
+    )
+    ratio = _number(raw_ratio) if raw_ratio else None
+    strike = _number(raw_strike) if raw_strike else None
+    direction = field(
+        r"^Optionsscheintyp[ \t]+(Call|Put)[ \t]+\(",
+        "OPTION_DIRECTION",
+        "option_direction",
+    )
+    return ExtractedProductFacts(
+        isin=isin,
+        underlying_isin=underlying,
+        currency=product_currency,
+        unit=None,
+        reference_venue_mic=reference_venue,
+        maturity_on=end_on,
+        issues=tuple(issues),
+        product_end_on=end_on,
+        product_end_basis="EXERCISE_PERIOD_END" if end_on else None,
+        payment_on=payment_on,
+        payment_basis="REDEMPTION_DAY" if payment_on else None,
+        payment_qualifier="DOCUMENTED_DATE" if payment_on else None,
+        display_name=next(iter(product)),
+        wkn=next(iter(identities))[0],
+        issuer_name=next(iter(issuers)),
+        underlying_name=(
+            next(iter(underlying_rows))[0].strip() if len(underlying_rows) == 1 else None
+        ),
+        underlying_currency=underlying_currency,
+        option_direction=direction.upper() if direction else None,
+        strike=strike if strike is not None and strike > 0 else None,
+        strike_currency_code=strike_currency,
+        ratio=ratio if ratio is not None and ratio > 0 else None,
+        field_conflicts=tuple(conflicts.items()),
+    )
+
+
+def _vontobel_kid(text: str, *, isin: str) -> ExtractedProductFacts:
+    """Exact issuer PDF linked by the venue, not a quotation or final terms."""
+    rows = "\n".join(line.strip() for line in text.splitlines())
+    identities = set(
+        re.findall(r"(?m)^ISIN:[ \t]*([A-Z0-9]{12})[ \t]*/[ \t]*WKN:[ \t]*([A-Z0-9]{6})$", rows)
+    )
+    products = set(re.findall(r"(?m)^Produkt\n(Optionsschein auf [^\r\n]+)$", rows))
+    if (
+        len(identities) != 1
+        or next(iter(identities))[0] != isin
+        or len(products) != 1
+        or re.search(r"(?m)^Emittent: Vontobel Financial Products GmbH,", rows) is None
+    ):
+        raise ValueError("PRODUCT_DOCUMENT_IDENTITY_UNVERIFIED")
+    issues: list[str] = []
+    conflicts: dict[str, tuple[str, ...]] = {}
+
+    def field(pattern: str, key: str, name: str) -> str | None:
+        return _one_field(set(re.findall(pattern, rows, re.M)), key, issues, conflicts, name)
+
+    underlying_rows = set(
+        re.findall(
+            r"(?m)^Basiswert\n([^\r\n]{1,160})\nTyp [^\r\n]+\nISIN ([A-Z0-9]{12})"
+            r"\nWährung ([A-Z]{3})\nReferenzbörse ([^\r\n]+)$",
+            rows,
+        )
+    )
+    values = {row[1] for row in underlying_rows}
+    underlying = next(iter(values)) if len(values) == 1 else None
+    if underlying is None or underlying == isin or not is_canonical_isin(underlying):
+        issues.append("PRODUCT_DOCUMENT_UNDERLYING_AMBIGUOUS")
+        underlying = None
+    if len(values) > 1:
+        conflicts["underlying_isin"] = tuple(sorted(values))
+    venue = _one_field(
+        {row[3] for row in underlying_rows},
+        "REFERENCE_VENUE",
+        issues,
+        conflicts,
+        "reference_venue_mic",
+    )
+    underlying_currency = _one_field(
+        {row[2] for row in underlying_rows},
+        "UNDERLYING_CURRENCY",
+        issues,
+        conflicts,
+        "underlying_currency",
+    )
+    # pypdf splits the printed word "Produkts" in this issuer's observed font.
+    currency = field(r"^Währung des Pr[ \t]*odukts ([A-Z]{3})$", "CURRENCY", "product_currency")
+    months = (
+        "Januar",
+        "Februar",
+        "März",
+        "April",
+        "Mai",
+        "Juni",
+        "Juli",
+        "August",
+        "September",
+        "Oktober",
+        "November",
+        "Dezember",
+    )
+    raw_end = field(
+        r"^Bewertungstag (\d{1,2}\. (?:" + "|".join(months) + r") \d{4})$",
+        "PRODUCT_END",
+        "product_end_on",
+    )
+    end_on = None
+    if raw_end:
+        day, month, year = raw_end.split()
+        try:
+            end_on = date(int(year), months.index(month) + 1, int(day.rstrip(".")))
+        except ValueError:
+            issues.append("PRODUCT_DOCUMENT_PRODUCT_END_UNPROVEN")
+    ratio_text = field(r"^Bezugsverhältnis ([0-9.,]+)$", "RATIO", "ratio")
+    ratio = _number(ratio_text) if ratio_text else None
+    strikes = set(re.findall(r"(?m)^Basispreis ([A-Z]{3}) ([0-9.,]+)$", rows))
+    strike_text = _one_field({row[1] for row in strikes}, "STRIKE", issues, conflicts, "strike")
+    strike_currency = _one_field(
+        {row[0] for row in strikes}, "STRIKE_CURRENCY", issues, conflicts, "strike_currency_code"
+    )
+    strike = _number(strike_text) if strike_text else None
+    direction = field(r"^Optionstyp (Call|Put)$", "OPTION_DIRECTION", "option_direction")
+    return ExtractedProductFacts(
+        isin=isin,
+        underlying_isin=underlying,
+        currency=currency,
+        unit=None,
+        reference_venue_mic={"XETRA": "XETR", "NYSE": "XNYS"}.get(venue or ""),
+        maturity_on=end_on,
+        product_end_on=end_on,
+        product_end_basis="FINAL_VALUATION_DAY" if end_on else None,
+        # The printed relative redemption term is NOT a date, nor a sale cutoff.
+        payment_on=None,
+        issues=tuple(issues),
+        display_name=next(iter(products)),
+        wkn=next(iter(identities))[1],
+        issuer_name="Vontobel Financial Products GmbH",
+        underlying_name=next(iter(underlying_rows))[0] if len(underlying_rows) == 1 else None,
+        underlying_currency=underlying_currency,
+        option_direction=direction.upper() if direction else None,
+        strike=strike if strike is not None and strike > 0 else None,
+        strike_currency_code=strike_currency,
+        ratio=ratio if ratio is not None and ratio > 0 else None,
+        field_conflicts=tuple(conflicts.items()),
+    )
+
+
+def _index_call(text: str, *, isin: str, hsbc: bool) -> ExtractedProductFacts:
+    """Two observed German index tables. Never read strike from a payoff example."""
+    rows = "\n".join(line.strip() for line in text.splitlines())
+    error = "PRODUCT_DOCUMENT_IDENTITY_UNVERIFIED"
+    if not is_canonical_isin(isin) or "Basisinformationsblatt" not in rows.splitlines():
+        raise ValueError(error)
+    digits = r"(\d{2}\.\d{2}\.\d{4})"
+    flat = " ".join(rows.split())
+    payment = None
+    payment_basis: ProductPaymentBasis | None = None
+    qualifier: ProductPaymentQualifier | None = None
+    last = None
+    strike = None
+    if hsbc:
+        issuer = "HSBC Trinkaus & Burkhardt GmbH"
+        header = re.search(
+            r"(?m)^Name des Produkts: (Call Optionsschein auf S&P 500®-Kursindex)\n"
+            r"WKN / ISIN: ([A-Z0-9]{6}) / ([A-Z0-9]{12})\n"
+            r"Hersteller des Produkts: HSBC Trinkaus & Burkhardt GmbH \(Emittent\) /",
+            rows,
+        )
+        table = re.search(
+            r"(?m)^Basiswert \(ISIN\) (S&P 500®)\n\(([A-Z0-9]{12})\) "
+            r"Währung des Produkts Euro \(EUR\)\nWährung des Basis-\n"
+            r"werts US-Dollar \(USD\) Basispreis ([0-9.]+,[0-9]+) Pkt\.\n"
+            r"Bezugsverhältnis (0,[0-9]+) Ausübungstag " + digits + r"\nAusübungsart Europäisch \(",
+            rows,
+        )
+        if (
+            not header
+            or not table
+            or header[3] != isin
+            or rows.count("WKN / ISIN:") != 1
+            or rows.count("Basiswert (ISIN)") != 1
+            or "Das Produkt hat eine feste Laufzeit, die am Ausübungstag endet." not in flat
+        ):
+            raise ValueError(error)
+        name, wkn = header[1], header[2]
+        underlying_name, underlying = table[1], table[2]
+        currency = "USD"
+        strike = _number(table[3])  # points, no strike currency printed
+        ratio = _number(table[4])
+        end = _one_date(digits, table[5])
+        basis: ProductEndBasis = "VALUATION_OR_EXERCISE_DAY"
+        last = _one_date(r"\bLetzter Börsenhandelstag " + digits + r"\b", flat)
+        quoted = "Kleinste handelbare Einheit 1,00 Stück (Produkt) Notierung Stücknotiz" in flat
+    else:
+        issuer = "J.P. Morgan SE"
+        header = re.search(
+            r"(?m)^Name des Produkts (Call Optionsschein bezogen auf einen Index)\n"
+            r"Produktkennnummern ISIN: ([A-Z0-9]{12}) \| WKN: ([A-Z0-9]{6})$",
+            rows,
+        )
+        table = re.search(
+            r"\bRichtung Call Währung des Basiswerts EUR Ausübungsart Europäisch "
+            r"Emissionstag \d{2}\.\d{2}\.\d{4} Ausübungstag "
+            + digits
+            + r" Referenzstand Der endgültige Abrechnungspreis des Derivatekontrakts "
+            r"auf den Basiswert gemäß der Referenzstelle Basiswert "
+            r"(Deutsche Boerse AG German Stock Index DAX \(Performance-Index\)) "
+            r"\(ISIN: ([A-Z0-9]{12}); Bloomberg: DAX Index\) Referenzstelle EUREX "
+            r"Zugrundeliegender Markt Aktien Endgültiger Referenzstand Der Referenzstand am "
+            r"Bewertungstag Bezugsverhältnis (0,[0-9]+) Bewertungstag "
+            + digits
+            + r" Emissionspreis [0-9.,]+ EUR Rückzahlungstermin Der 5\. Geschäftstag nach dem "
+            r"Bewertungstag, voraussichtl?ich am " + digits + r" Währung des Produkts Euro \(EUR\)",
+            flat,
+        )
+        if (
+            not header
+            or not table
+            or header[2] != isin
+            or rows.count("Produktkennnummern") != 1
+            or "PRIIP-Hersteller J.P. Morgan SE (" not in flat
+            or "Die Emittentin des Produkts ist J.P. Morgan SE." not in flat
+            or table[1] != table[5]
+            or len(re.findall(r"\bBewertungstag\s*:?\s*\d", flat)) != 1
+            or len(
+                re.findall(
+                    r"\bRückzahlungstermin\s*:?\s*(?:Der \d+\. Geschäftstag|\d{2}\.\d{2}\.\d{4})",
+                    flat,
+                )
+            )
+            != 1
+        ):
+            raise ValueError(error)
+        name, wkn = header[1], header[3]
+        underlying_name, underlying = table[2], table[3]
+        currency = "EUR"
+        ratio = _number(table[4])
+        end = _one_date(digits, table[5])
+        basis = "FINAL_VALUATION_DAY"
+        payment = _one_date(digits, table[6])
+        if payment is not None:
+            payment_basis = "REDEMPTION_DAY"
+            qualifier = "EXPECTED"
+        quoted = "Börsennotierung Börse Stuttgart Kursnotierung Stücknotiz" in flat
+
+    if (
+        not is_canonical_isin(underlying)
+        or underlying == isin
+        or (isin.startswith("DE000") and isin[5:11] != wkn)
+        or re.findall(r"\b[A-Z]{2}[A-Z0-9]{9}\d\b", flat) != [isin, underlying]
+        or len(re.findall(r"\bWKN\b", flat)) != 1
+        or len(re.findall(r"\bBezugsverhältnis\s*:?\s*\d", flat)) != 1
+        or len(re.findall(r"\bAusübungstag\s*:?\s*\d", flat)) != 1
+        or len(re.findall(r"\bWährung des Produkts\s*:?\s*(?:Euro |[A-Z]{3}\b)", flat)) != 1
+    ):
+        raise ValueError(error)
+    issues = []
+    if payment and end and payment < end:
+        issues.append("PRODUCT_DOCUMENT_PAYMENT_BEFORE_END")
+    return ExtractedProductFacts(
+        isin=isin,
+        wkn=wkn,
+        issuer_name=issuer,
+        display_name=name,
+        underlying_isin=underlying,
+        underlying_name=underlying_name,
+        underlying_currency=currency,
+        currency="EUR",
+        option_direction="CALL",
+        strike=strike if strike and strike > 0 else None,
+        ratio=ratio if ratio and ratio > 0 else None,
+        unit="CURRENCY_PER_WARRANT" if quoted and "Prozentnotiz" not in flat else None,
+        reference_venue_mic=None,
+        maturity_on=end,
+        product_end_on=end,
+        product_end_basis=basis if end else None,
+        payment_on=payment,
+        payment_basis=payment_basis,
+        payment_qualifier=qualifier,
+        last_trading_on=last,
+        issues=tuple(issues),
+    )
+
+
 def extract_kid_text(text: str, *, isin: str, source_url: str) -> ExtractedProductFacts:
     """Recognize only observed labeled fields, never investment/ratio example amounts."""
+    host = urlparse(source_url).hostname
+    if host == "kid.hsbc-zertifikate.de":
+        if source_url != kid_url("HSBC", isin):
+            raise ValueError("PRODUCT_DOCUMENT_SOURCE_BINDING_MISMATCH")
+        return _index_call(text, isin=isin, hsbc=True)
+    if host in {"priips.jpmorgan.com", "www.jpmorgan-key-information-documents.com"} and (
+        "Name des Produkts Call Optionsschein bezogen auf einen Index" in text
+    ):
+        if not kid_source_matches("JPMorgan", isin, source_url):
+            raise ValueError("PRODUCT_DOCUMENT_SOURCE_BINDING_MISMATCH")
+        return _index_call(text, isin=isin, hsbc=False)
+    if host == "derinet.vontobel.ch":
+        if source_url != kid_url("Vontobel Financial Products GmbH", isin):
+            raise ValueError("PRODUCT_DOCUMENT_SOURCE_BINDING_MISMATCH")
+        if "Basisinformationsblatt" not in text:
+            raise ValueError("PRODUCT_DOCUMENT_IDENTITY_UNVERIFIED")
+        return _vontobel_kid(text, isin=isin)
+    if host == "www.dzbank-wertpapiere.de":
+        if source_url != kid_url("DZ BANK", isin):
+            raise ValueError("PRODUCT_DOCUMENT_SOURCE_BINDING_MISMATCH")
+        if "Basisinformationsblatt" not in text:
+            raise ValueError("PRODUCT_DOCUMENT_IDENTITY_UNVERIFIED")
+        return _dz_kid(text, isin=isin)
     master = _master_data(text)
     rows = text
     text = " ".join(text.split())
@@ -318,24 +804,57 @@ def extract_kid_text(text: str, *, isin: str, source_url: str) -> ExtractedProdu
         or "Optionsschein" not in text
     ):
         raise ValueError("PRODUCT_DOCUMENT_IDENTITY_UNVERIFIED")
-    host = urlparse(source_url).hostname
     if host not in {
         "www.jpmorgan-key-information-documents.com",
+        "priips.jpmorgan.com",
+        "api.priiphub.com",
         "kid.bnpparibas.com",
         "kid.sgmarkets.com",
         "www.onemarkets.de",
     }:
         raise ValueError("PRODUCT_DOCUMENT_SOURCE_UNSUPPORTED")
     assert host is not None
-    if source_url not in {
-        kid_url(issuer, isin)
-        for issuer in ("JPMorgan", "BNP Paribas", "Société Générale", "UniCredit")
-    }:
+    if not any(
+        kid_source_matches(issuer, isin, source_url)
+        for issuer in ("JPMorgan", "BNP Paribas", "Société Générale", "UniCredit", "Morgan Stanley")
+    ):
         raise ValueError("PRODUCT_DOCUMENT_SOURCE_BINDING_MISMATCH")
     labelled_product_isins = set(
         re.findall(r"\b(?:Produkt-ISIN|ISIN des Produkts)\s*:\s*([A-Z0-9]{12})\b", text)
     )
+    jpm_rows = set()
+    jpm_underlying_offsets = set()
+    jpm_hosts = {"www.jpmorgan-key-information-documents.com", "priips.jpmorgan.com"}
+    if host in jpm_hosts | {"api.priiphub.com"}:
+        # The exact current issuer layout labels product and underlying separately.
+        # Only the nested ISIN of a bounded Basiswert row may be excluded from
+        # product identity comparison, never a generic parenthesized ISIN.
+        product_rows = set(
+            re.findall(
+                r"\bProduktkennnummern ISIN:\s*([A-Z0-9]{12})\s*\|\s*WKN:\s*[A-Z0-9]{6}\b",
+                text,
+            )
+        )
+        if product_rows and product_rows != {isin}:
+            raise ValueError("PRODUCT_DOCUMENT_IDENTITY_UNVERIFIED")
+        if host in {"priips.jpmorgan.com", "api.priiphub.com"} and product_rows != {isin}:
+            raise ValueError("PRODUCT_DOCUMENT_IDENTITY_UNVERIFIED")
+        if host == "api.priiphub.com" and not re.search(
+            r"\bPRIIP-Hersteller Morgan Stanley & Co\. International plc\b", text
+        ):
+            raise ValueError("PRODUCT_DOCUMENT_IDENTITY_UNVERIFIED")
+        if product_rows == {isin}:
+            for row in re.finditer(
+                r"\bBasiswert\s+(?:Stammaktien|Stammaktie|Aktien)\s+(?:der|von)\s+"
+                r"[^();:]{1,160}?\s+\(ISIN:\s*([A-Z0-9]{12});\s*"
+                r"Bloomberg:\s*[^();:]{1,80}(?:;\s*RIC:\s*[^();:]{1,80})?\)\s+Referenzstelle\b",
+                text,
+            ):
+                jpm_rows.add(row[1])
+                jpm_underlying_offsets.add(row.start(1))
     for match in re.finditer(r"(?<![A-Za-z0-9-])ISIN\s*:\s*([A-Z0-9]{12})\b", text):
+        if match.start(1) in jpm_underlying_offsets:
+            continue
         prefix = text[max(0, match.start() - 40) : match.start()]
         if re.search(r"\bBasiswert\s*:?\s+$", prefix, re.I):
             continue
@@ -354,6 +873,7 @@ def extract_kid_text(text: str, *, isin: str, source_url: str) -> ExtractedProdu
         )
         if value != isin and is_canonical_isin(value)
     }
+    underlyings.update(value for value in jpm_rows if value != isin and is_canonical_isin(value))
     if host == "kid.bnpparibas.com":
         # The BNP table puts "name (ISIN, website)" in the Basiswert row.
         # Keep the original line breaks: the match cannot cross another field
@@ -386,6 +906,13 @@ def extract_kid_text(text: str, *, isin: str, source_url: str) -> ExtractedProdu
         venues.add("XNYS")
     if re.search(r"Maßgebliche Börse\s*:?\s*Deutsche Börse Xetra", text):
         venues.add("XETR")
+    if host == "api.priiphub.com" and re.search(r"\bReferenzstelle Xetra Assetklasse\b", text):
+        venues.add("XETR")
+    if host in jpm_hosts and re.search(
+        r"\bReferenzstelle\s*:?\s*NASDAQ/NMS \(Global Market\)\s+Zugrundeliegender Markt\b",
+        text,
+    ):
+        venues.add("XNMS")
     maturity = None
     end_basis: ProductEndBasis | None = None
     end_values: set[str] = set()
@@ -397,13 +924,20 @@ def extract_kid_text(text: str, *, isin: str, source_url: str) -> ExtractedProdu
             )
         )
         end_basis = "VALUATION_OR_EXERCISE_DAY"
+    elif host == "api.priiphub.com":
+        end_values = set(
+            re.findall(
+                r"\bBewertungstag \(1\) (\d{2}\.\d{2}\.\d{4}) \(endgültiger Bewertungstag\)", text
+            )
+        )
+        end_basis = "FINAL_VALUATION_DAY"
     elif host == "www.onemarkets.de":
         end_values = set(re.findall(r"Finaler Bewertungstag\s*:?\s*(\d{2}\.\d{2}\.\d{4})", text))
         end_basis = "FINAL_VALUATION_DAY"
     if len(end_values) == 1:
         maturity = _one_date(r"(\d{2}\.\d{2}\.\d{4})", next(iter(end_values)))
     # Dates expressed as month names are parsed only in the exercise-period field.
-    if host in {"www.jpmorgan-key-information-documents.com", "kid.sgmarkets.com"}:
+    if host in jpm_hosts | {"kid.sgmarkets.com"}:
         months = {
             name: n
             for n, name in enumerate(

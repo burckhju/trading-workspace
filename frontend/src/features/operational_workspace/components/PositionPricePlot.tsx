@@ -14,6 +14,7 @@ import {
   priceChartAxisDay,
   priceChartDate,
   priceChartDay,
+  priceChartLevelEnd,
   priceChartExitLabelPosition,
   priceChartObservedDay,
   type PriceChartBookingDay,
@@ -352,7 +353,7 @@ export function PositionPricePlot({
                           ),
                           y: Number(level.value),
                         },
-                        { x: priceChartDay(dayView.window.fullExitDate), y: Number(level.value) },
+                        { x: priceChartLevelEnd(level, dayView.window), y: Number(level.value) },
                       ]}
                       stroke="#fbbf24"
                       strokeDasharray="3 3"

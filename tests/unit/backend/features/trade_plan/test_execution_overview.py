@@ -30,7 +30,21 @@ def row(*, quantity=10, closed=False, cancelled=False, bought=True, version=VERS
         opened_on=DAY,
         closed_on=DAY if closed else None,
     )
-    return (trade, position, number, "Purchased Call", "DE000TEST1234", "TEST12", bought)
+    return (
+        trade,
+        position,
+        number,
+        "APPROVED",
+        TIME,
+        TIME,
+        None,
+        None,
+        None,
+        "Purchased Call",
+        "DE000TEST1234",
+        "TEST12",
+        bought,
+    )
 
 
 def session_for(rows):
@@ -71,6 +85,8 @@ async def test_purchase_status_is_not_plan_approval(rows, status):
     )
     sql = str(statement)
     assert str(WORKSPACE) in sql
+    assert "trade_plan_approvals" in sql
+    assert "TRADE_PLAN_SUPERSEDED" in sql
     assert "WORKSPACE_SELECTION" in sql
     assert "WORKSPACE_PLAN" in sql
     assert "trades.trade_plan_id IN" in sql

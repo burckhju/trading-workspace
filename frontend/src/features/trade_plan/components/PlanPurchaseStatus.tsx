@@ -1,4 +1,5 @@
 import { Link } from 'react-router-dom';
+import { purchaseTimingLabel } from '../services/purchaseTiming';
 import { purchaseLabels } from '../services/purchaseStatus';
 import type { PurchaseStatus, TradePlanOverviewItem } from '../services/overviewClient';
 
@@ -70,6 +71,17 @@ export function PlanPurchaseStatus({ item }: { item: TradePlanOverviewItem }) {
             {purchaseLabels[trade.status]} · Kaufdatum:{' '}
             {dateLabel(trade.purchased_on, trade.purchased_at)}
           </p>
+          {trade.status !== 'CANCELLED' && (
+            <p
+              className={
+                trade.opening_plan_timing === 'VALID_AT_EXECUTION'
+                  ? 'text-slate-300'
+                  : 'text-amber-200'
+              }
+            >
+              {purchaseTimingLabel(trade.opening_plan_timing)}
+            </p>
+          )}
           {trade.status === 'OPEN' && (
             <p>Offene Stückzahl: {trade.open_quantity?.toLocaleString('de-DE')}</p>
           )}

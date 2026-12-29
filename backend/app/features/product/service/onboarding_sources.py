@@ -50,7 +50,12 @@ from app.features.product.persistence.models import WarrantModel
 from app.features.product.persistence.review_evidence import ProductReviewDocumentModel
 from app.features.product.service.review_document_conflicts import advance_review_conflicts
 from app.providers.gettex_delayed.adapter import GettexRouteEvidence
-from app.providers.product_review_documents import extract_kid, fetch_original, kid_url
+from app.providers.product_review_documents import (
+    extract_kid,
+    fetch_original,
+    kid_source_matches,
+    kid_url,
+)
 
 logger = logging.getLogger(__name__)
 
@@ -140,7 +145,7 @@ def _facts(
             issuer
             for issuer in issuers
             if _name(issuer.legal_name) == _name(printed_name)
-            and kid_url(issuer.legal_name, facts.isin) == source.reference
+            and kid_source_matches(issuer.legal_name, facts.isin, source.reference)
         ]
         if len(matches) == 1:
             result.append(OnboardingFact("issuer_id", str(matches[0].id), source))
@@ -219,7 +224,7 @@ class WarrantOnboardingSources:
                 {
                     url
                     for issuer in issuers
-                    if (url := kid_url(issuer.legal_name, isin)) is not None
+                    if (url := kid_url(issuer.legal_name, isin, speculative=True)) is not None
                     and self._document_enabled(url)
                 }
             )[:4]

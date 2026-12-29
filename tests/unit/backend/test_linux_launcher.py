@@ -435,6 +435,47 @@ def test_failed_update_keeps_current_pointer_and_blocks_retry(installation: Inst
     assert len(installation.calls()) == count
 
 
+@pytest.mark.parametrize("after_rename", [False, True], ids=["before-rename", "after-rename"])
+def test_interrupted_release_switch_never_starts_a_mixed_generation(
+    installation: Installation, after_rename: bool
+) -> None:
+    # Fail on either side of the real atomic pointer replacement, after the simulated
+    # container switch. Neither pointer alone proves a completed deployment.
+    target = installation.release("v1.5.3")
+    old_seal = (installation.state / "inputs.sha256").read_bytes()
+    installation.env["REAL_MV"] = shutil.which("mv") or "/bin/mv"
+    installation.env["AFTER_RENAME"] = str(int(after_rename))
+    move = installation.work / "bin/mv"
+    move.write_text("""#!/bin/sh
+set -eu
+case "$2" in
+    */current-state.new)
+        if [ "$AFTER_RENAME" = 1 ]; then "$REAL_MV" "$@"; fi
+        exit 73 ;;
+esac
+exec "$REAL_MV" "$@"
+""")
+    move.chmod(0o700)
+    assert installation.run("update", "v1.5.3", target).returncode != 0
+    control = installation.control
+    attempt = Path((control / "pending").read_text().strip())
+    new = attempt / "deployment"
+    assert (new / "deployed").is_file() and not (attempt / "completed").exists()
+    assert (attempt / "previous-revision").read_text().strip() == installation.revision
+    assert (attempt / "target-revision").read_text().strip() == target
+    assert Path((control / "current-state").read_text().strip()) == (
+        new if after_rename else installation.state
+    )
+    assert (control / "current-state.new").exists() is not after_rename
+    assert json.loads((installation.work / "runtime.json").read_text())["rev"] == target
+    before = installation.calls()
+    for action in (("start",), ("status",), ("update", "v1.5.3", target)):
+        result = installation.run(*action)
+        assert result.returncode != 0 and "Update ist offen" in result.stderr
+    assert installation.calls() == before
+    assert (installation.state / "inputs.sha256").read_bytes() == old_seal
+
+
 def test_unknown_validator_is_rejected_before_checkout_or_pending_state(
     installation: Installation,
 ) -> None:

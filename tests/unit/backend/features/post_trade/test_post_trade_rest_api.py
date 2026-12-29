@@ -240,6 +240,15 @@ def test_get_observation_returns_progress() -> None:
     assert payload["missing_observation_count"] == 19
     assert payload["is_complete"] is False
 
+    completed = observation.complete(completed_at=NOW)
+    service.refresh.return_value = (completed, evidence)
+    after_correction = client.get(
+        f"/api/v1/post-trade/trades/{observation.trade_id}/observation"
+    ).json()
+    assert after_correction["status"] == "COMPLETED"
+    assert after_correction["completed_at"]
+    assert not after_correction["is_complete"]
+
 
 def test_get_observation_evidence_separates_actual_and_counterfactual() -> None:
     observation = _observation()

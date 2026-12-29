@@ -8,7 +8,7 @@ from typing import Annotated, TypedDict
 
 from fastapi import Depends, FastAPI, HTTPException, status
 
-from app.core.config import Settings, get_settings
+from app.core.config import Environment, Settings, get_settings
 from app.core.di import ApplicationContainer, get_database_manager
 from app.core.exceptions import register_exception_handlers
 from app.core.logging import configure_logging
@@ -56,7 +56,9 @@ class HealthResponse(TypedDict):
     status: str
 
 
-def create_application(settings: Settings | None = None) -> FastAPI:
+def create_application(
+    settings: Settings | None = None, *, verify_startup_schema: bool = False
+) -> FastAPI:
     """Create and configure the FastAPI application."""
 
     resolved_settings = settings or get_settings()
@@ -72,6 +74,21 @@ def create_application(settings: Settings | None = None) -> FastAPI:
         refresh_task: asyncio.Task[None] | None = None
         sparcero_task: asyncio.Task[None] | None = None
         try:
+            if verify_startup_schema:
+                # The Compose smoke test starts a completely empty development
+                # database before its first migration. Never run workers there.
+                ready = await container.database.verify_startup_schema(
+                    allow_empty=(
+                        resolved_settings.environment == Environment.DEVELOPMENT
+                        and not resolved_settings.market_data.refresh.enabled
+                        and not resolved_settings.position_monitoring.enabled
+                        and not resolved_settings.market_data.sparcero.configured
+                    )
+                )
+                if not ready:
+                    logger.warning("empty_development_database_awaiting_first_migration")
+                    yield
+                    return
             # The runner reads the explicitly opted-in local file once per minute.
             # With no key, it performs no database or provider work.
             sparcero_task = asyncio.create_task(
@@ -196,4 +213,4 @@ def create_application(settings: Settings | None = None) -> FastAPI:
     return application
 
 
-app = create_application()
+app = create_application(verify_startup_schema=True)

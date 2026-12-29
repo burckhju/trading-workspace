@@ -662,3 +662,44 @@ async def test_gettex_last_session_value_over_christmas_does_not_invent_closed_s
         "25.00"
     ) and value.analysis_unrealized_gross_pnl == Decimal("5.00")
     assert value.execution_usable is False
+
+
+@pytest.mark.asyncio
+async def test_average_cost_keeps_projector_precision_and_qualified_pnl_in_json(monkeypatch):
+    trade, position, evaluation, listing = _context()
+    position.open_quantity = 3
+    position.cost_basis = Decimal("4.00")
+    session = _Session(
+        trade=trade,
+        position=position,
+        evaluation=evaluation,
+        listing=listing,
+        execution_quantity=2,
+        execution_price="1.00",
+    )
+    additional = _Session(
+        trade=trade, position=position, execution_quantity=1, execution_price="2.00"
+    )
+    additional._executions[0].executed_at += timedelta(minutes=1)
+    session._executions.extend(additional._executions)
+    session._confirmations.extend(additional._confirmations)
+    service = ProductPositionValuationService(
+        database=_Database(session),
+        quote_provider=_Provider(_quote_result(listing_id=listing.id, bid=Decimal("2.00"))),
+    )
+    monkeypatch.setattr(monitoring_api, "ProductPositionValuationService", lambda **_: service)
+    monkeypatch.setattr(
+        monitoring_api, "build_warrant_quote_resolver", lambda _, *, stored_only: None
+    )
+    response = await monitoring_api.get_trade_product_valuation(
+        trade.id, SimpleNamespace(database=None)
+    )
+    payload = response.model_dump(mode="json")
+    basis = payload["position_basis"]
+    assert basis["position"]["average_entry_price"] == "1.333333333333333333333333333"
+    assert basis["position"]["cost_basis"] == "4.00"
+    assert basis["cost_basis_currency"] == "EUR"
+    assert payload["market_value"] == "6.00"
+    assert payload["unrealized_pnl_usable"] is True
+    assert payload["unrealized_gross_pnl"] == "2.00"
+    assert payload["analysis_unrealized_gross_pnl"] == "2.00"

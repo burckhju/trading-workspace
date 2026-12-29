@@ -7,6 +7,7 @@ underlying prices are synthetic seed data; retrieval time is now, not trade time
 import asyncio
 import os
 from datetime import UTC, date, datetime, timedelta
+from unittest.mock import patch
 from uuid import uuid4
 
 import pytest
@@ -110,7 +111,7 @@ async def review(client, trade):
     return response.json()["current_version_id"]
 
 
-async def planned_purchase(client, pid):
+async def planned_purchase(client, pid, *, day="2026-08-17", currency=None):
     """Create every provenance parent through its owner, not a SQL reassignment."""
     response = await client.get(f"/api/v1/warrants/{pid}")
     assert response.status_code == 200, response.text
@@ -168,7 +169,9 @@ async def planned_purchase(client, pid):
     assert response.status_code == 201, response.text
     selected = response.json()
     assert selected["evaluations"] == run["evaluations"]
-    payload = purchase(pid)
+    payload = purchase(pid, day=day)
+    if currency:
+        payload["currency_confirmation"] = currency
     del payload["product_id"]
     payload["product_selection_id"] = selected["selection"]["id"]
     bought = await client.post(BASE + "/purchases/from-selection", json=payload)
@@ -249,27 +252,135 @@ def finish(v, rid):
     )
 
 
+async def planned_learning_history(client, currency):
+    """Use actual REST owners for every execution, approval and management change."""
+    pid = await product(client)
+    with patch("app.features.trade_plan.service.application.datetime") as clock:
+        clock.now.return_value = datetime(2026, 8, 11, 12, 0, tzinfo=UTC)
+        bought = await planned_purchase(client, pid, day="2026-08-12", currency=currency)
+
+    trade = bought.json()["trade"]
+    tid = trade["id"]
+    path = f"{BASE}/trades/{tid}"
+    added = []
+    changes = []
+    warrant = (await client.get(f"/api/v1/warrants/{pid}")).json()
+    binding = {"basis": "UNDERLYING", "instrument_id": warrant["underlying_id"], "currency": "EUR"}
+    for kind, price, day in (("stop", "96", 12), ("target", "112", 13), ("stop", "97", 14)):
+        response = await client.post(
+            f"{path}/management/{kind}",
+            json={
+                "effective_at": f"2026-08-{day}T15:00:00Z",
+                "price": price,
+                "price_binding": binding,
+            },
+        )
+        assert response.status_code == 201, response.text
+        changes.append(response.json()["id"])
+
+    for action, day, quantity, price in (
+        ("purchases", 13, 5, "0.55"),
+        ("sales", 17, 5, "0.60"),
+        ("sales", 18, 10, "0.65"),
+    ):
+        result = await client.post(
+            f"{path}/{action}",
+            json=dict(
+                quantity=quantity,
+                price_per_unit=price,
+                executed_on=f"2026-08-{day}",
+                execution_timezone="Europe/Berlin",
+                request_id=str(uuid4()),
+                currency_confirmation=currency,
+            ),
+        )
+        assert result.status_code == 201, result.text
+        added.append(result.json()["execution"]["id"])
+        if day == 17:
+            assert result.json()["position"]["open_quantity"] == 10
+            rejected = await client.post(f"{POST}/{tid}/observation")
+            assert (
+                rejected.status_code == 422 and rejected.json()["code"] == "POST_TRADE_NOT_ELIGIBLE"
+            )
+    started = await client.post(f"{POST}/{tid}/observation")
+    assert started.status_code == 201, started.text
+    duplicate = await client.post(f"{POST}/{tid}/observation")
+    assert duplicate.status_code == 409
+    context = await client.get(f"{POST}/{tid}/review-context")
+    assert context.status_code == 200, context.text
+    view = context.json()
+    assert view["planning"]["original"]["id"] == trade["trade_plan_version_id"]
+    assert view["range"]["full_exit_date"] == "2026-08-18"
+    assert [row["execution_id"] for row in view["executions"]] == [
+        bought.json()["execution"]["id"],
+        *added,
+    ]
+    assert view["planning"]["purchase_timings"] == {
+        bought.json()["execution"]["id"]: "VALID_AT_EXECUTION",
+        added[0]: "VALID_AT_EXECUTION",
+    }
+    assert view["result"]["closing_execution_id"] == added[-1]
+    assert view["result"]["realized_gross_pnl_display"] == "1.25"
+    assert [event["id"] for event in view["management_events"]] == changes
+    levels = {level["id"]: level for level in view["levels"]}
+    assert levels[f"{trade['trade_plan_version_id']}:stop"]["effective_until"] == "2026-08-12"
+    assert levels[f"{trade['trade_plan_version_id']}:target:1"]["effective_until"] == "2026-08-13"
+    assert levels[changes[0]]["effective_until"] == "2026-08-14"
+    assert levels[changes[1]]["label"] == "Geändertes Ziel"
+    assert levels[changes[2]]["effective_until"] is None
+    assert levels[changes[2]]["label"] == "Geänderter Stop"
+    return tid, started.json(), added, pid
+
+
 def test_actual_exit_to_journal_evidence_lesson_and_execution_correction(journal_database):
+    from tests.integration.backend.test_realized_gross_report_postgres import (
+        DECLARATION,
+    )
+    from tests.integration.backend.test_realized_gross_report_postgres import (
+        _client as guarded_client,
+    )
+
     url = journal_database
     _migrate(url, "head")
 
     async def exercise():
-        async with _client(url) as client:
-            tid, listing, sale, pid = await closed(client, planned=True)
+        async with guarded_client(url) as (client, _database):
+            tid, observation, added, pid = await planned_learning_history(client, DECLARATION)
+            listing = observation["underlying_listing_id"]
+            sale = added[-1]
             response = await client.get(f"{BASE}/trades/{tid}")
             assert response.status_code == 200, response.text
             original_trade = response.json()
             plan = original_trade["trade_plan_id"]
             assert plan is not None and original_trade["origin"] == "WORKSPACE_SELECTION"
-            await seed_prices(url, listing, stop=19)
+            await seed_prices(url, listing, stop=8)
+            await seed_prices(url, listing, start=9)
             incomplete = (await client.get(f"{POST}/{tid}/observation")).json()
             assert incomplete["available_observation_count"] == 19 and not incomplete["is_complete"]
             assert (await history(client, tid))["versions"] == []
-            await seed_prices(url, listing, start=19)
+            blocked = await client.post(f"{POST}/{tid}/exit-review")
+            assert (
+                blocked.status_code == 422
+                and blocked.json()["code"] == "OBSERVATION_HORIZON_NOT_COMPLETE"
+            )
+            await seed_prices(url, listing, start=8, stop=9)
             complete = await client.get(f"{POST}/{tid}/observation")
             assert complete.status_code == 200, complete.text
             assert complete.json()["is_complete"]
             assert complete.json()["completed_at"] >= complete.json()["started_at"]
+            assert complete.json()["id"] == observation["id"]
+            inputs = (await client.get(f"{POST}/{tid}/observation/evidence")).json()
+            assert inputs["observation_id"] == observation["id"]
+            assert (
+                inputs["planning_context"]["trade_plan_version_id"]
+                == original_trade["trade_plan_version_id"]
+            )
+            assert [
+                entry["execution_id"] for entry in inputs["actual_exit"]["executions"]
+            ] == added[1:]
+            assert inputs["actual_exit"]["full_exit_on"] == "2026-08-18"
+            points = inputs["counterfactual"]["points"]
+            assert len(points) == 20 and points[0]["trading_date"] == "2026-08-19"
             rid = await review(client, tid)
             draft = (await command(client, tid, first(rid), "create"))["result_id"]
             # Retry creates no extra version; incorrect pins cannot be used as a fallback.
@@ -338,17 +449,27 @@ def test_actual_exit_to_journal_evidence_lesson_and_execution_correction(journal
                 await sql(url, "SELECT content FROM lesson_versions WHERE id=:id", {"id": lversion})
             )[0]["content"] == interpretation["content"]
             assert (await sql(url, "SELECT count(*) AS n FROM lesson_tags", {}))[0]["n"] == 1
+            links_path = f"{BASE}/trades/{tid}/sources/evidence"
+            source = (await client.get(links_path)).json()["data"]
+            linked = next(row for row in source if row["evidence_id"] == evidence)
+            assert linked["journal_version_id"] == draft
+            assert [item["lesson_version_id"] for item in linked["lesson_links"]] == [lversion]
             correction = await client.post(
                 f"{BASE}/trades/{tid}/executions/{sale}/corrections",
                 json={
                     "side": "SELL",
                     "quantity": 10,
+                    "currency_confirmation": DECLARATION,
                     "price_per_unit": "0.60",
                     "executed_on": "2026-08-18",
                     "execution_timezone": "Europe/Berlin",
                 },
             )
             assert correction.status_code == 201, correction.text
+            revised = (await client.get(f"{POST}/{tid}/review-context")).json()
+            assert revised["result"]["closing_execution_id"] != sale
+            assert revised["result"]["realized_gross_pnl_display"] == "0.75"
+            assert (await client.get(links_path)).json()["data"] == source
             h = await history(client, tid)
             assert not h["handoff"]["ready"] and h["versions"][0]["source_currentness"] == "STALE"
             assert h["versions"][0]["version"] == snapshot
@@ -400,7 +521,8 @@ def test_actual_exit_to_journal_evidence_lesson_and_execution_correction(journal
                     "SELECT count(*) AS n FROM execution_records WHERE trade_id=:id",
                     {"id": tid},
                 )
-            )[0]["n"] == 3
+            )[0]["n"] == 5
+            assert (await sql(url, "SELECT count(*) AS n FROM lessons"))[0]["n"] == 1
             assert (
                 await sql(
                     url,

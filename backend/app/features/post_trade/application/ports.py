@@ -103,6 +103,7 @@ class UnderlyingListingResolver(Protocol):
         workspace_id: UUID,
         product_context: ProductContext,
         observation_started_at: datetime,
+        full_exit_date: date,
     ) -> UUID: ...
 
 

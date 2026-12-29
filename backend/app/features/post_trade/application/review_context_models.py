@@ -1,6 +1,6 @@
 """Additive passive review context; existing review/learning contracts stay intact."""
 
-from dataclasses import dataclass
+from dataclasses import dataclass, field
 from datetime import date, datetime
 from decimal import Decimal
 from typing import Literal
@@ -10,6 +10,7 @@ from app.features.analysis.domain.time_series import ChartComparison
 from app.features.performance.domain.models import ExecutionSource
 from app.features.performance.service.trade_result import LifetimeTradeResult
 from app.features.trade_plan.domain.models import TradePlanVersion
+from app.features.trade_plan.domain.purchase_time import PurchaseTiming
 from app.features.trade_position.domain.models import TradeManagementEvent
 from app.features.trade_position.service.price_history import PositionPriceHistory
 
@@ -43,6 +44,9 @@ class ReviewPlanContext:
     instrument_id: UUID | None
     price_basis: Literal["UNDERLYING"] = "UNDERLYING"
     partial_sale_rules_status: Literal["TEXT_ONLY"] = "TEXT_ONLY"
+    approved_at: datetime | None = None
+    superseded_at: datetime | None = None
+    purchase_timings: dict[UUID, PurchaseTiming] = field(default_factory=dict)
 
 
 @dataclass(frozen=True, slots=True)
@@ -56,6 +60,7 @@ class ReviewPriceLevel:
     value: Decimal
     effective_from: date
     source: Literal["ORIGINAL_PLAN", "MANAGEMENT"]
+    effective_until: date | None = None  # Exclusive day of the next effective change.
 
 
 @dataclass(frozen=True, slots=True)
