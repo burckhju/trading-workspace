@@ -76,7 +76,14 @@ class ProductResolver(Protocol):
 
 class BoundPlanResolver(Protocol):
     async def resolve(
-        self, workspace_id: UUID, trade_plan_id: UUID, trade_plan_version_id: UUID
+        self,
+        workspace_id: UUID,
+        trade_plan_id: UUID,
+        trade_plan_version_id: UUID,
+        *,
+        executed_at: datetime | None = None,
+        executed_on: date | None = None,
+        execution_timezone: str | None = None,
     ) -> BoundPlanPurchaseContext: ...
 
 
@@ -377,7 +384,12 @@ class TradePositionService:
 
         async with self._uow as uow:
             plan = await self._bound_plans.resolve(
-                workspace_id, trade_plan_id, trade_plan_version_id
+                workspace_id,
+                trade_plan_id,
+                trade_plan_version_id,
+                executed_at=executed_at,
+                executed_on=executed_on,
+                execution_timezone=execution_timezone,
             )
             if (
                 plan.workspace_id != workspace_id

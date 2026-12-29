@@ -291,3 +291,15 @@ it('retains replaced execution evidence without counting an additional marker an
   await userEvent.click(screen.getByText('Ersetzte Buchungen (1)'));
   expect(screen.getByText(/99 EUR/)).toBeVisible();
 });
+
+it('separates the retained version from an execution before its approval', () => {
+  const context = postTradeReviewContextFixture();
+  const buy = context.executions.find((entry) => entry.side === 'BUY' && entry.is_effective)!;
+  context.planning.purchase_timings = { [buy.execution_id]: 'BEFORE_APPROVAL' };
+  context.levels = [];
+  show(context);
+  expect(screen.getByText('Gespeicherte Planversion V1')).toBeVisible();
+  expect(screen.getByText('Planbezug ungeklärt. Der Kauf lag vor der Freigabe.')).toBeVisible();
+  expect(screen.getByText(context.planning.original!.thesis)).toBeVisible();
+  expect(screen.queryByText('Ursprüngliche Planversion V1')).not.toBeInTheDocument();
+});

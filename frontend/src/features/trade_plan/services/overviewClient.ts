@@ -1,3 +1,4 @@
+import type { PurchaseTiming } from './purchaseTiming';
 import { environment } from '../../../services/environment';
 import { requestJson } from '../../market/services/http';
 import type { TradePlanOriginType, TradePlanStatus } from '../types/api';
@@ -8,6 +9,7 @@ export interface PlanTradeOverview {
   trade_id: string;
   trade_plan_version_id: string | null;
   plan_version: number | null;
+  opening_plan_timing?: PurchaseTiming | null;
   product_id: string;
   product_name: string | null;
   product_isin: string | null;

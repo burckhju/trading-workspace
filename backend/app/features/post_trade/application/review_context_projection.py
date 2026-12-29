@@ -12,6 +12,7 @@ from app.features.post_trade.application.review_context_models import (
     ReviewPlanContext,
     ReviewPriceLevel,
 )
+from app.features.trade_plan.domain.purchase_time import PurchaseTiming
 from app.features.trade_position.domain.models import TradeManagementEvent
 from app.features.trade_position.domain.price_binding import PriceBinding
 
@@ -63,8 +64,15 @@ def price_levels(
 ) -> tuple[ReviewPriceLevel, ...]:
     result: list[ReviewPriceLevel] = []
     plan = planning.original
-    if planning.status == "AVAILABLE" and plan is not None:
-        day = plan.created_at.astimezone(ZoneInfo(CHART_TIMEZONE)).date()
+    # A single trade-wide overlay cannot express different windows for
+    # individual purchases. Keep the document and all management facts separate.
+    if (
+        planning.status == "AVAILABLE"
+        and plan is not None
+        and planning.approved_at is not None
+        and set(planning.purchase_timings.values()) == {PurchaseTiming.VALID_AT_EXECUTION}
+    ):
+        day = planning.approved_at.astimezone(ZoneInfo(CHART_TIMEZONE)).date()
         if planning.instrument_id is not None and known_plan_currency(planning):
             for key, label, value in (
                 ("entry", "Geplanter Einstieg", plan.entry.price),

@@ -22,6 +22,8 @@ class TradeManagementState:
     last_event_at: datetime | None = None
     stop_price_binding: PriceBinding | None = None
     target_price_binding: PriceBinding | None = None
+    stop_event_id: UUID | None = None
+    target_event_id: UUID | None = None
 
 
 class TradeManagementStateProjector:
@@ -47,13 +49,17 @@ class TradeManagementStateProjector:
             state = replace(state, last_event_at=event.effective_at)
             if event.event_type is TradeManagementEventType.STOP_CHANGED:
                 state = replace(
-                    state, stop_price=event.numeric_value, stop_price_binding=event.price_binding
+                    state,
+                    stop_price=event.numeric_value,
+                    stop_price_binding=event.price_binding,
+                    stop_event_id=event.id,
                 )
             elif event.event_type is TradeManagementEventType.TARGET_CHANGED:
                 state = replace(
                     state,
                     target_price=event.numeric_value,
                     target_price_binding=event.price_binding,
+                    target_event_id=event.id,
                 )
             elif event.event_type is TradeManagementEventType.THESIS_UPDATED:
                 state = replace(state, thesis=event.text_value)
