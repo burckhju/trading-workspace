@@ -319,20 +319,28 @@ class PositionQuotePreflightReader:
                 eligible = ()
                 reasons.append("NO_CONFIRMED_WARRANT_RULE")
             else:
+                # A historically recorded binding is not itself permission to
+                # acquire. Apply the same per-side veto as the rule consumer.
                 currencies = {
                     rule.price_binding.currency
                     for rule in subject.rules
-                    if rule.price_binding is not None
+                    if rule.binding_issue is None
+                    and rule.price_binding is not None
                     and rule.price_binding.basis is PriceBasis.WARRANT
                     and rule.price_binding.instrument_id == warrant.id
                 }
                 if not currencies:
                     eligible = ()
-                    reasons.append(
-                        "RULE_PRICE_BASIS_UNCONFIRMED"
-                        if any(rule.price_binding is None for rule in subject.rules)
-                        else "NO_CONFIRMED_WARRANT_RULE"
-                    )
+                    blockers = [
+                        rule.binding_issue
+                        for rule in subject.rules
+                        if rule.binding_issue
+                        and rule.price_binding is not None
+                        and rule.price_binding.basis is PriceBasis.WARRANT
+                    ]
+                    if any(rule.price_binding is None for rule in subject.rules):
+                        blockers.append("RULE_PRICE_BASIS_UNCONFIRMED")
+                    reasons.extend(blockers or ["NO_CONFIRMED_WARRANT_RULE"])
                 else:
                     had_routes = bool(eligible)
                     eligible = tuple(item for item in eligible if item.currency in currencies)

@@ -487,3 +487,133 @@ def test_local_cli_defaults_to_preview_and_does_not_print_exception_payloads(mon
         "outcome": "FAILED",
         "problem": "REVIEW_CALENDAR_IMPORT_FAILED",
     }
+
+
+def test_2027_original_days_have_explicit_closures_and_unknown_limited_universe():
+    rows = {r["session_date"]: r["status"] for r in owner.xstu_day_rows(2027)}
+    assert len(rows) == 365
+    for holiday in ("2027-01-01", "2027-03-26", "2027-03-29", "2027-05-01"):
+        assert rows[holiday] == "CLOSED"
+    for normal in ("2027-01-06", "2027-05-06", "2027-05-17", "2027-12-30"):
+        assert rows[normal] == "SESSION"
+    assert rows["2027-12-24"] == rows["2027-12-31"] == "UNKNOWN"
+    assert owner.XSTU_2027_DAY_SHA256 == (
+        "2c56aef711281052b2cc61d7ef0d20f4cbd377b831191ebec4672df2eb27c453"
+    )
+
+
+async def test_original_2027_preview_and_import_do_not_relabel_2026(
+    stored, local_original, monkeypatch
+):
+    sql, session = stored
+    raw = b"%PDF-1.4\nSynthetic second-year original\n"
+    monkeypatch.setattr(owner, "XSTU_2027_DAY_SHA256", hashlib.sha256(raw).hexdigest())
+    now = datetime(2026, 12, 28, 12, tzinfo=UTC)
+    original_2026 = await owner.import_xstu_day_calendar_original(
+        session, workspace_id=WORKSPACE, document=local_original, now=NOW, apply=True
+    )
+    sql.commit()
+    row = sql.scalar(select(ReviewCalendarModel))
+    old = (row.id, row.payload, row.fingerprint)
+    preview = await owner.import_xstu_day_calendar_original(
+        session, workspace_id=WORKSPACE, document=raw, now=now
+    )
+    assert preview["outcome"] == "READY_TO_IMPORT"
+    assert preview["coverage_start"] == "2027-01-01"
+    assert preview["provider_requests"] is False
+    assert len(list(sql.scalars(select(ReviewCalendarModel)))) == 1
+    imported = await owner.import_xstu_day_calendar_original(
+        session, workspace_id=WORKSPACE, document=raw, now=now, apply=True
+    )
+    sql.commit()
+    assert original_2026["source_version"] != imported["source_version"]
+    assert imported["outcome"] == "IMPORTED"
+    assert len(list(sql.scalars(select(ReviewCalendarModel)))) == 2
+    assert (row.id, row.payload, row.fingerprint) == old
+    reused = await owner.import_xstu_day_calendar_original(
+        session, workspace_id=WORKSPACE, document=raw, now=now, apply=True
+    )
+    assert reused["outcome"] == "ALREADY_AVAILABLE"
+
+
+async def test_2027_deadline_reader_combines_only_known_originals_and_counts_across_year(
+    monkeypatch,
+):
+    from app.features.position_monitoring.domain.product_deadline_days import (
+        calculate_product_day_deadline,
+    )
+
+    now = datetime(2026, 12, 28, 12, tzinfo=UTC)
+    listing, warrant = uuid4(), uuid4()
+    records = {}
+    for year, at in ((2026, NOW), (2027, now)):
+        version, _, _ = owner._xstu_spec(year)
+        content = f"Synthetic {year} calendar".encode()
+        monkeypatch.setattr(
+            owner,
+            "XSTU_DAY_SHA256" if year == 2026 else "XSTU_2027_DAY_SHA256",
+            hashlib.sha256(content).hexdigest(),
+        )
+        values = owner._xstu_payload(base64.b64encode(content).decode(), year)
+        records[version] = SimpleNamespace(
+            id=uuid4(),
+            venue_mic="XSTU",
+            source_version=version,
+            recorded_at=at,
+            payload=values,
+            fingerprint=fingerprint(values),
+        )
+
+    async def read(_session, *, workspace_id, source_version, known_at):
+        assert workspace_id == WORKSPACE
+        row = records.get(source_version)
+        return row if row and row.recorded_at <= known_at else None
+
+    monkeypatch.setattr(owner, "read_calendar", read)
+    session = SimpleNamespace(scalar=AsyncMock(return_value=listing))
+    args = dict(
+        workspace_id=WORKSPACE,
+        warrant_id=warrant,
+        listing_id=listing,
+        venue_mic="XSTU",
+        relevant_on=date(2027, 1, 15),
+    )
+    before = await owner.read_review_deadline_calendar(session, known_at=NOW, **args)
+    assert before.status == "MISSING"
+    calendar = await owner.read_review_deadline_calendar(session, known_at=now, **args)
+    assert calendar.coverage_start == date(2026, 1, 1)
+    assert calendar.coverage_end == date(2027, 12, 31)
+    assert calendar.recorded_at == now
+    assert len(calendar.days) == 730
+    calculation = calculate_product_day_deadline(
+        workspace_id=WORKSPACE,
+        warrant_id=warrant,
+        exit_listing_id=listing,
+        exit_venue_mic="XSTU",
+        maturity_on=date(2027, 1, 20),
+        last_trading_on=date(2027, 1, 15),
+        calendar=calendar,
+        event_at=now,
+    )
+    assert calculation.status == "AVAILABLE"
+    assert calculation.exit_session_date.year == 2026
+    assert calculation.exit_session_opens_at is None
+    assert calculation.rule_status == "B05_PARTIAL_B20_UNVERIFIED"
+    old_cal = await owner.read_review_deadline_calendar(
+        session, known_at=now, **(args | {"relevant_on": date(2026, 12, 30)})
+    )
+    assert len(old_cal.days) == 365
+    records.pop(owner.XSTU_DAY_VERSION)
+    only_2027 = await owner.read_review_deadline_calendar(session, known_at=now, **args)
+    assert only_2027.coverage_start == date(2027, 1, 1)
+    missing = calculate_product_day_deadline(
+        workspace_id=WORKSPACE,
+        warrant_id=warrant,
+        exit_listing_id=listing,
+        exit_venue_mic="XSTU",
+        maturity_on=date(2027, 1, 20),
+        last_trading_on=date(2027, 1, 15),
+        calendar=only_2027,
+        event_at=now,
+    )
+    assert missing.reasons == ("TWENTY_PRODUCT_SESSIONS_MISSING",)

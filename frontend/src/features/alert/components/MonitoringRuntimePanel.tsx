@@ -29,9 +29,38 @@ function runtimeLabel(value: MonitoringRuntimeStatusResponse): string {
     return 'Prüfung aktiv · Daten- oder Regelfehler im letzten Durchlauf';
   }
   if ((value.last_result.deferred_market_closed ?? 0) > 0) {
+    if (value.last_rule_checks?.some((check) => check.reason === 'WARRANT_TRADING_CLOSED'))
+      return 'Prüfung aktiv · Kursregeln bei geschlossenem Handel zurückgestellt';
     return 'Prüfung aktiv · Kursregeln am handelsfreien Tag zurückgestellt';
   }
   return 'Automatische Prüfung aktiv';
+}
+
+function ruleExplanation(check: Record<string, string | null>) {
+  if (check.intraday_order === 'STOP_AND_TARGET_ORDER_UNKNOWN')
+    return 'Stop und Ziel am selben Handelstag erreicht. Die Reihenfolge ist offen.';
+  if (check.reason?.startsWith('PLAN_PURCHASE_'))
+    return 'Die Freigabe dieser Planversion ist zum Kaufzeitpunkt nicht eindeutig belegt.';
+  switch (check.reason) {
+    case 'RULE_PRICE_BASIS_UNCONFIRMED':
+      return 'Für diese Schwelle fehlt die Bestätigung von Instrument und Währung.';
+    case 'PLAN_UNDERLYING_RULE_DIRECTION_UNSUPPORTED':
+    case 'MANAGEMENT_UNDERLYING_RULE_DIRECTION_UNSUPPORTED':
+      return check.underlying_direction === 'PUT'
+        ? 'Der Vergleich mit Tagestief und Tageshoch ist für einen PUT nicht freigegeben.'
+        : 'Die Optionsrichtung ist nicht eindeutig belegt.';
+    case 'WARRANT_TRADING_STATUS_UNCONFIRMED':
+      return 'Für diesen Geldkurs fehlt ein bestätigter offener Handel.';
+    case 'WARRANT_QUOTE_RETRY_PENDING':
+      return 'Der nächste reguläre Abruf steht noch aus. Der alte Kurs bleibt eine Bewertung.';
+    case 'RULE_CURRENCY_MISMATCH':
+      return 'Die bestätigte Regelwährung weicht von der Notierung ab.';
+    case 'WARRANT_TRADING_SUSPENDED':
+    case 'WARRANT_TRADING_HALTED':
+      return 'Der Handel ist unterbrochen.';
+    default:
+      return null;
+  }
 }
 
 const reviewCounts: [string, string][] = [
@@ -186,9 +215,9 @@ export function MonitoringRuntimePanel({ tradeId }: { tradeId?: string }) {
             : 'Laufstatus wird geladen…'}
       </p>
       <p className="mt-2 text-sm text-slate-400">
-        Stop-/Ziel-Regeln verwenden ihren bestätigten Instrument- und Währungsbezug.
-        Basiswert-Regeln verwenden abgeschlossene Tagesdaten; Optionsschein-Regeln den ausgewiesenen
-        Produktkurs. Regeln ohne bestätigten Kursbezug bleiben blockiert.
+        Stop-/Ziel-Regeln verwenden ihren bestätigten Instrument- und Währungsbezug. Für den
+        Basiswert zählen abgeschlossene Tagesdaten. Beim Optionsschein zählt ein gültiger Geldkurs
+        bei offenem Handel. Regeln ohne bestätigten Kursbezug bleiben blockiert.
       </p>
       {value && (
         <>
@@ -316,13 +345,38 @@ export function MonitoringRuntimePanel({ tradeId }: { tradeId?: string }) {
                     {check.status === 'AVAILABLE' || check.status === 'INDICATIVE'
                       ? `Geprüft · Beobachtet: ${check.observed_value ?? '—'}`
                       : check.status === 'DEFERRED'
-                        ? 'Nicht geprüft · Handelsfreier Tag'
+                        ? check.reason === 'WARRANT_TRADING_CLOSED'
+                          ? 'Nicht geprüft · Handel geschlossen'
+                          : 'Nicht geprüft · Handelsfreier Tag'
                         : 'Nicht geprüft'}
                   </p>
-                  <p className="text-xs text-slate-400">
-                    {check.reason} · {check.provider ?? 'Quelle nicht verfügbar'} ·{' '}
-                    {check.price_type ?? '—'}
-                  </p>
+                  {ruleExplanation(check) && (
+                    <p className="mt-1 text-sm text-amber-200">{ruleExplanation(check)}</p>
+                  )}
+                  <details className="mt-2 break-words text-xs text-slate-400">
+                    <summary className="cursor-pointer">Herkunft und Prüfgrund</summary>
+                    <p>
+                      {check.reason} · {check.provider ?? 'Quelle nicht verfügbar'} ·{' '}
+                      {check.price_type ?? '—'}
+                    </p>
+                    {check.management_event_id && (
+                      <p>Wirksame Änderung · {check.management_event_id}</p>
+                    )}
+                    {check.plan_version_id && (
+                      <p>
+                        Planversion · {check.plan_version_id} ·{' '}
+                        {check.plan_purchase_timing ?? 'Zeitbezug offen'}
+                      </p>
+                    )}
+                    {check.plan_basis && (
+                      <p>
+                        Ursprünglicher Planbezug · {check.plan_basis} · {check.plan_instrument_id} ·{' '}
+                        {check.plan_currency}
+                      </p>
+                    )}
+                    {check.instrument_id && <p>Regelinstrument · {check.instrument_id}</p>}
+                    {check.observed_at && <p>Quellzeit · {check.observed_at}</p>}
+                  </details>
                   {(check.status === 'AVAILABLE' || check.status === 'INDICATIVE') &&
                     check.warning && (
                       <p className="text-xs text-amber-300">Indikative Prüfung: {check.warning}</p>

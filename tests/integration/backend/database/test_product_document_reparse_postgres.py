@@ -46,14 +46,14 @@ async def post(client, path, payload):
     return response.json()
 
 
-async def open_position(client):
+async def open_position(client, *, issuer_name="BNP Paribas"):
     response = await client.get("/api/v1/market-reference-data/trading-venues")
     assert response.status_code == 200, response.text
     venue = next(row for row in response.json()["items"] if row["mic"] == "XETR")
     issuer = await post(
         client,
         "/api/v1/market-reference-data/issuers",
-        {"legal_name": "BNP Paribas", "display_name": "Synthetic parser upgrade issuer"},
+        {"legal_name": issuer_name, "display_name": "Synthetic parser upgrade issuer"},
     )
     underlying = await post(
         client,
@@ -208,7 +208,7 @@ def test_readiness_reparses_saved_original_once_without_changing_budget_or_histo
                 assert old == before[DOCUMENTS][0]
                 assert old["facts"] == legacy_facts
                 assert current["revision_number"] == 2
-                assert current["parser_version"] == PARSER_VERSION == "current-product-document-v5"
+                assert current["parser_version"] == PARSER_VERSION == "current-product-document-v6"
                 assert current["id"] != old["id"]
                 assert current["recorded_at"] > old["recorded_at"]
                 changed = {"id", "revision_number", "recorded_at", "parser_version", "facts"}
@@ -239,6 +239,140 @@ def test_readiness_reparses_saved_original_once_without_changing_budget_or_histo
                 # times and the old partial outcome / next network-attempt budget.
                 await first.prepare_for_review(**arguments)
                 assert await _state(engine) == after
+        finally:
+            await engine.dispose()
+
+    asyncio.run(exercise())
+
+
+@pytest.mark.parametrize(
+    "issuer_name",
+    [
+        "DZ BANK AG",
+        "J.P. Morgan SE",
+        "Vontobel Financial Products GmbH",
+        "Morgan Stanley & Co. International plc",
+    ],
+)
+def test_known_issuer_acquires_exact_original_once_preserving_economic_history(
+    quote_database, monkeypatch, issuer_name
+):
+    """Existing readiness owner, exact request, real readback, no network."""
+    from unittest.mock import AsyncMock
+
+    import httpx
+
+    from app.features.product.service import review_acquisition
+    from app.providers.product_review_documents import kid_fetch_url
+
+    _migrate(quote_database, "head")
+    source = kid_fetch_url(issuer_name, ISIN)
+    original = synthetic_kid_pdf(
+        f"Basisinformationsblatt\nProdukt: Optionsschein: Basiswert SYNTHETIC AG\n"
+        f"WKN / ISIN: TEST12 / {ISIN}\n"
+        "Hersteller / Emittent des Produkts: DZ BANK AG synthetic fixture\n"
+        f"Laufzeit: Dieses Produkt hat eine feste Laufzeit und wird am {PAYMENT:%d.%m.%Y} "
+        "(Rückzahlungstermin) fällig.\n"
+        f"Basiswert Aktie der SYNTHETIC AG (ISIN: {UNDERLYING_ISIN}) "
+        "Maßgebliche Börse Euronext Paris\n"
+        "Basiswertwährung Euro (EUR) Produktwährung Euro (EUR)\n"
+        f"Ausübungsfrist Vom 28.09.2026 bis zum {END:%d.%m.%Y}\n"
+        "Bezugsverhältnis 0,10 Basispreis 100,00 EUR\n"
+        "Optionsscheintyp Call (auf steigende Kurse setzend)"
+    )
+    if issuer_name == "J.P. Morgan SE":
+        original = synthetic_kid_pdf(
+            f"Basisinformationsblatt\nName des Produkts Call Optionsschein\n"
+            f"Produktkennnummern ISIN: {ISIN} | WKN: TEST12\n"
+            "PRIIP-Hersteller J.P. Morgan SE\n"
+            "Ausübungszeitraum vom 26. August 2026 bis zum 16. Mai 2031 Referenzpreis\n"
+            f"Basiswert Stammaktien der SYNTHETIC AG (ISIN: {UNDERLYING_ISIN}; "
+            "Bloomberg: SYN Equity) Referenzstelle New York Stock Exchange\n"
+            f"Rückzahlungstermin {PAYMENT:%d.%m.%Y}\n"
+            "Währung des Produkts Euro (EUR) Kursnotierung Stücknotiz"
+        )
+
+    elif issuer_name.startswith("Vontobel"):
+        original = synthetic_kid_pdf(
+            f"Basisinformationsblatt\nProdukt\nOptionsschein auf SYNTHETIC AG\n"
+            f"ISIN: {ISIN} / WKN: TEST12\n"
+            "Emittent: Vontobel Financial Products GmbH, synthetic fixture\n"
+            "Produkt\nWährung des Pr odukts EUR\nBewertungstag 16. Mai 2031\n"
+            "Optionstyp Call\nRückzahlungstermin 5 Bankgeschäftstage nach dem Ausübungstag\n"
+            f"Basiswert\nSYNTHETIC AG\nTyp Namenaktie\nISIN {UNDERLYING_ISIN}\n"
+            "Währung EUR\nReferenzbörse XETRA\nBezugsverhältnis 0,1\nBasispreis EUR 100,00"
+        )
+    elif issuer_name.startswith("Morgan Stanley"):
+        original = synthetic_kid_pdf(
+            f"Basisinformationsblatt\nName des Produkts Call Optionsschein\n"
+            f"Produktkennnummern ISIN: {ISIN} | WKN: TEST12\n"
+            "PRIIP-Hersteller Morgan Stanley & Co. International plc\n"
+            f"Das Produkt hat eine feste Laufzeit und wird am {PAYMENT:%d.%m.%Y} fällig.\n"
+            f"Basiswert Stammaktien der SYNTHETIC AG (ISIN: {UNDERLYING_ISIN}; "
+            "Bloomberg: SYN Equity; RIC: SYN.DE) Referenzstelle Xetra\n"
+            f"Assetklasse Aktien Bewertungstag (1) {END:%d.%m.%Y} (endgültiger Bewertungstag)\n"
+            "Währung des Produkts Euro (EUR) Kursnotierung Stücknotiz"
+        )
+
+    requests = []
+    real_client = httpx.AsyncClient
+
+    def intercept(request):
+        assert str(request.url) == source
+        requests.append(request)
+        return httpx.Response(200, content=original)
+
+    def client_factory(**kwargs):
+        return real_client(transport=httpx.MockTransport(intercept), **kwargs)
+
+    monkeypatch.setattr(review_acquisition, "acquire_nyse_calendar", AsyncMock())
+    monkeypatch.setattr(review_acquisition, "acquire_xstu_day_calendar", AsyncMock())
+
+    async def exercise():
+        engine = engine_for(quote_database)
+        try:
+            async with _client(quote_database) as (client, database):
+                product, capture, terms = await open_position(client, issuer_name=issuer_name)
+                before = await _state(engine)
+                arguments = {
+                    "workspace_id": UUID(WORKSPACE),
+                    "trade_id": UUID(capture["trade"]["id"]),
+                    "position_id": UUID(capture["position"]["id"]),
+                }
+                readiness = ProductReviewReadiness(database)
+                with monkeypatch.context() as scoped:
+                    scoped.setattr(review_acquisition.httpx, "AsyncClient", client_factory)
+                    await readiness.prepare_for_review(**arguments)
+                after = await _state(engine)
+                assert {k: v for k, v in after.items() if k not in {DOCUMENTS, BUDGET}} == {
+                    k: v for k, v in before.items() if k not in {DOCUMENTS, BUDGET}
+                }
+                assert len(after[DOCUMENTS]) == len(after[BUDGET]) == 1
+                recorded = after[DOCUMENTS][0]
+                assert recorded["source_reference"] == source
+                assert recorded["document_sha256"] == hashlib.sha256(original).hexdigest()
+                facts = recorded["facts"]
+                assert facts["product_end_on"] == END.isoformat()
+                if issuer_name.startswith("Vontobel"):
+                    assert facts["payment_on"] is None
+                    assert facts["current_terms_date_role"] is None
+                    assert "PRODUCT_DOCUMENT_CURRENT_TERMS_MISMATCH" in facts["issues"]
+                else:
+                    assert facts["payment_on"] == PAYMENT.isoformat()
+                    assert facts["current_terms_date_role"] == "PAYMENT"
+                assert facts["last_trading_on"] is None
+                assert facts["unit"] == (
+                    "CURRENCY_PER_WARRANT"
+                    if issuer_name.startswith(("J.P. Morgan", "Morgan Stanley"))
+                    else None
+                )
+                fetched_terms = await client.get(f"/api/v1/warrants/{product['id']}/terms")
+                assert fetched_terms.json() == terms
+                with monkeypatch.context() as scoped:
+                    scoped.setattr(review_acquisition.httpx, "AsyncClient", client_factory)
+                    await readiness.prepare_for_review(**arguments)
+                assert await _state(engine) == after
+                assert len(requests) == 1
         finally:
             await engine.dispose()
 

@@ -71,6 +71,30 @@ Bereits übergebene externe Aufrufe und tatsächlich bestätigte Zustellungen
 werden wahrheitsgemäß historisiert. Die unten stehende historische V1-Sequenz
 bleibt für die bisherigen Regeltypen erhalten.
 
+### B04 bei einer Datenlücke
+
+Nur ein qualifizierter Befund `LOSS` darf eine Zustellung anlegen. Wird der
+Versand während einer Datenlücke aktiviert, wartet die offene Episode auf die
+nächste bestätigte Verlustbewertung. Auch ein bereits vorgemerkter Versand
+bleibt bei deaktivierter Überwachung (`B04_DELIVERY_DISABLED`) oder fehlendem
+Nachweis (`B04_INPUTS_UNAVAILABLE`) ohne Transportversuch auf `PENDING`.
+
+Vor jedem Versuch prüft der Dienst unter der bestehenden Trade-Sperre die
+Episode und den letzten Befund. Dafür liest er Kurs, Kalender, Maßstab und
+Kaufbasis erneut aus dem gespeicherten Bestand. Das Alter des Original-BID
+darf weiterhin höchstens 900 Sekunden betragen. Der OPEN-Beleg gilt genau für
+den Bewertungszeitpunkt. Später eingetroffene Widersprüche, Abruflücken oder
+veränderte Belege erfordern eine neue reguläre Prüfung. Die reine Lesezeit des
+Produktmaßstabs erzeugt keine neue Bewertung. Bleibt der Verlust anschließend
+bestätigt, verwendet der Dienst denselben ausstehenden Eintrag.
+
+Der produktive B58-Katalog bleibt leer. Für die Freigabe fehlt weiterhin eine
+berechtigte, belegte Quelle mit passendem Instrument und Handelsplatz, eigener
+BID-Zeit und zeitlich eindeutigem Instrumentstatus. Die indikative V2-Anzeige
+bleibt unabhängig.
+
+## Zustellversuche
+
 Die persistente Delivery-Sequenz lautet:
 
 1. Alert/Rule-State committen.

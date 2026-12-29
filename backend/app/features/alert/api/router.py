@@ -3,13 +3,15 @@ from uuid import UUID
 
 from fastapi import APIRouter, Depends
 
-from app.features.alert.api.dependencies import get_alert_read_repository
+from app.features.alert.api.dependencies import get_alert_reaction_service
 from app.features.alert.api.dtos import (
     AlertResponse,
     DeliveryAttemptResponse,
     NotificationResponse,
+    ReactionRequest,
 )
-from app.features.alert.persistence.read_repository import SqlAlchemyAlertReadRepository
+from app.features.alert.domain.models import AlertReaction
+from app.features.alert.service.reactions import AlertReactionService
 from app.features.alert.service.read_models import AlertView
 
 router = APIRouter(prefix="/api/v1/alerts", tags=["alerts"])
@@ -33,6 +35,8 @@ def _response(value: AlertView) -> AlertResponse:
         price_context=value.price_context,
         invalidated_at=value.invalidated_at,
         invalidation_reason=value.invalidation_reason,
+        can_react=value.can_react,
+        reactions=value.reactions,
         notifications=[
             NotificationResponse(
                 id=notification.id,
@@ -62,10 +66,21 @@ def _response(value: AlertView) -> AlertResponse:
 async def list_trade_alerts(
     trade_id: UUID,
     repository: Annotated[
-        SqlAlchemyAlertReadRepository,
-        Depends(get_alert_read_repository),
+        AlertReactionService,
+        Depends(get_alert_reaction_service),
     ],
 ) -> list[AlertResponse]:
     """Return persisted alerts and channel-neutral delivery state for one trade."""
 
     return [_response(item) for item in await repository.list_for_trade(trade_id)]
+
+
+@router.post("/trades/{trade_id}/{alert_id}/reactions", response_model=AlertReaction)
+async def record_reaction(
+    trade_id: UUID,
+    alert_id: UUID,
+    request: ReactionRequest,
+    service: Annotated[AlertReactionService, Depends(get_alert_reaction_service)],
+) -> AlertReaction:
+    """Store an explicit reaction, preserving the original timestamp on replay."""
+    return await service.record(trade_id, alert_id, request.kind)

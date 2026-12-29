@@ -193,29 +193,9 @@ class HebeltraderLossService:
                             "quote_acquisition": {"usable": False, "reason": acquisition_reason},
                         },
                     )
-                route, saved = inputs.saved.route, inputs.saved
-                status = None
-                if route is not None and saved.provider is not None:
-                    isin = inputs.material["warrant_isin"]
-                    if isin:
-                        status = await MarketStatusReader(snapshot).read(
-                            route=StatusRouteBinding(
-                                workspace_id,
-                                inputs.product_id,
-                                route.warrant_listing_id,
-                                saved.provider,
-                                route.identity_key,
-                                isin,
-                                route.venue_mic,
-                            ),
-                            event_at=evaluated_at,
-                            known_at=evaluated_at,
-                        )
-                source = self._sources.qualify(saved, status)
-                inputs.material["status_observations"] = (
-                    JSON_VALUE.dump_python(asdict(status), mode="json") if status else None
+                source_problems = await self.source_problems(
+                    snapshot, inputs, evaluated_at=evaluated_at, known_at=evaluated_at
                 )
-                inputs.material["source_qualification"] = asdict(source)
                 previous = await latest_assessment(snapshot, workspace_id, position_id)
                 latest_qualified = await snapshot.scalar(
                     select(Assessment)
@@ -228,7 +208,7 @@ class HebeltraderLossService:
                     .order_by(Assessment.bid_at.desc(), Assessment.recorded_at.desc())
                     .limit(1)
                 )
-                decision = self._decision(inputs, source.reasons, latest_qualified)
+                decision = self._decision(inputs, source_problems, latest_qualified)
                 fingerprint = self._input_fingerprint(inputs, decision)
                 # Snapshot objects remain scalar facts; all commands use the
                 # locked outer transaction and preserve historical input JSON.
@@ -246,6 +226,40 @@ class HebeltraderLossService:
         except Exception:
             await self._session.rollback()
             raise
+
+    async def source_problems(
+        self,
+        snapshot: AsyncSession,
+        inputs: LossInputs,
+        *,
+        evaluated_at: datetime,
+        known_at: datetime,
+    ) -> tuple[str, ...]:
+        """Bind the OPEN point to evaluation time, including late evidence at dispatch."""
+        route, saved = inputs.saved.route, inputs.saved
+        status = None
+        if route is not None and saved.provider is not None:
+            isin = inputs.material["warrant_isin"]
+            if isin:
+                status = await MarketStatusReader(snapshot).read(
+                    route=StatusRouteBinding(
+                        inputs.workspace_id,
+                        inputs.product_id,
+                        route.warrant_listing_id,
+                        saved.provider,
+                        route.identity_key,
+                        isin,
+                        route.venue_mic,
+                    ),
+                    event_at=evaluated_at,
+                    known_at=known_at,
+                )
+        source = self._sources.qualify(saved, status)
+        inputs.material["status_observations"] = (
+            JSON_VALUE.dump_python(asdict(status), mode="json") if status else None
+        )
+        inputs.material["source_qualification"] = asdict(source)
+        return source.reasons
 
     @staticmethod
     def _decision(
@@ -284,6 +298,11 @@ class HebeltraderLossService:
         material = inputs.material
         status = material["status_observations"]
         scale = material["product_scale"]
+        # Product's read fingerprint includes known_at. Keep it in the ledger,
+        # but identify the decision by the actual revision, source and manifest.
+        if scale is not None and scale.get("evidence") is not None:
+            evidence = {k: v for k, v in scale["evidence"].items() if k != "fingerprint"}
+            scale = {**scale, "evidence": evidence}
         # No reading clock or growing age enters the identity. A fresh/stale,
         # calendar, source, correction or status transition still changes it.
         return _fingerprint(
@@ -444,7 +463,9 @@ class HebeltraderLossService:
                 ),
             )
         notification_created = False
-        if active is not None and active.closed_at is None and notifications_enabled:
+        # Enabling transport during a gap must not turn a prior episode into
+        # a newly qualified alert. A subsequent LOSS reuses its original ID.
+        if decision.outcome == "LOSS" and active is not None and notifications_enabled:
             notification_created = await self._ensure_notification(active, inputs, now)
         await session.commit()
         return LossEvaluationResult(

@@ -43,6 +43,15 @@ QuoteResult = MarketDataResult[WarrantQuoteSnapshot | None]
 _RESULT = TypeAdapter(QuoteResult)
 
 
+def _bid_time(quote: WarrantQuoteSnapshot) -> datetime | None:
+    if quote.bid is None:
+        return None
+    if quote.original_evidence is not None:
+        side = quote.original_evidence.bid
+        return side.observed_at if side is not None else None
+    return quote.observed_at
+
+
 class RetainedWarrantQuoteProvider:
     """Keep successful data indefinitely; revalidate the current route on every read.
 
@@ -198,11 +207,39 @@ class RetainedWarrantQuoteProvider:
                 else None
             )
             reason = error or self._invalid_reason(result, request, identity)
+            historical_side_sample = False
             if reason is None and result is not None:
                 assert result.data is not None
                 if previous is not None and previous.data is not None:
                     old_at, new_at = previous.data.observed_at, result.data.observed_at
-                    if (old_at is not None and (new_at is None or new_at < old_at)) or (
+                    old_bid = _bid_time(previous.data)
+                    new_bid = _bid_time(result.data)
+                    if old_bid and new_bid and new_bid < old_bid:
+                        # Keep a valid side observation in the immutable sample
+                        # journal, without replacing the newer current BID.
+                        historical_side_sample = result.data.original_evidence is not None
+                        reason = "WARRANT_QUOTE_OLDER_THAN_LAST_SUCCESS"
+                    elif (
+                        row is not None
+                        and (
+                            row.last_refresh_error is not None
+                            or previous.data.trading_status == "CLOSED"
+                        )
+                        and old_bid is not None
+                        and result.data.bid is not None
+                        and (new_bid is None or new_bid == old_bid)
+                        # A separately evidenced CLOSED point remains a
+                        # legitimate saved valuation. It cannot reopen a rule.
+                        and not (
+                            result.data.trading_status == "CLOSED"
+                            and result.data.original_market_status is not None
+                            and result.data.original_market_status.observed_at > old_bid
+                        )
+                    ):
+                        # An HTTP success with the same original BID is still
+                        # the pre-outage observation, even on a cache miss.
+                        reason = row.last_refresh_error or "WARRANT_NEW_BID_REQUIRED"
+                    elif (old_at is not None and (new_at is None or new_at < old_at)) or (
                         result.retrieved_at < previous.retrieved_at
                     ):
                         reason = "WARRANT_QUOTE_OLDER_THAN_LAST_SUCCESS"
@@ -266,7 +303,7 @@ class RetainedWarrantQuoteProvider:
                 provider=self._name.value,
                 identity=identity,
                 result=result,
-                reason=reason,
+                reason=None if historical_side_sample else reason,
                 captured_at=self._capture_clock(),
             )
             await session.commit()

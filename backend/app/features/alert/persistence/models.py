@@ -68,3 +68,19 @@ class AlertModel(Base):
     invalidated_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
     invalidation_reason: Mapped[str | None] = mapped_column(String(100), nullable=True)
     resolved_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
+
+
+class AlertReactionModel(Base):
+    """One explicit fact per actor, logical alert and reaction. No status mutation."""
+
+    __tablename__ = "alert_reactions"
+    __table_args__ = (
+        ForeignKeyConstraint(["alert_id"], ["alerts.id"], ondelete="RESTRICT"),
+        CheckConstraint("kind IN ('SEEN', 'DECLINED')", name="reaction_kind"),
+        CheckConstraint("length(trim(actor_id)) > 0", name="reaction_actor"),
+    )
+
+    alert_id: Mapped[UUID] = mapped_column(Uuid(), primary_key=True)
+    actor_id: Mapped[str] = mapped_column(String(200), primary_key=True)
+    kind: Mapped[str] = mapped_column(String(12), primary_key=True)
+    recorded_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), nullable=False)

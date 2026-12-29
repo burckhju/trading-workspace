@@ -13,6 +13,7 @@ from app.core.config import Settings
 from app.features.notification.domain.models import DeliveryResult, DeliveryStatus
 from app.features.position_monitoring import bootstrap
 from app.features.position_monitoring.service import runtime as runtime_module
+from app.features.position_monitoring.service.hebeltrader_b58_sources import B58SourceRegistry
 from app.features.position_monitoring.service.hebeltrader_loss_runtime import (
     LossRunResult,
 )
@@ -85,6 +86,7 @@ def composed_fixture(monkeypatch, *, delivery):
     database = SimpleNamespace(session_context=session_context)
     cleanup = AsyncMock(return_value=0)
     stores = []
+    sources = B58SourceRegistry() if delivery else None
 
     def store(
         selected_database,
@@ -92,8 +94,10 @@ def composed_fixture(monkeypatch, *, delivery):
         review_delivery_enabled,
         deadline_delivery_enabled=False,
         review_scope="DISABLED",
+        loss_sources=None,
     ):
         assert selected_database is database
+        assert loss_sources is (sources if review_delivery_enabled else None)
         stores.append((review_delivery_enabled, deadline_delivery_enabled, review_scope))
         return SimpleNamespace(suppress_terminal_review_notifications=cleanup)
 
@@ -120,12 +124,13 @@ def composed_fixture(monkeypatch, *, delivery):
         )
     )
     loss = SimpleNamespace(
+        delivery_sources=sources,
         run=AsyncMock(
             return_value=LossRunResult(
                 positions_evaluated=1,
                 notifications_created=1 if delivery else 0,
             )
-        )
+        ),
     )
     runtime = runtime_module.PositionMonitoringRuntimeService(
         database=database,

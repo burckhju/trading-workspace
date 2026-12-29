@@ -203,20 +203,27 @@ async def test_selected_gettex_retains_history_across_restart_and_reports_error(
         payload = session.scalar(select(WarrantQuoteObservationModel)).payload
         assert payload["data"]["refresh_error"] is None
         assert payload["data"]["retained"] is False
-    # A subsequent successful refresh replaces the old observation normally.
-    c.provider.get_warrant_listing_quote.return_value = replace(
+    # A changed number and a Monday receipt cannot prove a new Friday BID.
+    recovered = RetainedWarrantQuoteProvider(c.database, c.provider, PROVIDER)
+    same_time = replace(
         c.result,
-        retrieved_at=FRIDAY + timedelta(minutes=5),
-        data=replace(c.result.data, bid=Decimal("0.040")),
+        retrieved_at=MONDAY,
+        data=replace(c.result.data, bid=Decimal("0.040"), assessed_at=MONDAY),
     )
-    # Keep source assessment and retrieval times internally consistent.
-    new = c.provider.get_warrant_listing_quote.return_value
+    c.provider.get_warrant_listing_quote.return_value = same_time
+    still_old = await recovered.get_warrant_listing_quote(c.request)
+    assert still_old.data.bid == Decimal("0.030")
+    assert still_old.data.observed_at == FRIDAY and still_old.data.retained
+    assert still_old.data.refresh_error == ERROR
+
+    # A distinct original in the delayed feed replaces the retained valuation.
+    # This alone does not establish an OPEN trading status.
+    observed = MONDAY - timedelta(seconds=same_time.data.feed_delay_seconds)
     c.provider.get_warrant_listing_quote.return_value = replace(
-        new, data=replace(new.data, assessed_at=new.retrieved_at)
+        same_time, data=replace(same_time.data, observed_at=observed)
     )
-    latest = await RetainedWarrantQuoteProvider(
-        c.database, c.provider, PROVIDER
-    ).get_warrant_listing_quote(c.request)
+    latest = await recovered.get_warrant_listing_quote(c.request)
+    assert latest.data.observed_at == observed and latest.data.trading_status == "UNKNOWN"
     assert latest.data.bid == Decimal("0.040")
     assert latest.data.refresh_error is None and latest.data.retained is False
 

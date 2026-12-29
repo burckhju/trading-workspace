@@ -24,9 +24,11 @@ from app.features.notification.persistence.models import (
 )
 from app.features.notification.service.durable_delivery import PendingNotificationCursor
 from app.features.notification.service.hebeltrader_lifecycle import (
+    LOSS_AND_REVIEW_ALERT_TYPES,
     POSITION_GUARDED_ALERT_TYPES,
     POSITION_REVIEW_ALERT_TYPES,
     POSITION_SUPPRESSION_CODES,
+    PRICE_RULE_ALERT_TYPES,
     REVIEW_SUPPRESSION_CODES,
     suppress_position_notification,
 )
@@ -37,6 +39,7 @@ from app.features.position_monitoring.domain.indicative_policy import (
 from app.features.position_monitoring.domain.product_deadline_review import (
     RULE_SCOPE as DEADLINE_SCOPE,
 )
+from app.features.position_monitoring.service.hebeltrader_b58_sources import B58SourceRegistry
 from app.features.trade_position.domain.projector import PositionProjector
 from app.features.trade_position.persistence.models import TradeModel
 from app.features.trade_position.persistence.repositories import (
@@ -55,12 +58,14 @@ class SqlAlchemyDurableNotificationDeliveryStore:
         review_delivery_enabled: bool = True,
         deadline_delivery_enabled: bool = False,
         review_scope: ReviewActivationScope = "DISABLED",
+        loss_sources: B58SourceRegistry | None = None,
     ) -> None:
         review_policy(review_scope)  # Unknown configuration must never authorize a send.
         self._database = database
         self._review_delivery_enabled = review_delivery_enabled
         self._deadline_delivery_enabled = deadline_delivery_enabled
         self._review_scope = review_scope
+        self._loss_sources = loss_sources
 
     async def suppress_terminal_review_notifications(
         self, *, now: datetime, page_size: int = 100
@@ -186,7 +191,7 @@ class SqlAlchemyDurableNotificationDeliveryStore:
                 or_(
                     # Position notices need a durable suppression reason when the
                     # alert was resolved/invalidated or its trade cancelled.
-                    AlertModel.alert_type.in_(POSITION_GUARDED_ALERT_TYPES),
+                    AlertModel.alert_type.in_(LOSS_AND_REVIEW_ALERT_TYPES),
                     and_(
                         AlertModel.status != "INVALIDATED",
                         TradeModel.cancelled_at.is_(None),
@@ -229,7 +234,16 @@ class SqlAlchemyDurableNotificationDeliveryStore:
                 select(AlertModel).where(AlertModel.id == model.alert_id).with_for_update()
             )
             alert_status = alert_model.status if alert_model is not None else None
-            if alert_model is not None and alert_model.alert_type in POSITION_GUARDED_ALERT_TYPES:
+            # Preserve the existing legacy invalidation and cancellation contracts.
+            price_rule = (
+                alert_model is not None
+                and alert_model.alert_type in PRICE_RULE_ALERT_TYPES
+                and alert_status != "INVALIDATED"
+                and (trade_model is None or trade_model.cancelled_at is None)
+            )
+            if alert_model is not None and (
+                alert_model.alert_type in LOSS_AND_REVIEW_ALERT_TYPES or price_rule
+            ):
                 terminal = await self._prepare_position_terminal(
                     session,
                     model=model,
@@ -409,7 +423,11 @@ class SqlAlchemyDurableNotificationDeliveryStore:
                 ),
             )
 
-        prefix = "B04" if alert.alert_type == AlertType.HEBELTRADER_B04_LOSS.value else "REVIEW"
+        prefix = "REVIEW"
+        if alert.alert_type == AlertType.HEBELTRADER_B04_LOSS.value:
+            prefix = "B04"
+        elif alert.alert_type in PRICE_RULE_ALERT_TYPES:
+            prefix = "RULE"
         reason: str | None = None
         if alert.status != "OPEN":
             reason = f"{prefix}_ALERT_{alert.status}"
@@ -431,6 +449,25 @@ class SqlAlchemyDurableNotificationDeliveryStore:
             if position.open_quantity <= 0:
                 reason = f"{prefix}_POSITION_CLOSED"
         if (
+            reason is None
+            and trade is not None
+            and alert.alert_type == AlertType.HEBELTRADER_B04_LOSS.value
+        ):
+            from app.features.position_monitoring.service.hebeltrader_loss_delivery import (
+                loss_delivery_problem,
+            )
+
+            reason = await loss_delivery_problem(
+                session,
+                sources=self._loss_sources,
+                workspace_id=trade.workspace_id,
+                trade_id=trade.id,
+                position_id=alert.position_id,
+                alert_id=alert.id,
+                price_context=alert.price_context,
+                known_at=now,
+            )
+        elif (
             reason is None
             and trade is not None
             and self._is_deadline(alert)
@@ -476,6 +513,8 @@ class SqlAlchemyDurableNotificationDeliveryStore:
                 known_at=now,
             )
         if reason in {
+            "B04_DELIVERY_DISABLED",
+            "B04_INPUTS_UNAVAILABLE",
             "REVIEW_DEADLINE_INPUTS_UNAVAILABLE",
             "REVIEW_INDICATIVE_INPUTS_UNAVAILABLE",
             "REVIEW_INDICATIVE_CONDITION_NOT_CURRENT",
@@ -488,7 +527,7 @@ class SqlAlchemyDurableNotificationDeliveryStore:
                     status=DeliveryStatus.FAILED,
                     retryable=True,
                     error_code=reason,
-                    error_message="Current review premises unavailable; notice stays pending",
+                    error_message="Current premises unavailable; notice stays pending",
                 ),
             )
         if reason is None:

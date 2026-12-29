@@ -181,7 +181,7 @@ async def test_monitoring_rule_processor_commits_success_and_rolls_back_failure(
     session.rollback = AsyncMock()
     processor = SqlAlchemyMonitoringRuleProcessor(session)
 
-    expected = object()
+    expected = SimpleNamespace(alert=None)
     processor._service = SimpleNamespace(evaluate=AsyncMock(return_value=expected))
     kwargs = {
         "position_id": uuid4(),
@@ -190,7 +190,10 @@ async def test_monitoring_rule_processor_commits_success_and_rolls_back_failure(
         "observation": MagicMock(),
     }
 
+    session.scalar = AsyncMock(return_value=kwargs["trade_id"])
     assert await processor.process(**kwargs) is expected
+    session.scalar.assert_awaited_once()
+    processor._service.evaluate.assert_awaited_once_with(**kwargs)
     session.commit.assert_awaited_once_with()
     session.rollback.assert_not_awaited()
 
@@ -198,6 +201,15 @@ async def test_monitoring_rule_processor_commits_success_and_rolls_back_failure(
     with pytest.raises(RuntimeError, match="boom"):
         await processor.process(**kwargs)
     session.rollback.assert_awaited_once_with()
+
+    # A full sale between the snapshot and the lock prevents another transition.
+    processor._service.evaluate.reset_mock()
+    session.scalar.return_value = None
+    with pytest.raises(ValueError, match="MONITORING_POSITION_NO_LONGER_OPEN"):
+        await processor.process(**kwargs)
+    processor._service.evaluate.assert_not_awaited()
+    session.commit.assert_awaited_once_with()
+    assert session.rollback.await_count == 2
 
 
 async def test_provider_metrics_increment_snapshot_and_reject_negative_values() -> None:
