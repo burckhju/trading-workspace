@@ -46,6 +46,8 @@ describe('MarketDataRefreshPanel', () => {
       'EODHD_QUOTA_DAY_STALE',
       'EODHD_QUOTA_EXTRA_INVALID',
       'EODHD_QUOTA_EXTRA_PRESENT',
+      'EODHD_DAILY_LIMIT_REACHED',
+      'EODHD_QUOTA_CHECK_EXPIRED',
       'VONTOBEL_ACTIVE_LISTING_REQUIRED',
       'VONTOBEL_VERIFIED_SPREAD_REQUIRED',
       'GETTEX_DISCOVERY_NO_MATCH',
@@ -65,6 +67,8 @@ describe('MarketDataRefreshPanel', () => {
     expect(await screen.findByText(/Verbrauch eines früheren Tages/)).toBeInTheDocument();
     expect(screen.getByText(/Stand zugekaufter Abrufe/)).toBeInTheDocument();
     expect(screen.getByText(/meldet Zusatzguthaben/)).toBeInTheDocument();
+    expect(screen.getByText(/HTTP 402/)).toBeInTheDocument();
+    expect(screen.getByText(/Kontonachweis ist während/)).toBeInTheDocument();
     expect(screen.getByText(/Für Vontobel fehlt eine aktive Notierung/)).toBeInTheDocument();
     expect(screen.getByText(/Vontobel-Briefkurs/)).toBeInTheDocument();
     expect(screen.getByText(/Beide gettex-Dateien/)).toBeInTheDocument();
@@ -110,6 +114,7 @@ describe('MarketDataRefreshPanel', () => {
     fireEvent.click(screen.getByText('Automatischer Kursabruf'));
     fireEvent.click(screen.getByRole('button', { name: 'Abrufstatus laden' }));
     expect(await screen.findByText(/EODHD prüft bei offenen Positionen/)).toBeInTheDocument();
+    expect(screen.getByText(/Zusatzguthaben erhöht das Abruflimit nicht/)).toBeInTheDocument();
     expect(screen.getByText(/Basisaktie.*EODHD-Zuordnung/)).toBeInTheDocument();
     expect(screen.getByText(/verbleibende EODHD-Kontingent/)).toBeInTheDocument();
     expect(request).toHaveBeenCalledTimes(1);

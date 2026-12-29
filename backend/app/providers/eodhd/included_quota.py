@@ -52,8 +52,8 @@ def included_quota(payload: object, today: date) -> EodhdUserDto | str:
     extra = _counter(balance)
     if extra is None:
         return "EODHD_QUOTA_EXTRA_INVALID"
-    if extra:
-        return "EODHD_QUOTA_EXTRA_PRESENT"
+    # This is a separate fallback balance. It never increases the included
+    # ceiling and is never evidence that the daily allocation is exhausted.
     return EodhdUserDto(
         apiRequests=used, apiRequestsDate=day, dailyRateLimit=limit, extraLimit=extra
     )

@@ -7,6 +7,7 @@ from types import SimpleNamespace
 from unittest.mock import AsyncMock
 from uuid import UUID
 
+import pytest
 from sqlalchemy import text
 from tests.integration.backend.database.test_product_document_reparse_postgres import (
     UNDERLYING_ISIN,
@@ -33,7 +34,10 @@ quote_database = saved.quote_database
 forbid_outbound_http = saved.forbid_outbound_http
 
 
-def test_withdrawal_stops_import_without_erasing_proof(quote_database, tmp_path, monkeypatch):
+@pytest.mark.parametrize("extra", [0, 10000])
+def test_withdrawal_stops_import_without_erasing_proof(
+    quote_database, tmp_path, monkeypatch, extra
+):
     _migrate(quote_database, "head")
     marker = tmp_path / "held"
     marker.write_bytes(b"held-stocks-v1\n")
@@ -59,6 +63,7 @@ def test_withdrawal_stops_import_without_erasing_proof(quote_database, tmp_path,
                 adapter._budget = DailyCallBudget(
                     100000, 1, adapter._clock, adapter._budget.provider
                 )
+                adapter.stock_catalog._budget = adapter._budget
                 adapter._mappings = SqlAlchemyMappingReader(database)
                 adapter._currencies = SqlAlchemyListingCurrencyReader(database)
                 monkeypatch.setattr(type(adapter._rate_limiter), "acquire", AsyncMock())
@@ -66,7 +71,7 @@ def test_withdrawal_stops_import_without_erasing_proof(quote_database, tmp_path,
                     "/user/": {
                         "apiRequests": 20,
                         "dailyRateLimit": 100000,
-                        "extraLimit": 0,
+                        "extraLimit": extra,
                         "apiRequestsDate": now.date().isoformat(),
                     },
                     "/exchanges-list/": [{"Code": "XETRA", "OperatingMIC": "XETR"}],
@@ -116,7 +121,10 @@ def test_withdrawal_stops_import_without_erasing_proof(quote_database, tmp_path,
                 adapter._clock.now = datetime.now(UTC)
                 result = await runner._underlying(item)
                 assert result["processed"] == 19 and not result["execution_usable"]
-                assert sum(c.args[0] == "/user/" for c in transport.get_json.await_args_list) == 1
+                checks = sum(c.args[0] == "/user/" for c in transport.get_json.await_args_list)
+                assert checks == (2 if extra else 1)
+                assert await adapter._budget.usage() == 23
+                assert adapter._budget.effective_budget == 99000
                 async with database.session_context() as session:
                     report = await snapshot(session, workspace, datetime.now(UTC))
                     assert await session.scalar(text("SHOW transaction_read_only")) == "on"
@@ -182,7 +190,10 @@ def test_withdrawal_stops_import_without_erasing_proof(quote_database, tmp_path,
 
                 runner._pace_underlying.side_effect = revoke_during_pacing
                 assert (await runner._underlying(item))["reason"] == "HELD_STOCK_IDENTITY_REQUIRED"
-                assert transport.get_json.await_count == calls
+                assert transport.get_json.await_count == calls + (1 if extra else 0)
+                if extra:
+                    assert transport.get_json.await_args.args[0] == "/user/"
+                assert await adapter._budget.usage() == 23
         finally:
             await engine.dispose()
 

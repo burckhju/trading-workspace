@@ -243,7 +243,7 @@ class HeldStockDiscovery:
         self._until = 0.0
         self._day: date | None = None
         self._quota_issue: str | None = None
-        self._ceiling = 0
+        self._check_each_job = False
         self._pause = 0.0
 
     async def import_issue(self, container: ApplicationContainer) -> str | None:
@@ -284,9 +284,10 @@ class HeldStockDiscovery:
                     return StockCatalogDiscovery(issue)
                 if not container.settings.market_data.refresh.held_eodhd_enabled:
                     return StockCatalogDiscovery("HELD_STOCK_DISCOVERY_DISABLED")
-                result = await runtime.adapter.stock_catalog.discover_with_search(
-                    isin=isin, currency="EUR", mic=mic, current_venue_only=True
-                )
+                with runtime.call_budget.restrict_calls(self.charge_check(container)):
+                    result = await runtime.adapter.stock_catalog.discover_with_search(
+                        isin=isin, currency="EUR", mic=mic, current_venue_only=True
+                    )
             except MarketDataError as exc:
                 self._pause_after(exc)
                 raise
@@ -301,39 +302,68 @@ class HeldStockDiscovery:
                     return StockCatalogDiscovery("EODHD_HELD_STOCK_IDENTITY_CONFLICT")
             return result
 
+    def charge_check(self, container: ApplicationContainer) -> Callable[[], str | None]:
+        """Bind requests and retries to the original check, even across a long wait."""
+        runtime = container.eodhd
+        assert runtime is not None
+        budget = runtime.call_budget
+        day, until = self._day, self._until
+        refresh = container.settings.market_data.refresh
+
+        def check() -> str | None:
+            if not refresh.held_eodhd_enabled:
+                return "HELD_STOCK_DISCOVERY_DISABLED"
+            if day != budget.clock.utcnow().date():
+                return "EODHD_QUOTA_DAY_STALE"
+            if self._timer() >= until:
+                return "EODHD_QUOTA_CHECK_EXPIRED"
+            return self._quota_issue
+
+        return check
+
     async def _budget_issue(self, container: ApplicationContainer) -> str | None:
         runtime = container.eodhd
         assert runtime is not None
         budget = runtime.call_budget
         today = budget.clock.utcnow().date()
-        if self._day != today or self._timer() >= self._until:
-            # EODHD /user is free. Never cache or log the response. Require the
-            # actual extra balance, even though the generic DTO defaults it to 0.
+        settings = container.settings.market_data.eodhd
+        if self._day != today or self._timer() >= self._until or self._check_each_job:
+            # /user consumes no units. A positive fallback balance requires a
+            # fresh account check per job. It never increases the spending cap.
             await runtime.rate_limiter.acquire()
+            charged_before = budget.charged
+            started = self._timer()
             payload = await runtime.client.get_json(
                 "/user/", capability=MarketDataCapability.INSTRUMENT_MAPPING_VALIDATION
             )
             user = included_quota(payload, today)
             if isinstance(user, str):
                 self._quota_issue = user
-                self._ceiling = 0
+                self._check_each_job = False
             else:
-                await budget.synchronize_usage(user.apiRequests, usage_day=today)
-                self._ceiling = min(user.dailyRateLimit - 1000, budget.effective_budget)
+                margin = max(1000, settings.daily_call_safety_reserve)
+                await budget.synchronize_usage(
+                    user.apiRequests,
+                    usage_day=today,
+                    ceiling=max(0, user.dailyRateLimit - margin),
+                    charged_before=charged_before,
+                )
+                self._check_each_job = user.extraLimit > 0
                 self._quota_issue = None
             self._day = today
-            self._until = self._timer() + 300
+            self._until = started + (60 if self._check_each_job else 300)
         if today != budget.clock.utcnow().date():
             return "EODHD_QUOTA_DAY_STALE"
         if self._quota_issue:
             return self._quota_issue
         # At most exchanges, one venue catalog and one ISIN search plus the
         # subsequent normal EOD import. Include retries and the configured cost.
-        settings = container.settings.market_data.eodhd
         reserve = 4 * settings.retry_max_attempts * settings.historical_eod_call_cost
         used = await budget.usage()
         if today != budget.clock.utcnow().date():
             return "EODHD_QUOTA_DAY_STALE"
-        if used + reserve > self._ceiling:
+        if self._timer() >= self._until:
+            return "EODHD_QUOTA_CHECK_EXPIRED"
+        if used + reserve > budget.effective_budget:
             return "EODHD_INCLUDED_QUOTA_LOW"
         return None

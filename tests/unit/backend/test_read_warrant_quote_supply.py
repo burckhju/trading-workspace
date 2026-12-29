@@ -415,8 +415,83 @@ def test_matrix_keeps_independent_saved_eod_and_scoped_refresh_job(matrix_respon
     assert eod["status"] == "STALE" and eod["age_days"] == 4
     assert [job["reason"] for job in eod["refresh_jobs"]] == ["EODHD_DISABLED"]
     assert report["underlying_eod_by_position"]["STALE"] == 1
+    brief = reader.brief_report(report)
+    assert "gespeicherter Tageskurs STALE · Positionen 1" in brief
+    assert "Tagesimport je Position · 1 fehlgeschlagen (EODHD_DISABLED)" in brief
     assert calls.count(HEALTH_PATH) == 1
     assert all("/refresh/run" not in path and "/import" not in path for path in calls)
+
+
+def test_saved_close_does_not_imply_successful_import(matrix_responses):
+    matrix_responses[HEALTH_PATH].update(status="OK", reason="COMPLETED_DAILY_PRICE_CURRENT")
+    jobs = matrix_responses[BASE + "/refresh/status"]["jobs"]
+    daily = {
+        "job": f"UNDERLYING_EOD:{UNDERLYING}:{PRIMARY}",
+        "instrument_id": UNDERLYING,
+        "listing_id": PRIMARY,
+        "isin": "US0000000000",
+        "status": "BLOCKED",
+        "reason": "EODHD_QUOTA_EXTRA_PRESENT",
+        "last_success_at": OBSERVED,
+        "checked_at": RECEIVED,
+        "execution": {"running": False},
+    }
+    jobs.append(
+        {
+            **daily,
+            "job": f"EODHD_MAPPING:{UNDERLYING}:{PRIMARY}",
+            "status": "AVAILABLE",
+            "reason": "EXISTING_MAPPING_PRESERVED",
+        }
+    )
+    without_job = reader.collect(fake_read(matrix_responses, []), matrix=True)
+    assert "Tagesimport je Position · 1 ohne Importauftrag" in reader.brief_report(without_job)
+    jobs.append(daily)
+    blocked = reader.collect(fake_read(matrix_responses, []), matrix=True)
+    assert "1 blockiert (EODHD_QUOTA_EXTRA_PRESENT)" in reader.brief_report(blocked)
+    daily.update(status="AVAILABLE", reason="COMPLETED_EOD_IMPORTED")
+    imported = reader.collect(fake_read(matrix_responses, []), matrix=True)
+    # Multiple positions can share one listing. Count positions, never HTTP requests.
+    rows = blocked["matrix"] * 2 + imported["matrix"] * 4
+    assert reader._daily_import_lines(rows) == [
+        "EODHD · gespeicherter Tageskurs OK · Positionen 6 · Tagesimport je Position"
+        " · 4 erfolgreich · 2 blockiert (EODHD_QUOTA_EXTRA_PRESENT)"
+    ]
+    assert blocked["underlying_eod_by_position"]["OK"] == 1
+    assert "Zuordnung blockiert" not in reader.brief_report(blocked)
+
+
+@pytest.mark.parametrize(
+    ("status", "reason", "running", "label"),
+    [
+        ("BLOCKED", "EODHD_QUOTA_EXTRA_PRESENT", True, "laufend"),
+        ("AVAILABLE", "COMPLETED_EOD_IMPORTED", True, "laufend"),
+        ("PENDING", "AWAITING_FIRST_REFRESH", False, "ausstehend"),
+        ("DEFERRED", "EODHD_HELD_IMPORT_RECENT", False, "zurückgestellt"),
+        ("AVAILABLE", "OTHER", False, "ungeklärt"),
+        ("MISSING", "NO_COMPLETED_EOD_RETURNED", False, "ohne Ergebnis"),
+    ],
+)
+def test_import_summary_separates_unsettled_outcomes(
+    matrix_responses, status, reason, running, label
+):
+    jobs = matrix_responses[BASE + "/refresh/status"]["jobs"]
+    jobs.append(
+        {
+            "job": f"UNDERLYING_EOD:{UNDERLYING}:{PRIMARY}",
+            "instrument_id": UNDERLYING,
+            "listing_id": PRIMARY,
+            "isin": "US0000000000",
+            "status": status,
+            "reason": reason,
+            "execution": {"running": running},
+        }
+    )
+    brief = reader.brief_report(reader.collect(fake_read(matrix_responses, []), matrix=True))
+    assert f"Tagesimport je Position · 1 {label}" in brief
+    assert "1 erfolgreich" not in brief
+    if running:
+        assert reason not in brief
 
 
 @pytest.mark.parametrize(
@@ -469,6 +544,7 @@ def test_unmapped_listing_retains_scoped_job_without_claiming_a_daily_price(matr
     brief = reader.brief_report(report)
     assert "US0000000000 XNAS USD NO_ACTIVE_MAPPING Auto=False" in brief
     assert "EODHD_MAPPING NO_MATCH EUR" in brief
+    assert "Tagesimport je Position" not in brief
     assert all(value not in brief for value in (PRIMARY, POSITION, TRADE, WORKSPACE, "private"))
     runtime["jobs"][-1]["listing_currency"] = "EUR"
     report = reader.collect(fake_read(matrix_responses, []), matrix=True)

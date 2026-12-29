@@ -433,7 +433,7 @@ function discoveryReason(reason: string): string | null {
       'Keine offene Position mit eindeutigem, vom Produkt verschiedenem Basiswert gefunden.',
     HELD_STOCK_ISIN_INVALID: 'Die ISIN des Basiswerts ist ungültig.',
     EODHD_INCLUDED_QUOTA_UNCONFIRMED:
-      'EODHD hat das Tageskontingent ohne Zusatzguthaben nicht bestätigt. Die Suche pausiert.',
+      'EODHD hat das enthaltene Tageskontingent nicht bestätigt. Die Prüfung pausiert.',
     EODHD_QUOTA_DAY_STALE:
       'EODHD meldet noch den Verbrauch eines früheren Tages. Nach einem regulären Abruf kann die Prüfung wieder gelingen.',
     EODHD_QUOTA_DAY_INVALID:
@@ -447,9 +447,13 @@ function discoveryReason(reason: string): string | null {
     EODHD_QUOTA_EXTRA_INVALID:
       'EODHD hat den Stand zugekaufter Abrufe nicht eindeutig bestätigt. Die Suche pausiert.',
     EODHD_QUOTA_EXTRA_PRESENT:
-      'EODHD meldet Zusatzguthaben. Die Bestandssuche pausiert zum Schutz vor dessen Verbrauch.',
+      'Ein früherer Lauf meldet Zusatzguthaben. Beim nächsten Lauf zählt nur das enthaltene Tageslimit.',
+    EODHD_QUOTA_CHECK_EXPIRED:
+      'Der Kontonachweis ist während der Wartezeit abgelaufen. Der nächste Lauf prüft ihn erneut.',
+    EODHD_DAILY_LIMIT_REACHED:
+      'EODHD meldet ein erschöpftes Tageslimit (HTTP 402). Die Abrufe pausieren mindestens bis Mitternacht UTC.',
     EODHD_INCLUDED_QUOTA_LOW:
-      'Das verbleibende EODHD-Kontingent reicht für die Suche mit Sicherheitsreserve nicht aus.',
+      'Das verbleibende EODHD-Kontingent reicht einschließlich Reserve nicht aus. Zusatzguthaben bleibt unberücksichtigt.',
     EODHD_HELD_DISCOVERY_COOLDOWN:
       'Die Suche pausiert nach einem Anbieterfehler. Der Dienst versucht es später erneut.',
     EODHD_REQUEST_THROTTLED: 'EODHD hat eine Abrufpause vorgegeben. Der Dienst wartet.',
@@ -618,7 +622,7 @@ export function MarketDataRefreshPanel() {
               {value.settings.auto_configure
                 ? 'Die allgemeine automatische Zuordnung ist eingeschaltet.'
                 : value.settings.held_eodhd_enabled
-                  ? 'EODHD prüft bei offenen Positionen fehlende Aktienzuordnungen am bisherigen Handelsplatz.'
+                  ? 'EODHD prüft bei offenen Positionen fehlende Aktienzuordnungen am bisherigen Handelsplatz. Zusatzguthaben erhöht das Abruflimit nicht.'
                   : 'Die automatische EODHD-Zuordnung für offene Positionen ist ausgeschaltet.'}
             </p>
           )}

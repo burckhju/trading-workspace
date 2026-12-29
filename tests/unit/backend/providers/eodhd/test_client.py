@@ -13,6 +13,7 @@ from app.core.config.settings import EodhdSettings
 from app.features.market_data.domain.enums import MarketDataCapability
 from app.features.market_data.service.errors import (
     MarketDataAuthenticationError,
+    MarketDataBudgetExhaustedError,
     MarketDataConfigurationError,
     MarketDataInvalidResponseError,
     MarketDataRateLimitError,
@@ -91,6 +92,43 @@ async def test_client_translates_statuses(
     assert exc_info.value.retryable is retryable
     if status in {429, 503}:
         assert exc_info.value.retry_after == timedelta(seconds=7)
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize("retry_after", [None, "120"])
+async def test_daily_limit_pauses_all_routes_until_utc_reset_or_longer(monkeypatch, retry_after):
+    class BeforeMidnight(datetime):
+        @classmethod
+        def now(cls, tz=None):
+            return datetime(2026, 12, 31, 23, 59, tzinfo=UTC)
+
+    timer = Mock(return_value=100.0)
+    monkeypatch.setattr("app.providers.eodhd.client.monotonic", timer)
+    monkeypatch.setattr("app.providers.eodhd.client.datetime", BeforeMidnight)
+    expected = 120 if retry_after else 60
+    paths = []
+
+    def handler(request):
+        paths.append(request.url.path)
+        if len(paths) == 1:
+            headers = {"Retry-After": retry_after} if retry_after else {}
+            return httpx.Response(402, headers=headers)
+        return httpx.Response(200, json=[])
+
+    async with httpx.AsyncClient(
+        base_url="https://eodhd.test/api", transport=httpx.MockTransport(handler)
+    ) as http:
+        client = EodhdClient(settings=settings(), client=http)
+        for elapsed in (0, expected - 1):
+            timer.return_value = 100.0 + elapsed
+            with pytest.raises(MarketDataBudgetExhaustedError) as error:
+                await client.get_json("/eod/SYN.F" if elapsed else "/user/", capability=CAPABILITY)
+            assert str(error.value) == "EODHD_DAILY_LIMIT_REACHED"
+            assert not error.value.retryable
+            assert error.value.retry_after == timedelta(seconds=expected - elapsed)
+        timer.return_value = 100.0 + expected
+        assert await client.get_json("/eod/SYN.F", capability=CAPABILITY) == []
+        assert paths == ["/api/user/", "/api/eod/SYN.F"]
 
 
 @pytest.mark.asyncio
