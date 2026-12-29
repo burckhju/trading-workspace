@@ -1358,7 +1358,7 @@ def brief_report(report: JsonObject) -> str:
             f" · davon {pending} vor erster Suche und {running} in Prüfung"
         )
         for reason, count in blocked.most_common():
-            lines.append(f"EODHD · Zuordnung blockiert · {count} × {reason}")
+            lines.append(f"EODHD · Zuordnung blockiert · {count} · {reason}")
     if report["sparcero"] is not None:
         status = object_fields(report["sparcero"])
         if status["configured"] is True:

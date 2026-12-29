@@ -516,7 +516,7 @@ def test_held_mapping_shows_absence_running_and_outcome_with_global_auto_off(mat
     runtime["jobs"][-1]["execution"]["running"] = False
     assert "EODHD_MAPPING BLOCKED EODHD_DISABLED" in brief()
     runtime["jobs"][-1]["reason"] = "EODHD_QUOTA_EXTRA_INVALID"
-    assert "Zuordnung blockiert · 1 × EODHD_QUOTA_EXTRA_INVALID" in brief()
+    assert "Zuordnung blockiert · 1 · EODHD_QUOTA_EXTRA_INVALID" in brief()
 
 
 def test_discovery_states_are_position_specific_and_separate_from_lane(matrix_responses):
