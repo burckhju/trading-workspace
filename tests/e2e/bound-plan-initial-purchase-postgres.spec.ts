@@ -134,6 +134,18 @@ test("real PostgreSQL: bound plans keep their warrant, adopt a reviewed currency
   const timelines: TradeTimelineEntryResponse[][] = [];
   for (const [index, warrant] of warrants.entries()) {
     const plan = plans[index];
+    const pending = async () => {
+      const { actions } = await get<{
+        actions: { resource_id: string; product_id: string; target: string }[];
+      }>("/operational-workspace/actions");
+      return actions.filter((action) => action.resource_id === plan.plan.id);
+    };
+    expect(await pending()).toMatchObject([
+      {
+        product_id: warrant.id,
+        target: `/product-selection?trade_plan_id=${plan.plan.id}&trade_plan_version_id=${plan.latest_version.id}#purchase`,
+      },
+    ]);
     if (index === 0) {
       await page.goto(`/trade-plans?trade_plan_id=${plan.plan.id}`);
       await page
@@ -220,6 +232,7 @@ test("real PostgreSQL: bound plans keep their warrant, adopt a reviewed currency
       await expect(currency).toHaveValue("");
       // The actual synthetic receipt states USD, so the user enters the unresolved fact only.
       await currency.fill("USD");
+      await page.getByText("Belegnotiz ergänzen", { exact: true }).click();
       await page
         .getByLabel("Beleg / Erläuterung (optional)")
         .fill(`TEST ONLY actual USD receipt ${token}`);
@@ -251,6 +264,7 @@ test("real PostgreSQL: bound plans keep their warrant, adopt a reviewed currency
     const response = await captureResponse;
     expect(response.status(), await response.text()).toBe(201);
     const captured: InitialPurchaseResponse = await response.json();
+    expect(await pending()).toEqual([]);
     const sent: PlanPurchaseRequest = response.request().postDataJSON();
     expect(sent).toMatchObject({
       product_id: warrant.id,

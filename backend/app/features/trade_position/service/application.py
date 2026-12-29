@@ -12,11 +12,17 @@ from uuid import UUID, uuid4
 
 from app.features.trade_plan.service.purchase_context import BoundPlanPurchaseContext
 from app.features.trade_position.domain.currency import ExecutionCurrencyDeclaration
-from app.features.trade_position.domain.currency_resolution import resolve_execution_currencies
+from app.features.trade_position.domain.currency_evidence import CurrencyEvidence
+from app.features.trade_position.domain.currency_resolution import (
+    resolve_execution_currencies,
+)
 from app.features.trade_position.domain.enums import (
     ExecutionSide,
     TradeManagementEventType,
     TradeOrigin,
+)
+from app.features.trade_position.domain.historical_currency_resolution import (
+    sale_venues,
 )
 from app.features.trade_position.domain.management import (
     TradeManagementState,
@@ -185,7 +191,11 @@ class TradePositionService:
         )
 
     async def _enrich_currencies(
-        self, trade: Trade, executions: list[ExecutionRecord]
+        self,
+        trade: Trade,
+        executions: list[ExecutionRecord],
+        *,
+        evidence: tuple[CurrencyEvidence, ...] | None = None,
     ) -> list[ExecutionRecord]:
         # The caller holds the existing per-trade UoW/command lock. No read writes
         # confirmations; all enrichment is derived from this same source state.
@@ -199,9 +209,15 @@ class TradePositionService:
             executions=executions,
             current=current,
             evidence=(
-                await self._currency_evidence.list_for_product(trade.workspace_id, trade.product_id)
-                if self._currency_evidence is not None
-                else ()
+                evidence
+                if evidence is not None
+                else (
+                    await self._currency_evidence.list_for_product(
+                        trade.workspace_id, trade.product_id
+                    )
+                    if self._currency_evidence is not None
+                    else ()
+                )
             ),
         )
         return [
@@ -996,13 +1012,32 @@ class TradePositionService:
                 raise ValueError("trade not found")
             executions = await uow.executions.list_for_trade(trade.id)
             management_events = await uow.management_events.list_for_trade(trade.id)
-            executions = await self._enrich_currencies(trade, executions)
+            evidence = (
+                await self._currency_evidence.list_for_product(workspace_id, trade.product_id)
+                if self._currency_evidence is not None
+                else ()
+            )
+            executions = await self._enrich_currencies(trade, executions, evidence=evidence)
+            venue_ids = sale_venues(trade, evidence)
+            mics = (
+                await self._currency_evidence.venue_mics(set(venue_ids.values()))
+                if self._currency_evidence is not None and venue_ids
+                else {}
+            )
 
         timeline = compose_trade_timeline(
             trade_id=trade.id,
             executions=executions,
             management_events=management_events,
         )
+        timeline = [
+            (
+                replace(item, execution_venue_mic=mics.get(venue_ids[item.id]))
+                if item.execution_side == ExecutionSide.SELL and item.id in venue_ids
+                else item
+            )
+            for item in timeline
+        ]
         if trade.cancelled_at is not None:
             timeline.append(
                 TradeTimelineEntry(

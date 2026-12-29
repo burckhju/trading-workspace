@@ -57,7 +57,7 @@ def test_documented_stage_boundaries_and_late_detection_do_not_backdate_delivery
 @pytest.mark.parametrize(
     "reason",
     [
-        "PRODUCT_EXIT_LISTING_MISSING",
+        "PRODUCT_CALENDAR_LISTING_MISSING_OR_AMBIGUOUS",
         "PRODUCT_DEADLINE_EVIDENCE_UNAVAILABLE",
         "PRODUCT_LAST_TRADING_DAY_EVIDENCE_MISSING",
         "PRODUCT_DEADLINE_KNOWLEDGE_TIME_INVALID",
@@ -101,7 +101,7 @@ def test_full_sale_closes_all_notice_kinds_despite_missing_inputs(present):
     result = decide_product_deadline_review(
         closed=True,
         calculation=facts.evaluate() if present else None,
-        input_problems=("PRODUCT_EXIT_LISTING_MISSING",),
+        input_problems=("PRODUCT_CALENDAR_LISTING_MISSING_OR_AMBIGUOUS",),
     )
     assert result.outcome == "CLOSED"
     assert result.calculation is None

@@ -1,6 +1,6 @@
 """B05/B17-B19 calendar arithmetic; no source verification, activation or price input.
 
-Product must eventually supply qualified term dates and the fixed exit listing.
+Product supplies documented dates and the matching calendar listing.
 This pure preparation accepts those dates explicitly, consumes the existing
 Market-Data calendar read, and exposes its limited calculation scope. A calendar
 close is not promoted to a verified instrument-specific B20 execution deadline.
@@ -72,7 +72,7 @@ def calculate_product_deadline(
     if last_trading_on is None:
         reasons.append("PRODUCT_LAST_TRADING_DAY_EVIDENCE_MISSING")
     if exit_listing_id is None:
-        reasons.append("PRODUCT_EXIT_LISTING_MISSING")
+        reasons.append("PRODUCT_CALENDAR_LISTING_MISSING_OR_AMBIGUOUS")
     if terminal == date.min:
         reasons.append("PRODUCT_DATE_HAS_NO_PRECEDING_SESSION_RANGE")
     if calendar is None:

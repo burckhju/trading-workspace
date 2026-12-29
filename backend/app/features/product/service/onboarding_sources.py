@@ -510,8 +510,7 @@ class WarrantOnboardingSources:
                     "DAY_ONLY",
                     ((XSTU_DAY_URL, XSTU_DAY_SHA256),),
                     "Notierung XSTU: 01.01.2026 bis 31.12.2026, nur Handelstage; "
-                    "keine Tageszeiten, kein aktueller Handelsstatus "
-                    "oder gewählter Ausstiegsplatz.",
+                    "keine Tageszeiten und kein aktueller Handelsstatus.",
                 )
             )
         result: list[OnboardingFact] = []

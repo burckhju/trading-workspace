@@ -353,6 +353,26 @@ async def test_purchase_consumes_current_selection_and_never_reopens_initial_buy
 
                 after_buy = await workspace._initial_purchase_actions(workspace_id)
                 assert after_buy == []
+                # The same economic purchase through the direct plan path has no selection ID.
+                # It must still consume the outstanding task for exactly this bound version.
+                async with session.begin_nested() as direct:
+                    await session.execute(
+                        text(
+                            "UPDATE trades SET origin='WORKSPACE_PLAN', "
+                            "product_selection_id=NULL, product_evaluation_id=NULL WHERE id=:id"
+                        ),
+                        {"id": trade.id},
+                    )
+                    assert await workspace._initial_purchase_actions(workspace_id) == []
+                    await session.execute(
+                        text(
+                            "UPDATE trades SET cancelled_at=:now, cancelled_by=:actor, "
+                            "cancellation_reason='Synthetic duplicate' WHERE id=:id"
+                        ),
+                        {"id": trade.id, "actor": actor, "now": now},
+                    )
+                    assert await workspace._initial_purchase_actions(workspace_id) == before
+                    await direct.rollback()
                 open_actions = await workspace._open_position_actions(workspace_id)
                 assert [action.resource_id for action in open_actions] == [trade.id]
                 assert [action.action_type for action in open_actions] == [

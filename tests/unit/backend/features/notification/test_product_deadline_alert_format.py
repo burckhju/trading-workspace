@@ -68,3 +68,20 @@ def test_product_deadline_formatter_rejects_a_fabricated_price_threshold():
     item = replace(review_alert(AlertType.PRODUCT_DEADLINE_REVIEW), threshold_value=Decimal("1"))
     with pytest.raises(ValueError, match="must not carry numeric price values"):
         format_position_alert(item, symbol=ISIN)
+
+
+def test_legacy_gap_does_not_pair_a_historical_preference_with_another_venue_date():
+    item = replace(
+        review_alert(AlertType.POSITION_DATA_UNAVAILABLE),
+        observed_value=None,
+        threshold_value=None,
+        price_context={
+            "scope": "DOCUMENTED_PRODUCT_DEADLINE_REVIEW_V1",
+            "exit_venue_mic": "XBER",
+            "last_trading_on": "2027-01-14",
+            "data_problem_reasons": "PRODUCT_LAST_TRADING_DAY_EXIT_VENUE_MISMATCH",
+        },
+    )
+    body = format_position_alert(item, symbol=ISIN)
+    assert "XBER" not in body and "2027-01-14" not in body
+    assert "keine allgemeine verkaufsfrist" in body.lower()

@@ -58,7 +58,10 @@ def test_input_and_import_share_one_proposal_endpoint(context, use_import):
     assert response.json()["proposal_id"] == str(preview.proposal_id)
     assert response.json()["can_confirm"] is True
     service.prepare.assert_awaited_once_with(
-        WORKSPACE_ID, isin=None if use_import else preview.isin, import_row_id=import_row_id
+        WORKSPACE_ID,
+        isin=None if use_import else preview.isin,
+        wkn=None,
+        import_row_id=import_row_id,
     )
     service.confirm.assert_not_awaited()
 
@@ -146,3 +149,13 @@ def test_unavailable_import_retains_stable_error_code(context):
     response = client.post("/api/v1/warrants/proposals", json={"import_row_id": str(uuid4())})
     assert response.status_code == 422
     assert "IMPORT_ISIN_REQUIRED" in response.text
+
+
+def test_prepare_can_use_wkn_without_inventing_an_isin_on_the_client(context):
+    client, service, _ = context
+    response = client.post("/api/v1/warrants/proposals", json={"wkn": "SYN001"})
+    assert response.status_code == 200
+    service.prepare.assert_awaited_once_with(
+        WORKSPACE_ID, isin=None, wkn="SYN001", import_row_id=None
+    )
+    service.confirm.assert_not_awaited()

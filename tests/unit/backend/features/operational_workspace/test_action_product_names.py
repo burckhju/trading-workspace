@@ -84,7 +84,9 @@ async def test_action_projects_exact_product_reference(method):
     )
     rows = {
         "_alert_actions": [(alert, product_id)],
-        "_notification_failure_actions": [(resource_id, "TELEGRAM", NOW, trade_id, product_id)],
+        "_notification_failure_actions": [
+            (resource_id, "TELEGRAM", NOW, trade_id, product_id, True)
+        ],
         "_initial_purchase_actions": [(resource_id, uuid4(), NOW, product_id)],
         "_open_position_actions": [(trade_id, NOW, product_id)],
         "_post_trade_actions": [(trade_id, NOW, product_id)],

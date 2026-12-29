@@ -14,9 +14,7 @@ vi.mock('./HebeltraderOriginalBid', () => ({ HebeltraderOriginalBid: () => null 
 vi.mock('./HebeltraderLoss', () => ({ HebeltraderLoss: () => null }));
 vi.mock('./IndicativeEntryObservation', () => ({ IndicativeEntryObservation: () => null }));
 vi.mock('../../product/deadlineExitListing', () => ({
-  DeadlineExitListingChoice: ({ warrantId }: { warrantId: string }) => (
-    <p>Produkttermin-Auswahl für {warrantId}</p>
-  ),
+  ProductDates: ({ warrantId }: { warrantId: string }) => <p>Produkttermine für {warrantId}</p>,
 }));
 vi.mock('../../alert/components/PositionRiskPanel', () => ({ PositionRiskPanel: () => null }));
 
@@ -29,14 +27,14 @@ function show(overrides: Partial<OperationalPosition> = {}) {
   return within(screen.getByRole('region', { name: 'Details Test Warrant' }));
 }
 
-it('uses the persisted product binding for the explicit deadline choice even without a valuation basis', () => {
+it('uses the persisted product binding for the documented product dates even without a valuation basis', () => {
   const details = show({ product_id: 'synthetic-product', position_basis: null });
-  expect(details.getByText('Produkttermin-Auswahl für synthetic-product')).toBeInTheDocument();
+  expect(details.getByText('Produkttermine für synthetic-product')).toBeInTheDocument();
 });
 
-it('does not invent a product identity for the deadline choice from the symbol or ISIN', () => {
+it('does not invent a product identity for product dates from the symbol or ISIN', () => {
   const details = show({ product_id: null, position_basis: null });
-  expect(details.queryByText(/Produkttermin-Auswahl für/)).not.toBeInTheDocument();
+  expect(details.queryByText(/Produkttermine für/)).not.toBeInTheDocument();
 });
 
 it.each([null, 'OUTDATED_QUOTE_INDICATIVE_ANALYSIS_ONLY'])(

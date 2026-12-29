@@ -441,8 +441,8 @@ def main(argv: list[str] | None = None) -> int:
             "keine unabhängige Systemverifikation."
         )
         print(
-            "Das feste Ausstiegslisting in der Positionsansicht ausdrücklich wählen; "
-            "Kalenderabdeckung beachten."
+            "Die Terminprüfung nutzt den Handelsplatz des Belegs. "
+            "Die Kalenderabdeckung bleibt separat zu prüfen."
         )
         print(
             "Keine B58-Qualifikation, vollständige B05/B20-Überwachung "

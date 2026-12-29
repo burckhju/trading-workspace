@@ -1102,6 +1102,11 @@ function ExecutionDatesContext({
                       )}
                     </p>
                     <ExecutionCurrencySources resolution={entry.currency_resolution} />
+                    {entry.execution_side === 'SELL' && entry.execution_venue_mic && (
+                      <p className="mt-1 text-sm">
+                        Ausführungsplatz laut Verkaufsbeleg · {entry.execution_venue_mic}
+                      </p>
+                    )}
                     {!cancelled && (
                       <div className="mt-2 flex flex-wrap gap-2">
                         <button

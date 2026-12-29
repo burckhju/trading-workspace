@@ -23,12 +23,14 @@ from app.features.product.domain.price_scale_evidence import (
     aware,
 )
 from app.features.product.domain.review_evidence import (
+    VERIFICATION,
     CurrentTermsDateRole,
     ExtractedProductFacts,
     ProductDeadlineEvidence,
     ProductReviewAcquisitionState,
     ProductReviewEvidence,
     ReviewEvidenceStatus,
+    VenueTradingDay,
 )
 from app.features.product.persistence.models import (
     WarrantModel,
@@ -40,9 +42,7 @@ from app.features.product.persistence.review_evidence import (
     ProductReviewAcquisitionModel,
     ProductReviewDocumentModel,
 )
-from app.features.product.service.deadline_choice import (
-    read_product_deadline_exit_choice,
-)
+from app.features.product.service.deadline_calendar_binding import calendar_listing_id
 from app.features.product.service.deadline_listing_terms import (
     read_product_listing_terms,
 )
@@ -632,12 +632,6 @@ class ProductReviewEvidenceReader:
         row, binding, facts, problems = await self._facts(
             workspace_id=workspace_id, warrant_id=warrant_id, known_at=known_at
         )
-        choice = await read_product_deadline_exit_choice(
-            self._session,
-            workspace_id=workspace_id,
-            warrant_id=warrant_id,
-            known_at=known_at,
-        )
         listing = await read_product_listing_terms(
             self._session,
             workspace_id=workspace_id,
@@ -658,41 +652,87 @@ class ProductReviewEvidenceReader:
                 "PRODUCT_DOCUMENT_PAYMENT_CONFLICT",
             }
         ]
-        reasons.extend((*choice.reasons, *listing.reasons))
-        if facts is None or facts.maturity_on is None:
+        # Do not publish dates attached to an invalid or superseded product.
+        # Missing venue/calendar evidence cannot erase a sound product date.
+        kid = facts if not reasons else None
+        if kid is None or kid.maturity_on is None:
             reasons.append("PRODUCT_MATURITY_EVIDENCE_MISSING")
-        for component in (choice, listing):
-            if (
-                component.workspace_id != workspace_id
-                or component.warrant_id != warrant_id
-                or component.known_at != known_at
-                or (
-                    component.recorded_at is not None
-                    and (not aware(component.recorded_at) or component.recorded_at > known_at)
-                )
-            ):
-                reasons.append("PRODUCT_DEADLINE_COMPONENT_SCOPE_MISMATCH")
-        if binding is not None and (
-            choice.current_terms_id != binding.current_terms_id
-            or (listing.terms_id is not None and listing.terms_id != binding.current_terms_id)
-        ):
-            reasons.append("PRODUCT_DEADLINE_TERMS_MISMATCH")
+        listing_problems = list(listing.reasons)
         if (
-            choice.status == listing.status == "AVAILABLE"
-            and choice.exit_venue_mic != listing.venue_mic
+            listing.workspace_id != workspace_id
+            or listing.warrant_id != warrant_id
+            or listing.known_at != known_at
+            or (
+                listing.recorded_at is not None
+                and (not aware(listing.recorded_at) or listing.recorded_at > known_at)
+            )
         ):
-            reasons.append("PRODUCT_LAST_TRADING_DAY_EXIT_VENUE_MISMATCH")
+            listing_problems.append("PRODUCT_DEADLINE_COMPONENT_SCOPE_MISMATCH")
+        if binding and listing.terms_id and listing.terms_id != binding.current_terms_id:
+            listing_problems.append("PRODUCT_DEADLINE_TERMS_MISMATCH")
+
+        # A KID may independently document a day *and* its MIC. Never join a
+        # date in one original to a venue from another or to the quote venue.
+        days: dict[str, VenueTradingDay] = {}
+        if (
+            kid
+            and row
+            and kid.last_trading_on
+            and kid.last_trading_venue_mic
+            and not any(code.startswith("PRODUCT_DOCUMENT_LAST_TRADING_") for code in kid.issues)
+        ):
+            mic = kid.last_trading_venue_mic
+            days[mic] = VenueTradingDay(
+                mic, kid.last_trading_on, row.source_reference, row.id, VERIFICATION
+            )
+
+        # The calendar reminder still requires its original listing document.
+        # A missing calendar or an ambiguous listing affects only that reminder.
+        calendar_day = None
+        calendar_listing = None
+        if (
+            listing.status == "AVAILABLE"
+            and not listing_problems
+            and listing.venue_mic
+            and listing.last_trading_on
+            and listing.source_reference
+            and listing.revision_id
+            and listing.recorded_at
+            and listing.terms_id
+        ):
+            mic = listing.venue_mic
+            if mic in days and days[mic].last_trading_on != listing.last_trading_on:
+                del days[mic]
+                listing_problems.append("PRODUCT_LAST_TRADING_DAY_CONFLICT")
+            else:
+                calendar_day = VenueTradingDay(
+                    mic,
+                    listing.last_trading_on,
+                    listing.source_reference,
+                    listing.revision_id,
+                    listing.verification,
+                )
+                days[mic] = calendar_day
+                calendar_listing = await calendar_listing_id(
+                    self._session,
+                    workspace_id=workspace_id,
+                    warrant_id=warrant_id,
+                    mic=mic,
+                    known_at=known_at,
+                )
+                if calendar_listing is None:
+                    listing_problems.append("PRODUCT_CALENDAR_LISTING_MISSING_OR_AMBIGUOUS")
+        elif not listing_problems:
+            listing_problems.append("PRODUCT_LAST_TRADING_DAY_EVIDENCE_MISSING")
+        reasons.extend(listing_problems)
         unique_reasons = tuple(dict.fromkeys(reasons))
         missing = {
             "PRODUCT_REVIEW_DOCUMENT_MISSING",
             "PRODUCT_MATURITY_EVIDENCE_MISSING",
-            "PRODUCT_EXIT_LISTING_MISSING",
+            "PRODUCT_CALENDAR_LISTING_MISSING_OR_AMBIGUOUS",
             "PRODUCT_LAST_TRADING_DAY_EVIDENCE_MISSING",
         }
-        hard_problem = bool(set(unique_reasons) - missing) or "UNSUITABLE" in {
-            choice.status,
-            listing.status,
-        }
+        hard_problem = bool(set(unique_reasons) - missing) or listing.status == "UNSUITABLE"
         status: ReviewEvidenceStatus = (
             "UNSUITABLE" if hard_problem else "MISSING" if unique_reasons else "AVAILABLE"
         )
@@ -700,7 +740,6 @@ class ProductReviewEvidenceReader:
             clock
             for clock in (
                 row.recorded_at if row else None,
-                choice.recorded_at,
                 listing.recorded_at,
             )
             if clock is not None and aware(clock)
@@ -718,26 +757,30 @@ class ProductReviewEvidenceReader:
                     "kid_revision_id": row.id if row else None,
                     "kid_document_sha256": row.document_sha256 if row else None,
                     "kid_facts": asdict(facts) if facts else None,
-                    "exit_choice": choice.fingerprint,
+                    "calendar_listing_id": calendar_listing,
                     "listing_terms": listing.fingerprint,
                     "reasons": unique_reasons,
                 }
             ),
             terms_id=binding.current_terms_id if binding else None,
-            maturity_on=facts.maturity_on if facts else None,
-            last_trading_on=listing.last_trading_on,
-            exit_listing_id=choice.exit_listing_id,
-            exit_venue_mic=choice.exit_venue_mic,
+            maturity_on=kid.maturity_on if kid else None,
+            last_trading_on=calendar_day.last_trading_on if calendar_day else None,
+            exit_listing_id=calendar_listing,
+            exit_venue_mic=calendar_day.venue_mic if calendar_day else None,
             source_reference=listing.source_reference,
             verification="CURRENT_KID_AND_USER_SUPPLIED_LISTING_ORIGINAL_NOT_INDEPENDENT_VERIFICATION",
             product_document_revision_id=row.id if row else None,
             listing_terms_revision_id=listing.revision_id,
-            exit_choice_revision_id=choice.revision_id,
+            trading_days=tuple(
+                sorted(days.values(), key=lambda day: (day.last_trading_on, day.venue_mic))
+            ),
             product_document_source_reference=row.source_reference if row else None,
-            product_end_on=facts.product_end_on if facts else None,
-            product_end_basis=facts.product_end_basis if facts else None,
-            payment_on=facts.payment_on if facts else None,
-            payment_basis=facts.payment_basis if facts else None,
-            payment_qualifier=facts.payment_qualifier if facts else None,
-            current_terms_date_role=facts.current_terms_date_role if facts else None,
+            # Earlier KID revisions used maturity_on for the extracted end.
+            # Never substitute the terms table's potentially different payment date.
+            product_end_on=(kid.product_end_on or kid.maturity_on) if kid else None,
+            product_end_basis=kid.product_end_basis if kid else None,
+            payment_on=kid.payment_on if kid else None,
+            payment_basis=kid.payment_basis if kid else None,
+            payment_qualifier=kid.payment_qualifier if kid else None,
+            current_terms_date_role=kid.current_terms_date_role if kid else None,
         )

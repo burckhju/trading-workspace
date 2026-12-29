@@ -48,7 +48,7 @@ export function verifyDeadlineExitListing(
     !value.available_listings.every(choice)
   )
     throw new Error(
-      'Der gespeicherte Ausstiegshandelsplatz ist diesem Produkt nicht eindeutig zugeordnet.',
+      'Die frühere Handelsplatzangabe ist diesem Produkt nicht eindeutig zugeordnet.',
     );
   const report = value as unknown as DeadlineExitListingReport;
   const selected = report.available_listings.find(
@@ -60,9 +60,7 @@ export function verifyDeadlineExitListing(
     (report.status === 'AVAILABLE' &&
       (!selected || selected.venue_mic !== report.selected_venue_mic))
   )
-    throw new Error(
-      'Der gespeicherte Ausstiegshandelsplatz passt nicht zu den verfügbaren Notierungen.',
-    );
+    throw new Error('Die frühere Handelsplatzangabe passt nicht zu den verfügbaren Notierungen.');
   return report;
 }
 
@@ -80,10 +78,10 @@ export async function readDeadlineExitListing(
     if (error instanceof DOMException && error.name === 'AbortError') throw error;
     throw new Error(
       error instanceof MarketApiError && error.status === 403
-        ? 'Keine Berechtigung für den Ausstiegshandelsplatz dieses Produkts.'
+        ? 'Keine Berechtigung für die frühere Handelsplatzangabe dieses Produkts.'
         : error instanceof MarketApiError && error.response.code === 'PRODUCT_EXIT_TERMS_MISSING'
           ? 'Aktuelle Produktbedingungen fehlen. Die Produktstammdaten müssen zuerst geklärt werden.'
-          : 'Der gespeicherte Ausstiegshandelsplatz konnte nicht gelesen werden. Die Auswahl ist damit nicht geklärt.',
+          : 'Die frühere Handelsplatzangabe konnte nicht gelesen werden.',
     );
   }
   return verifyDeadlineExitListing(value, warrantId);

@@ -439,6 +439,7 @@ def product_deadline_context(
         "relevant_product_date": dates.get("relevant_product_date"),
         "maturity_on": evidence.get("maturity_on"),
         "last_trading_on": evidence.get("last_trading_on"),
+        "last_trading_venue_mic": evidence.get("exit_venue_mic"),
         "exit_listing_id": evidence.get("exit_listing_id"),
         "exit_venue_mic": evidence.get("exit_venue_mic"),
         "exit_session_date": dates.get("exit_session_date"),
@@ -447,8 +448,12 @@ def product_deadline_context(
         "calendar_session_closes_at": dates.get("calendar_session_closes_at"),
         "calendar_revision_id": dates.get("calendar_revision_id"),
         "calendar_verification": dates.get("calendar_verification"),
+        # A failed attempt can name a calendar calculation method without
+        # establishing any actual day or time precision for the reminder.
         "calendar_precision": (
-            dates.get("calendar_precision", "ORIGINAL_SESSION_TIMES") if calculation else None
+            dates.get("calendar_precision", "ORIGINAL_SESSION_TIMES")
+            if calculation and calculation.status != "NOT_ASSESSABLE"
+            else None
         ),
         "calendar_calculation_scope": dates.get("scope"),
         "calendar_timezone": dates.get("calendar_timezone"),

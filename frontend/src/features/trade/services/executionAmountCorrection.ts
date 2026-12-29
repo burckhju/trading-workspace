@@ -54,8 +54,8 @@ function samePrice(value: string, original: string): boolean {
 }
 
 /** Only changed prices must meet Numeric(24,10); unchanged source strings remain intact. */
-export function executionPrice(value: string, original: string): string {
-  if (samePrice(value, original)) return original;
+export function executionPrice(value: string, original?: string): string {
+  if (original !== undefined && samePrice(value, original)) return original;
   const decimal = decimalValue(value);
   if (!decimal) {
     throw new Error(

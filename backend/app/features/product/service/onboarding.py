@@ -72,6 +72,15 @@ def _error(code: str, message: str, status: int = 409) -> ApplicationError:
     return ApplicationError(code=code, message=message, status_code=status)
 
 
+def _unverified_wkn() -> ApplicationError:
+    return _error(
+        "WARRANT_WKN_UNVERIFIED",
+        "Diese WKN lässt sich keinem Optionsschein eindeutig zuordnen. "
+        "Bitte die ISIN vom Beleg verwenden.",
+        422,
+    )
+
+
 def _hash(value: object) -> str:
     return hashlib.sha256(
         json.dumps(value, sort_keys=True, separators=(",", ":"), default=str).encode()
@@ -135,8 +144,43 @@ class WarrantOnboardingService:
         self._source_policy = source_policy
 
     async def prepare(
-        self, workspace_id: UUID, *, isin: str | None = None, import_row_id: UUID | None = None
+        self,
+        workspace_id: UUID,
+        *,
+        isin: str | None = None,
+        wkn: str | None = None,
+        import_row_id: UUID | None = None,
     ) -> OnboardingPreview:
+        if wkn is not None:
+            wkn = wkn.strip().upper()
+            if (
+                isin is not None
+                or import_row_id is not None
+                or len(wkn) != 6
+                or not wkn.isascii()
+                or not wkn.isalnum()
+            ):
+                raise _error(
+                    "WARRANT_WKN_INVALID",
+                    "Bitte entweder die sechsstellige WKN oder die ISIN eingeben.",
+                    422,
+                )
+            known = await self._session.scalar(
+                select(WarrantModel).where(
+                    WarrantModel.workspace_id == workspace_id, WarrantModel.wkn == wkn
+                )
+            )
+            # DE000 + WKN + check digit is only a search key. It is never evidence.
+            if known is not None:
+                isin = known.isin
+                if not is_canonical_isin(isin):
+                    raise _unverified_wkn()
+            else:
+                isin = next(
+                    candidate
+                    for digit in range(10)
+                    if is_canonical_isin(candidate := f"DE000{wkn}{digit}")
+                )
         imported = await self._import(workspace_id, import_row_id, isin)
         identifier = imported.isin if imported else (isin or "").strip().upper()
         if not is_canonical_isin(identifier):
@@ -144,6 +188,8 @@ class WarrantOnboardingService:
                 "WARRANT_ISIN_INVALID", "Bitte eine gültige, genaue Produkt-ISIN eingeben.", 422
             )
         evidence = await self._sources.collect(workspace_id, identifier)
+        if wkn is not None:
+            evidence = replace(evidence, requested_wkn=wkn)
         now = datetime.now(UTC)
         row = WarrantOnboardingProposalModel(
             id=uuid4(),
@@ -368,6 +414,7 @@ class WarrantOnboardingService:
             listings=tuple(dict.fromkeys((*saved.listings, *latest.listings))),
             issues=tuple(dict.fromkeys((*saved.issues, *latest.issues))),
             readiness=latest.readiness or saved.readiness,
+            requested_wkn=saved.requested_wkn,
         )
         row.evidence = _store_evidence(merged)
         previous = row.decisions
@@ -522,6 +569,21 @@ class WarrantOnboardingService:
                     if underlying.isin == fact.value and underlying.active:
                         facts.append(OnboardingFact("underlying_id", underlying.id, fact.source))
         current = basis["current"]
+        if requested := evidence.requested_wkn:
+            printed = {fact.value for fact in evidence.facts if fact.key == "wkn"}
+            # Check the retained, exact-ISIN original again on every proposal refresh.
+            from_original = any(
+                fact.key == "wkn"
+                and fact.source.kind == "OFFICIAL_KID"
+                and any(doc.source == fact.source for doc in evidence.documents)
+                for fact in evidence.facts
+            )
+            if (
+                current.get("wkn") not in (None, requested)
+                or (printed and printed != {requested})
+                or (current.get("wkn") is None and not from_original)
+            ):
+                raise _unverified_wkn()
         if basis["product_id"]:
             source = OnboardingSource(
                 "MASTER_DATA",
@@ -605,8 +667,6 @@ class WarrantOnboardingService:
                         for field in fields
                         if not field.required and field.status == "CONFLICT"
                     ),
-                    "Ausstiegshandelsplatz: eine Notierung ersetzt keine persönliche "
-                    "Ausstiegsentscheidung.",
                     "Tatsächliche Buchungswährung, Kaufpreis, Menge und Ausführungszeit "
                     "werden erst im Kaufablauf bestätigt.",
                 )

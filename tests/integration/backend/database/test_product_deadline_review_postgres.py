@@ -68,7 +68,7 @@ async def post(client, path, payload, status=201):
     return response.json()
 
 
-async def prepare(client, database, *, with_calendar=True, product_term=None):
+async def prepare(client, database, *, with_calendar=True, product_term=None, with_choice=True):
     today = datetime.now(UTC).astimezone(ZONE).date()
     term = product_term or today + timedelta(days=21)
     venues = (await client.get("/api/v1/market-reference-data/trading-venues")).json()["items"]
@@ -183,9 +183,10 @@ async def prepare(client, database, *, with_calendar=True, product_term=None):
         "expected_listing_version": selected["listing_version"],
         "expected_venue_version": selected["venue_version"],
     }
-    response = await client.put(choice_url, json=body)
-    assert response.status_code == 200, response.text
-    assert response.json()["status"] == "AVAILABLE"
+    if with_choice:
+        response = await client.put(choice_url, json=body)
+        assert response.status_code == 200, response.text
+        assert response.json()["status"] == "AVAILABLE"
     scope = {
         "product": product,
         "listing": listing,
@@ -246,8 +247,16 @@ def test_real_originals_to_durable_hint_gap_recovery_parallel_restart_and_passiv
         engine = engine_for(deadline_database)
         try:
             async with _client(deadline_database) as (client, database):
-                scope = await prepare(client, database)
+                scope = await prepare(client, database, with_choice=False)
                 before = await _state(engine)
+                assert not before["product_deadline_exit_choices"]
+                response = await client.get("/api/v1/operational-workspace/positions")
+                assert response.status_code == 200, response.text
+                dates = response.json()["positions"][0]["product_dates"]
+                assert dates["product_end_on"] == scope["term"].isoformat()
+                assert dates["trading_days"][0]["venue_mic"] == "XSTU"
+                assert dates["trading_days"][0]["last_trading_on"] == scope["term"].isoformat()
+                assert await _state(engine) == before
                 with monkeypatch.context() as patch:
                     patch.setattr(
                         AlertNotificationService,
@@ -593,14 +602,17 @@ def test_day_only_original_calendar_flows_without_invented_hours_and_cannot_bypa
                 body["supersedes_revision_id"] = strict["id"]
                 body["manifest_json"] = json.dumps(manifest)
                 body["manifest_sha256"] = hashlib.sha256(body["manifest_json"].encode()).hexdigest()
-                await post(client, "/api/v1/market-data/session-evidence/imports", body)
+                withdrawn = await post(client, "/api/v1/market-data/session-evidence/imports", body)
+                # The two imports can finish after the original simulated check time.
+                # The as-of read must include the recorded withdrawal, even on slow runners.
+                withdrawn_at = datetime.fromisoformat(withdrawn["recorded_at"])
                 forbidden_fallback = AsyncMock(
                     side_effect=AssertionError("Withdrawal must not fall back")
                 )
                 monkeypatch.setattr(
                     review_calendars, "read_review_deadline_calendar", forbidden_fallback
                 )
-                unavailable = await evaluate(engine, scope, now=at + timedelta(seconds=1))
+                unavailable = await evaluate(engine, scope, now=max(at, withdrawn_at))
                 assert unavailable.outcome == "UNAVAILABLE" and unavailable.reminder_active
                 assert "SESSION_EVIDENCE_WITHDRAWN" in unavailable.reasons
                 forbidden_fallback.assert_not_awaited()

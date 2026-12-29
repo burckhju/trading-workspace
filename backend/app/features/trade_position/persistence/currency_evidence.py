@@ -20,6 +20,7 @@ from sqlalchemy.ext.asyncio import AsyncSession
 from sqlalchemy.orm import Mapped, mapped_column
 
 from app.database.base import Base
+from app.features.market.persistence.models import TradingVenueModel
 from app.features.trade_position.domain.currency_evidence import (
     CurrencyEvidence,
     CurrencyEvidenceKind,
@@ -201,6 +202,13 @@ class SqlAlchemyCurrencyEvidenceRepository:
             )
             is not None
         )
+
+    async def venue_mics(self, ids: set[UUID]) -> dict[UUID, str]:
+        # Inactive venues are still valid historical evidence.
+        rows = await self._session.execute(
+            select(TradingVenueModel.id, TradingVenueModel.mic).where(TradingVenueModel.id.in_(ids))
+        )
+        return {key: mic for key, mic in rows}
 
     async def list_for_product(
         self, workspace_id: UUID, product_id: UUID, limit: int = 1000

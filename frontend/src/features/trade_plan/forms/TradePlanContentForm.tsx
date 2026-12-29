@@ -1,4 +1,4 @@
-import { useId, type ReactNode } from 'react';
+import { useId, useState, type ReactNode } from 'react';
 import { PriceBindingInput } from '../../trade/components/PriceBindingInput';
 import type { PriceBinding } from '../../trade/types/api';
 
@@ -25,11 +25,22 @@ function ContentField({
   placeholder?: string;
   describedBy?: string;
 }) {
+  const [issue, setIssue] = useState('');
+  const errorId = useId();
+  const field = {
+    'aria-label': label,
+    'aria-invalid': Boolean(issue),
+    'aria-describedby': issue ? errorId : describedBy,
+    onInput: () => setIssue(''),
+    onInvalid: () =>
+      setIssue(decimal ? 'Bitte einen positiven Preis eingeben.' : 'Bitte dieses Feld ausfüllen.'),
+  };
   return (
     <label className="block min-w-0 text-sm">
       <span className="text-slate-300">{label}</span>
       {multiline ? (
         <textarea
+          {...field}
           required={required}
           rows={3}
           className={inputClass}
@@ -39,13 +50,19 @@ function ContentField({
       ) : (
         <input
           required={required}
-          aria-describedby={describedBy}
+          {...field}
+          pattern={decimal ? '(?=.*[1-9])[0-9]+([.,][0-9]+)?' : undefined}
           inputMode={decimal ? 'decimal' : undefined}
           className={inputClass}
           value={value ?? ''}
           placeholder={placeholder}
           onChange={(event) => onChange(event.target.value)}
         />
+      )}
+      {issue && (
+        <span id={errorId} className="block font-semibold text-rose-300">
+          {issue}
+        </span>
       )}
     </label>
   );
@@ -196,6 +213,7 @@ export function TradePlanContentForm({
       <div className="grid gap-3 sm:grid-cols-2">
         <ContentField
           label="Technischer Stop"
+          required={!value.invalidation.invalidation_rule?.trim()}
           value={value.invalidation.stop_price}
           onChange={(stop_price) =>
             updateInvalidation(
@@ -221,12 +239,23 @@ export function TradePlanContentForm({
           {...priceAxes}
         />
       )}
-      <ContentField
-        label="Invalidierungsbegründung"
-        value={value.invalidation.rationale}
-        onChange={(rationale) => updateInvalidation({ rationale: rationale || null })}
-        multiline
-      />
+      <p className="text-sm text-slate-400">
+        Stop oder eigene Invalidierungsregel mit Begründung angeben.
+      </p>
+      <details
+        open={Boolean(!value.invalidation.stop_price && value.invalidation.invalidation_rule)}
+      >
+        <summary className="cursor-pointer text-sm text-sky-200">
+          Begründung zur Invalidierung
+        </summary>
+        <ContentField
+          label="Invalidierungsbegründung"
+          required={Boolean(!value.invalidation.stop_price && value.invalidation.invalidation_rule)}
+          value={value.invalidation.rationale}
+          onChange={(rationale) => updateInvalidation({ rationale: rationale || null })}
+          multiline
+        />
+      </details>
       <section className="space-y-3" aria-label="Kursziele">
         <h3 className="font-medium">Kursziele</h3>
         {value.targets.map((target, index) => (
@@ -246,18 +275,23 @@ export function TradePlanContentForm({
                 required
                 decimal
               />
-              <ContentField
-                label={`Zielbegründung ${target.sequence}`}
-                value={target.rationale}
-                onChange={(rationale) =>
-                  onChange({
-                    ...value,
-                    targets: value.targets.map((item, position) =>
-                      position === index ? { ...item, rationale: rationale || null } : item,
-                    ),
-                  })
-                }
-              />
+              <details>
+                <summary className="cursor-pointer text-sm text-sky-200">
+                  Begründung zu Ziel {target.sequence}
+                </summary>
+                <ContentField
+                  label={`Zielbegründung ${target.sequence}`}
+                  value={target.rationale}
+                  onChange={(rationale) =>
+                    onChange({
+                      ...value,
+                      targets: value.targets.map((item, position) =>
+                        position === index ? { ...item, rationale: rationale || null } : item,
+                      ),
+                    })
+                  }
+                />
+              </details>
             </div>
             {priceAxes && (
               <PriceBindingInput

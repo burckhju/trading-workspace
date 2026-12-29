@@ -1,1 +1,2 @@
-export { DeadlineExitListingChoice } from './components/DeadlineExitListingChoice';
+export { ProductDates } from './components/ProductDates';
+export type { ProductDateReport } from './types/deadlineExitListing';

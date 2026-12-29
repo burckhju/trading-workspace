@@ -32,6 +32,7 @@ class RulePriceResult:
     status: str
     reason: str
     observation: PriceObservation | None = None
+    bid_valid_until: datetime | None = None
 
 
 async def rule_price(
@@ -163,6 +164,7 @@ async def rule_price(
                 context,
                 received_at=value.quote_retrieved_at,
             ),
+            bid_valid_until=observed_at + timedelta(seconds=value.max_quote_age_seconds),
         )
 
     if subject.listing_id is None or subject.mapping_id is None:
@@ -234,3 +236,7 @@ class CycleProductValuations:
         if trade_id not in self._values:
             self._values[trade_id] = await self._source.for_trade(trade_id)
         return self._values[trade_id]
+
+    def snapshot_for_trade(self, trade_id: UUID) -> ProductPositionValuation | None:
+        """Read only an already observed value. Never call the underlying provider."""
+        return self._values.get(trade_id)

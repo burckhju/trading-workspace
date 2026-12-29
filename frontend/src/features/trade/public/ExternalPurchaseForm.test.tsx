@@ -215,6 +215,22 @@ describe('ExternalPurchaseForm', () => {
     );
   });
 
+  it('reports all missing fields at the inputs and centrally and protects precise decimals', async () => {
+    show();
+    const form = await screen.findByRole('form', { name: 'Externen Kauf buchen' });
+    fireEvent.submit(form);
+    expect(screen.getByRole('alert')).toHaveTextContent('Stückzahl');
+    for (const name of ['Kaufdatum', 'Kaufpreis', 'Kaufmenge', 'Ausführungswährung (Code)'])
+      expect(screen.getByLabelText(name)).toHaveAttribute('aria-invalid', 'true');
+    fill();
+    fireEvent.change(screen.getByLabelText('Kaufpreis'), { target: { value: '1,00000000001' } });
+    fireEvent.submit(form);
+    expect(screen.getByLabelText('Kaufpreis')).toHaveAccessibleDescription(/nicht gerundet/);
+    expect(screen.getByLabelText('Kaufpreis')).toHaveValue('1,00000000001');
+    expect(screen.getByLabelText('Kaufmenge')).toHaveValue(11);
+    expect(tradeClient.purchaseExternal).not.toHaveBeenCalled();
+  });
+
   it('prefills the unique product currency after the actual date and confirms it only on saving', async () => {
     show();
     await screen.findByText(/ISIN DE000TEST124/);
@@ -310,6 +326,19 @@ describe('ExternalPurchaseForm', () => {
     await screen.findByText('Buchung prüfen');
     expect(screen.getByLabelText('Kaufpreis')).toBeEnabled();
     expect(screen.getByLabelText('Kaufpreis')).toHaveValue('2,35');
+  });
+
+  it('rejects fractional quantities even when conversion to Number would round to an integer', async () => {
+    show();
+    await screen.findByText(/ISIN DE000TEST124/);
+    fill();
+    const quantity = screen.getByLabelText('Kaufmenge');
+    fireEvent.change(quantity, { target: { value: '2.00000000000000001' } });
+    fireEvent.submit(screen.getByRole('form', { name: 'Externen Kauf buchen' }));
+    expect(await screen.findByRole('alert')).toHaveTextContent('Die Stückzahl ist ungültig.');
+    expect(quantity).toHaveAttribute('aria-invalid', 'true');
+    expect(screen.getByLabelText('Kaufpreis')).toHaveValue('2,35');
+    expect(tradeClient.purchaseExternal).not.toHaveBeenCalled();
   });
 
   it('asks only for actual currency and invalid date when these facts are absent', async () => {

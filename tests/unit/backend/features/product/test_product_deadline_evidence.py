@@ -129,12 +129,15 @@ def deadline_context(product_owner_context):
     return context
 
 
-async def kid(context, *, recorded_at=None, maturity=True, price_fields=True, underlying=True):
+async def kid(
+    context, *, recorded_at=None, maturity=True, price_fields=True, underlying=True, extra=""
+):
     recorded_at = recorded_at or NOW - timedelta(hours=3)
     document = synthetic_kid_pdf(
         f"Synthetisches Basisinformationsblatt Optionsschein {ISIN} "
         + (f"Basiswert {UNDERLYING_ISIN} " if underlying else "")
         + ("Währung des Produkts: EUR Kursnotierung: Stücknotiz " if price_fields else "")
+        + extra
         + ("Bewertungstag Der Ausübungstag bzw. der 15.01.2027" if maturity else "")
     )
     identifier = await record_original_kid(
@@ -232,11 +235,13 @@ async def read(context, **overrides):
 
 
 @pytest.mark.asyncio
-async def test_dates_compose_from_three_bound_owners_without_price_unit_or_underlying(
+async def test_dates_compose_without_exit_choice_price_unit_or_underlying(
     deadline_context,
 ):
     context = deadline_context
-    original, listing, choice = await ready(context, price_fields=False, underlying=False)
+    original, listing, choice = await ready(
+        context, price_fields=False, underlying=False, omit="choice"
+    )
     price_evidence = await context.reader.current_for_review(
         workspace_id=WORKSPACE, warrant_id=WARRANT, known_at=NOW
     )
@@ -246,10 +251,11 @@ async def test_dates_compose_from_three_bound_owners_without_price_unit_or_under
     assert report.status == "AVAILABLE" and report.reasons == ()
     assert report.maturity_on == MATURITY and report.last_trading_on == LAST_TRADING
     assert report.exit_listing_id == LISTING and report.exit_venue_mic == "XSTU"
-    assert report.recorded_at == choice.recorded_at
+    assert report.recorded_at == listing.recorded_at
     assert report.product_document_revision_id == original.id
     assert report.listing_terms_revision_id == listing.id
-    assert report.exit_choice_revision_id == choice.id
+    assert report.exit_choice_revision_id is choice is None
+    assert report.trading_days[0].venue_mic == "XSTU"
     assert report.source_reference == LISTING_URL
     assert report.product_document_source_reference == KID_URL
     assert report.verification.endswith("NOT_INDEPENDENT_VERIFICATION")
@@ -264,7 +270,6 @@ async def test_dates_compose_from_three_bound_owners_without_price_unit_or_under
     [
         ("kid", "PRODUCT_REVIEW_DOCUMENT_MISSING"),
         ("listing", "PRODUCT_LAST_TRADING_DAY_EVIDENCE_MISSING"),
-        ("choice", "PRODUCT_EXIT_LISTING_MISSING"),
     ],
 )
 async def test_missing_component_cannot_be_replaced_by_dates_or_existing_listing(
@@ -273,14 +278,17 @@ async def test_missing_component_cannot_be_replaced_by_dates_or_existing_listing
     await ready(deadline_context, omit=omit)
     report = await read(deadline_context)
     assert report.status == "MISSING" and reason in report.reasons
-    if omit == "choice":
-        assert report.exit_listing_id is None and report.exit_venue_mic is None
+    if omit == "kid":
+        assert report.trading_days[0].last_trading_on == LAST_TRADING
+        assert report.product_end_on is None
     if omit == "listing":
-        assert report.last_trading_on is None
+        assert report.last_trading_on is None and report.trading_days == ()
+        assert report.product_end_on == MATURITY
+        assert not any(reason.startswith("PRODUCT_EXIT_") for reason in report.reasons)
 
 
 @pytest.mark.asyncio
-@pytest.mark.parametrize("component", ["kid", "listing", "choice"])
+@pytest.mark.parametrize("component", ["kid", "listing"])
 async def test_later_unsuitable_component_does_not_rewrite_history_or_fall_back(
     deadline_context, component
 ):
@@ -292,14 +300,10 @@ async def test_later_unsuitable_component_does_not_rewrite_history_or_fall_back(
         changed = await kid(context, recorded_at=later, maturity=False)
         revision_field = "product_document_revision_id"
         reason = "PRODUCT_MATURITY_EVIDENCE_MISSING"
-    elif component == "listing":
+    else:
         changed = listing_terms(context, revision_number=2, recorded_at=later, withdrawn=True)
         revision_field = "listing_terms_revision_id"
         reason = "PRODUCT_LISTING_TERMS_WITHDRAWN"
-    else:
-        changed = exit_choice(context, recorded_at=later, withdrawn=True)
-        revision_field = "exit_choice_revision_id"
-        reason = "PRODUCT_EXIT_LISTING_WITHDRAWN"
     historical = await read(context)
     assert historical == before
     after = await read(context, known_at=later + timedelta(minutes=1))
@@ -315,21 +319,15 @@ async def test_later_unsuitable_component_does_not_rewrite_history_or_fall_back(
 @pytest.mark.parametrize(
     "owner,reason",
     [
-        ("listing", "PRODUCT_EXIT_LISTING_CHANGED"),
-        ("venue", "PRODUCT_EXIT_VENUE_CHANGED"),
         ("product", "PRODUCT_REVIEW_BINDING_CHANGED"),
-        ("terms", "PRODUCT_DEADLINE_TERMS_MISMATCH"),
+        ("terms", "PRODUCT_REVIEW_BINDING_CHANGED"),
     ],
 )
 async def test_relevant_owner_change_invalidates_composed_dates(deadline_context, owner, reason):
     context = deadline_context
     await ready(context)
     before = await read(context)
-    if owner == "listing":
-        context.listing.version += 1
-    elif owner == "venue":
-        context.venue.mic = "XBER"
-    elif owner == "product":
+    if owner == "product":
         context.warrant.isin = "DE000TEST132"
     else:
         context.terms.effective_to = NOW - timedelta(minutes=1)
@@ -353,6 +351,7 @@ async def test_relevant_owner_change_invalidates_composed_dates(deadline_context
     assert report.status == "UNSUITABLE" and reason in report.reasons
     assert report.fingerprint != before.fingerprint
     assert report.product_document_revision_id == before.product_document_revision_id
+    assert report.product_end_on is None and report.trading_days == ()
 
 
 @pytest.mark.asyncio
@@ -385,11 +384,16 @@ async def test_explicit_other_exit_venue_cannot_reuse_stuttgart_listing_date(dea
     )
     context.sql.add_all([other_venue, other_listing])
     context.sql.commit()
-    exit_choice(context, venue=other_venue, listing=other_listing)
+    before = await read(context)
+    old = exit_choice(context, venue=other_venue, listing=other_listing)
     report = await read(context)
-    assert report.status == "UNSUITABLE"
-    assert report.reasons == ("PRODUCT_LAST_TRADING_DAY_EXIT_VENUE_MISMATCH",)
-    assert report.exit_listing_id == other_listing.id
+    assert report == before
+    assert report.status == "AVAILABLE"
+    assert report.exit_listing_id == LISTING
+    assert [day.venue_mic for day in report.trading_days] == ["XSTU"]
+    exit_choice(context, withdrawn=True)
+    assert await read(context) == before
+    assert context.sql.get(ProductDeadlineExitChoiceModel, old.id) is old
 
 
 @pytest.mark.asyncio
@@ -398,11 +402,10 @@ async def test_actual_owner_lookup_refuses_another_workspace_or_product(deadline
     await ready(deadline_context)
     with pytest.raises(ApplicationError) as error:
         await read(deadline_context, **scope)
-    assert error.value.code == "PRODUCT_EXIT_WARRANT_NOT_FOUND"
+    assert error.value.code == "PRODUCT_PRICE_SCALE_SCOPE_NOT_FOUND"
 
 
 @pytest.mark.asyncio
-@pytest.mark.parametrize("component", ["choice", "listing"])
 @pytest.mark.parametrize(
     "change",
     [
@@ -413,15 +416,11 @@ async def test_actual_owner_lookup_refuses_another_workspace_or_product(deadline
     ],
 )
 async def test_component_scope_or_future_clock_cannot_be_composed(
-    deadline_context, monkeypatch, component, change
+    deadline_context, monkeypatch, change
 ):
     context = deadline_context
     await ready(context)
-    name = (
-        "read_product_deadline_exit_choice"
-        if component == "choice"
-        else "read_product_listing_terms"
-    )
+    name = "read_product_listing_terms"
     original_reader = getattr(module, name)
 
     async def mismatched(*args, **kwargs):
@@ -458,3 +457,50 @@ async def test_composition_has_no_flush_commit_or_fetch_even_with_pending_owner_
     context.session.commit.assert_not_awaited()
     assert all(statement.is_select for statement in context.session.statements[start:])
     assert len(context.rows) == 2
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize("change", ["different_mic", "inactive", "future"])
+async def test_calendar_binding_gaps_do_not_erase_original_dates(deadline_context, change):
+    context = deadline_context
+    await ready(context)
+    if change == "different_mic":
+        context.venue.mic = "XBER"
+    elif change == "inactive":
+        context.listing.lifecycle_status = WarrantLifecycle.INACTIVE
+    else:
+        context.listing.updated_at = NOW + timedelta(hours=1)
+    context.sql.commit()
+    report = await read(context)
+    assert report.status == "MISSING"
+    assert report.reasons == ("PRODUCT_CALENDAR_LISTING_MISSING_OR_AMBIGUOUS",)
+    assert report.exit_listing_id is None
+    assert report.product_end_on == MATURITY
+    assert report.last_trading_on == report.trading_days[0].last_trading_on == LAST_TRADING
+    assert report.exit_venue_mic == report.trading_days[0].venue_mic == "XSTU"
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize("mic", ["XBER", "XSTU", None])
+async def test_distinct_venue_dates_never_share_or_overwrite_each_other(deadline_context, mic):
+    context = deadline_context
+    extra = "Letzter Handelstag: 13.01.2027; "
+    if mic:
+        extra += f"Handelsplatz des letzten Handelstags: {mic}; "
+    await ready(context, omit="choice", extra=extra)
+    report = await read(context)
+    assert report.product_end_on == MATURITY
+    if mic == "XSTU":
+        assert report.trading_days == ()
+        assert report.last_trading_on is None
+        assert "PRODUCT_LAST_TRADING_DAY_CONFLICT" in report.reasons
+    else:
+        assert report.status == "AVAILABLE"
+        assert report.last_trading_on == LAST_TRADING
+        assert report.exit_venue_mic == "XSTU"
+        assert [item.venue_mic for item in report.trading_days] == (
+            ["XBER", "XSTU"] if mic else ["XSTU"]
+        )
+        if mic:
+            assert report.trading_days[0].last_trading_on == date(2027, 1, 13)
+            assert report.trading_days[0].source_reference == KID_URL

@@ -1,3 +1,4 @@
+import { useCaptureValidation } from '../services/useCaptureValidation';
 import { describeFormError } from '../../../shared/notices/formError';
 import { ActionFeedback } from '../../../shared/notices/ActionFeedback';
 import { useCallback, useEffect, useRef, useState } from 'react';
@@ -50,6 +51,7 @@ function PurchaseContext({ productId }: { productId: string }) {
     listingsSnapshot: read?.listings,
     catalogueRevision: read?.revision,
   });
+  const validation = useCaptureValidation();
   const [busy, setBusy] = useState(false);
   const [uncertain, setUncertain] = useState(false);
   const [message, setMessage] = useState('');
@@ -160,6 +162,7 @@ function PurchaseContext({ productId }: { productId: string }) {
     } catch (error) {
       if (active.current) {
         const unclear = !(error instanceof MarketApiError && error.status < 500);
+        validation.report(error);
         setUncertain(unclear);
         setMessage(
           unclear
@@ -175,14 +178,22 @@ function PurchaseContext({ productId }: { productId: string }) {
 
   async function submit() {
     if (uncertain || lock.current || receipt) return;
-    const amount = Number(quantity);
-    if (!Number.isSafeInteger(amount) || amount <= 0 || !price.trim()) return;
+    const problem = validation.validate({
+      quantity,
+      price,
+      date,
+      time,
+      currency: currency.draft,
+      requireCurrency: true,
+    });
+    if (problem) {
+      setMessage(problem);
+      return;
+    }
     try {
-      if (!currency.draft.code.trim())
-        throw new Error('Bitte die tatsächliche Ausführungswährung laut Abrechnung angeben.');
       const payload = {
         product_id: productId,
-        quantity: amount,
+        quantity: Number(quantity),
         price_per_unit: price.trim().replace(',', '.'),
         ...executionTime(date, time),
         ...currency.declaration(),
@@ -225,34 +236,33 @@ function PurchaseContext({ productId }: { productId: string }) {
               ISIN {read.product.isin ?? 'nicht hinterlegt'} · WKN{' '}
               {read.product.wkn ?? 'nicht hinterlegt'}
             </p>
-            <dl className="grid gap-1 text-sm sm:grid-cols-[auto_1fr] sm:gap-x-4">
-              <dt>Emittent</dt>
-              <dd>{read.issuer ?? 'nicht verfügbar'}</dd>
-              <dt>Basiswert</dt>
-              <dd>{read.underlying ?? 'nicht verfügbar'}</dd>
-              <dt>Produktstatus</dt>
-              <dd>
-                {read.product.lifecycle_status === 'ACTIVE'
-                  ? 'Aktiv'
-                  : 'Inaktiv; vorhandene Produktidentität bleibt erhalten'}
-              </dd>
-              <dt>Notierungswährung</dt>
-              <dd>{read.quotationCurrencies.join(' / ') || 'nicht belegt'}</dd>
-              {read.terms && (
-                <>
-                  <dt>Bedingungen</dt>
-                  <dd>
-                    {read.terms.option_direction} · Basispreis {read.terms.strike}{' '}
-                    {read.terms.strike_currency_code ?? '(Währung offen)'} · Bezugsverhältnis{' '}
-                    {read.terms.ratio} · Produktende {read.terms.maturity_date}
-                  </dd>
-                </>
-              )}
-            </dl>
-            <p className="text-xs text-slate-400">
-              Die Produktnotierung ist nur ein Währungsvorschlag. Preis, Menge, Zeitpunkt und
-              tatsächliche Ausführungswährung werden mit der Buchung bestätigt.
-            </p>
+            <p>{read.underlying ?? 'Basiswert derzeit unbekannt'}</p>
+            {read.product.lifecycle_status !== 'ACTIVE' && (
+              <p className="text-amber-300">Inaktiv; vorhandene Produktidentität bleibt erhalten</p>
+            )}
+            <details>
+              <summary className="cursor-pointer text-sm">Produktangaben und Notierungen</summary>
+              <dl className="grid gap-1 text-sm sm:grid-cols-[auto_1fr] sm:gap-x-4">
+                <dt>Emittent</dt>
+                <dd>{read.issuer ?? 'nicht verfügbar'}</dd>
+                <dt>Notierungswährung</dt>
+                <dd>{read.quotationCurrencies.join(' / ') || 'nicht belegt'}</dd>
+                {read.terms && (
+                  <>
+                    <dt>Bedingungen</dt>
+                    <dd>
+                      {read.terms.option_direction} · Basispreis {read.terms.strike}{' '}
+                      {read.terms.strike_currency_code ?? '(Währung offen)'} · Bezugsverhältnis{' '}
+                      {read.terms.ratio} · Produktende {read.terms.maturity_date}
+                    </dd>
+                  </>
+                )}
+              </dl>
+              <p className="text-xs text-slate-400">
+                Die Produktnotierung ist nur ein Währungsvorschlag. Preis, Menge, Zeitpunkt und
+                tatsächliche Ausführungswährung werden mit der Buchung bestätigt.
+              </p>
+            </details>
             {read.detailsIncomplete && (
               <p className="text-sm text-amber-300">
                 Einzelne Stammdaten sind derzeit nicht lesbar. Produkt-ID und bereits eingegebene
@@ -275,9 +285,19 @@ function PurchaseContext({ productId }: { productId: string }) {
               >
                 Gespeicherte Buchung öffnen
               </Link>
+              {!receipt.position.is_closed && (
+                <Link
+                  to={`/trade-management?trade_id=${encodeURIComponent(receipt.trade.id)}#trade-management-state`}
+                  className="block text-sky-200 underline"
+                >
+                  Stop und Ziel festlegen (optional)
+                </Link>
+              )}
             </div>
           ) : (
             <form
+              noValidate
+              onInput={validation.clear}
               aria-label="Externen Kauf buchen"
               onSubmit={(event) => {
                 event.preventDefault();
@@ -289,6 +309,7 @@ function PurchaseContext({ productId }: { productId: string }) {
                 className="space-y-4"
               >
                 <ExecutionDateInput
+                  validation={validation}
                   label="Kaufdatum"
                   date={date}
                   time={time}
@@ -299,6 +320,7 @@ function PurchaseContext({ productId }: { productId: string }) {
                   Kaufmenge
                   <input
                     aria-label="Kaufmenge"
+                    {...validation.field('quantity').input}
                     type="number"
                     min="1"
                     step="1"
@@ -307,19 +329,26 @@ function PurchaseContext({ productId }: { productId: string }) {
                     onChange={(event) => setQuantity(event.target.value)}
                     className="mt-1 block w-full rounded border border-slate-700 bg-slate-950 p-2"
                   />
+                  {validation.field('quantity').message}
                 </label>
                 <label className="block text-sm">
                   Tatsächlicher Kaufpreis je Einheit
                   <input
                     aria-label="Kaufpreis"
+                    {...validation.field('price_per_unit').input}
                     required
                     inputMode="decimal"
                     value={price}
                     onChange={(event) => setPrice(event.target.value)}
                     className="mt-1 block w-full rounded border border-slate-700 bg-slate-950 p-2"
                   />
+                  {validation.field('price_per_unit').message}
                 </label>
-                <InitialPurchaseCurrencyField currency={currency} disabled={busy || uncertain} />
+                <InitialPurchaseCurrencyField
+                  validation={validation}
+                  currency={currency}
+                  disabled={busy || uncertain}
+                />
                 <button disabled={busy} className="rounded bg-sky-800 px-4 py-2">
                   {busy ? 'Kauf wird gespeichert …' : 'Externen Kauf bestätigen und buchen'}
                 </button>

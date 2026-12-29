@@ -30,6 +30,7 @@ vi.mock('../../post_trade/services/client', () => ({
 
 vi.mock('../../product/services/client', () => ({
   warrantApiClient: {
+    listings: vi.fn(),
     get: vi.fn(),
   },
 }));
@@ -202,6 +203,62 @@ describe('TradeManagementPage', () => {
     api.updateThesis.mockResolvedValue({} as never);
     api.addNote.mockResolvedValue({} as never);
     postTradeApi.startObservation.mockResolvedValue({} as never);
+  });
+
+  it('shows missing sale inputs without a write, and a full sale needs no separate quantity', async () => {
+    render(
+      <MemoryRouter initialEntries={['/trade-management?trade_id=trade-1#sale-capture']}>
+        <TradeManagementPage />
+      </MemoryRouter>,
+    );
+    fireEvent.click(await screen.findByRole('button', { name: 'Teilverkauf erfassen' }));
+    expect(screen.getByLabelText('Verkaufsmenge')).toHaveAttribute('aria-invalid', 'true');
+    expect(screen.getByLabelText('Verkaufspreis')).toHaveAttribute('aria-invalid', 'true');
+    expect(screen.getByText(/Die Stückzahl ist ungültig/)).toBeVisible();
+    fireEvent.click(screen.getByRole('button', { name: 'Position vollständig schließen' }));
+    expect(screen.getByLabelText('Verkaufsmenge')).toHaveAttribute('aria-invalid', 'false');
+    expect(screen.getByLabelText('Verkaufspreis')).toHaveAttribute('aria-invalid', 'true');
+    expectNoOtherWrites();
+  });
+
+  it('only proposes exact active warrant currency for a new rule, leaving old unbound stops alone', async () => {
+    api.trade.mockResolvedValue({
+      ...trade,
+      origin: 'EXTERNAL',
+      trade_plan_id: null,
+      trade_plan_version_id: null,
+      product_selection_id: null,
+      product_evaluation_id: null,
+    });
+    api.managementState.mockResolvedValue({ ...management, target_price: null });
+    warrantApi.listings.mockResolvedValue([
+      {
+        id: 'listing-a',
+        warrant_id: warrant.id,
+        lifecycle_status: 'ACTIVE',
+        quotation_currency_code: 'EUR',
+      },
+    ] as Awaited<ReturnType<typeof warrantApi.listings>>);
+    render(
+      <MemoryRouter initialEntries={['/trade-management?trade_id=trade-1#trade-management-state']}>
+        <TradeManagementPage />
+      </MemoryRouter>,
+    );
+    await waitFor(() => expect(screen.getByLabelText('Währung für Ziel')).toHaveValue('EUR'));
+    expect(screen.getByLabelText('Instrument für Ziel')).toHaveValue('WARRANT');
+    expect(screen.getByLabelText('Währung für Stop')).toHaveValue('');
+    expect(screen.getByLabelText('Instrument für Stop')).toHaveValue('');
+    expect(screen.getByLabelText('Stop')).toHaveValue(1.8);
+    expectNoOtherWrites();
+    fireEvent.change(screen.getByLabelText('Ziel'), { target: { value: '3.1' } });
+    fireEvent.click(screen.getByRole('button', { name: 'Ziel speichern' }));
+    await waitFor(() =>
+      expect(api.changeTarget).toHaveBeenCalledWith(trade.id, {
+        price: '3.1',
+        price_binding: { basis: 'WARRANT', instrument_id: warrant.id, currency: 'EUR' },
+      }),
+    );
+    expect(api.changeStop).not.toHaveBeenCalled();
   });
 
   it('loads visible product, TradePlan, position and management context from a trade_id query parameter', async () => {

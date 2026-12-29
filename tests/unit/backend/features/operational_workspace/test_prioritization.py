@@ -3,7 +3,11 @@ from uuid import uuid4
 
 import pytest
 
-from app.features.operational_workspace.service.prioritization import prioritize_position_monitoring
+from app.features.operational_workspace.service.prioritization import (
+    _product_detail,
+    _product_title,
+    prioritize_position_monitoring,
+)
 from app.features.operational_workspace.service.read_model import OperationalAction
 from app.features.position_monitoring.service.health import (
     MonitoringHealthStatus,
@@ -15,12 +19,21 @@ from app.features.position_monitoring.service.product_valuation import (
 )
 
 
-def test_indicative_price_is_disclosed_as_available_analysis():
-    from app.features.operational_workspace.service.prioritization import (
-        _product_detail,
-        _product_title,
+@pytest.mark.parametrize("price_type", [None, "UNKNOWN", "BID"])
+def test_missing_or_unproven_sparcero_price_type_never_defaults_to_bid(price_type):
+    value = ProductPositionValuation(
+        trade_id=uuid4(),
+        position_id=uuid4(),
+        status=ProductValuationStatus.INDICATIVE,
+        reason="REFERENCE_PRICE_AVAILABLE_FOR_ANALYSIS",
+        analysis_usable=True,
+        reference_price_type=price_type,
+        selected_source="SPARCERO",
     )
+    assert _product_detail(value).startswith("Data by Sparcero · Referenzkurs")
 
+
+def test_indicative_price_is_disclosed_as_available_analysis():
     value = ProductPositionValuation(
         trade_id=uuid4(),
         position_id=uuid4(),
@@ -74,6 +87,8 @@ async def test_workspace_action_does_not_promise_unqualified_pnl(status, reason)
         valuation_reader=valuation_reader,
     )
     assert result.title == "Kaufwährung der Position prüfen"
+    assert result.issues[0].kind == "PURCHASE_CURRENCY"
+    assert result.issues[0].reason == reason
     assert "Marktwertanalyse ist verfügbar" in result.detail
     assert "Gewinn/Verlust ist nicht berechenbar" in result.detail
     assert "P&L-Überwachung sind verfügbar" not in result.detail
@@ -225,6 +240,7 @@ async def test_combines_underlying_and_product_data_problems_without_mixing_sema
 
     assert result[0].action_type == "POSITION_DATA_HEALTH"
     assert result[0].title == "Positionsdaten prüfen"
+    assert [issue.kind for issue in result[0].issues] == ["UNDERLYING_DATA", "PRODUCT_DATA"]
     assert "Underlying-Monitoring:" in result[0].detail
     assert "Stop-/Target-Alert" in result[0].detail
     assert "Produktbewertung:" in result[0].detail

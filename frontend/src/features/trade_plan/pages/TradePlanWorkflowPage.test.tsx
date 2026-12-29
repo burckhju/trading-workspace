@@ -118,6 +118,46 @@ describe('TradePlanWorkflowPage', () => {
     expect(screen.getByLabelText('Handelsidee und Begründung')).toBeInTheDocument();
   });
 
+  it('opens the exact local WKN and separates plan and product currencies without re-entry', async () => {
+    const local = { ...warrantFixture(apple.id), wkn: 'TST001' };
+    vi.mocked(warrantApiClient.list).mockResolvedValue([local]);
+    vi.mocked(warrantApiClient.get).mockResolvedValue(local);
+    marketApi.getUnderlying.mockResolvedValue({
+      ...apple,
+      listings: [
+        {
+          ...apple.primary_listing!,
+          underlying_id: apple.id,
+          is_primary: true,
+          lifecycle_status: 'ACTIVE',
+          version: 1,
+          created_at: apple.created_at,
+          updated_at: apple.updated_at,
+        },
+      ],
+    });
+    mount();
+    fireEvent.change(screen.getByLabelText('ISIN oder WKN des Optionsscheins'), {
+      target: { value: 'tst001' },
+    });
+    fireEvent.click(screen.getByRole('button', { name: 'Optionsschein öffnen' }));
+    expect(await screen.findByLabelText('Währung')).toHaveValue('USD');
+    await waitFor(() =>
+      expect(screen.getByLabelText('Währung für Stop und Ziele')).toHaveValue('EUR'),
+    );
+    expect(screen.getByLabelText('Optionsschein für diesen Tradeplan')).toHaveValue(local.id);
+    expect(marketApi.searchUnderlyings).not.toHaveBeenCalled();
+    expect(warrantApiClient.list).toHaveBeenCalledTimes(1);
+    fireEvent.change(screen.getByLabelText('Einstiegspreis'), { target: { value: '100' } });
+    fireEvent.click(screen.getByRole('button', { name: 'Tradeplan als Entwurf speichern' }));
+    expect(screen.getByRole('alert')).toHaveTextContent('markierten Planangaben');
+    expect(screen.getByLabelText('Handelsidee und Begründung')).toHaveAttribute(
+      'aria-invalid',
+      'true',
+    );
+    expect(screen.getByLabelText('Einstiegspreis')).toHaveValue('100');
+  });
+
   it('requires an explicit choice between warrants on the same underlying', async () => {
     const other = warrantFixture(apple.id, 'warrant-b');
     vi.mocked(warrantApiClient.list).mockResolvedValue([

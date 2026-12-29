@@ -81,8 +81,10 @@ def product_deadline_evidence_problems(
         problems.append("PRODUCT_MATURITY_EVIDENCE_MISSING")
     if evidence.last_trading_on is None:
         problems.append("PRODUCT_LAST_TRADING_DAY_EVIDENCE_MISSING")
-    if evidence.exit_listing_id is None or not evidence.exit_venue_mic:
-        problems.append("PRODUCT_EXIT_LISTING_MISSING")
+    if evidence.last_trading_on and (
+        evidence.exit_listing_id is None or not evidence.exit_venue_mic
+    ):
+        problems.append("PRODUCT_CALENDAR_LISTING_MISSING_OR_AMBIGUOUS")
     return tuple(dict.fromkeys(problems))
 
 
@@ -92,7 +94,7 @@ async def _calendar(
     *,
     now: datetime,
 ) -> tuple[SessionEvidenceRead | None, dict[str, Any], tuple[str, ...]]:
-    """Read an exact documented range; never derive an exit listing or days."""
+    """Read only the calendar bound to the documented venue and instrument."""
     assert evidence.exit_listing_id is not None
     assert evidence.maturity_on is not None and evidence.last_trading_on is not None
     current = await current_calendar(

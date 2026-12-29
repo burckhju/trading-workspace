@@ -165,6 +165,7 @@ def _timeline_entry(value: TradeTimelineEntry) -> TradeTimelineEntryResponse:
         recorded_at=value.recorded_at,
         kind=value.kind.value,
         execution_side=value.execution_side,
+        execution_venue_mic=value.execution_venue_mic,
         management_event_type=value.management_event_type,
         quantity=value.quantity,
         price_per_unit=value.price_per_unit,

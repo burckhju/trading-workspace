@@ -87,6 +87,7 @@ test("ambiguous purchase and sale times write nothing; explicit date-only captur
   await page.getByLabel("Nachkaufmenge").fill("5");
   await page.getByLabel("Nachkaufpreis").fill("0.5");
   await page.getByLabel("Nachkaufdatum", { exact: true }).fill("2025-10-26");
+  await page.getByText("Nachkaufdatum · Uhrzeit (optional)", { exact: true }).click();
   await page.getByLabel("Nachkaufdatum Uhrzeit", { exact: true }).fill("02:30");
   await page.getByRole("button", { name: "Nachkauf speichern" }).click();
   await expect(
@@ -129,6 +130,7 @@ test("ambiguous purchase and sale times write nothing; explicit date-only captur
 
   await page.getByLabel("Verkaufspreis", { exact: true }).fill("0.9");
   await page.getByLabel("Verkaufsdatum", { exact: true }).fill("2025-10-26");
+  await page.getByText("Verkaufsdatum · Uhrzeit (optional)", { exact: true }).click();
   await page.getByLabel("Verkaufsdatum Uhrzeit", { exact: true }).fill("02:30");
   await page
     .getByRole("button", { name: "Position vollständig schließen" })

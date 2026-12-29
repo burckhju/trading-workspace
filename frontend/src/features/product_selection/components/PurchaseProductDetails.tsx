@@ -64,41 +64,46 @@ export function PurchaseProductDetails({
         Dieser Optionsschein ist an den Plan gebunden. Für einen anderen Schein einen eigenen Plan
         verwenden.
       </p>
-      <dl className="grid gap-3 text-sm sm:grid-cols-3">
-        <div>
-          <dt className="text-slate-400">Basiswert</dt>
-          <dd>{underlyingName || 'Name nicht verfügbar'}</dd>
-        </div>
-        <div>
-          <dt className="text-slate-400">Emittent</dt>
-          <dd>{current?.issuer ?? 'Name nicht verfügbar'}</dd>
-        </div>
-        <div>
-          <dt className="text-slate-400">Richtung</dt>
-          <dd>{current?.terms?.option_direction ?? 'Nicht hinterlegt'}</dd>
-        </div>
-        <div>
-          <dt className="text-slate-400">Basispreis</dt>
-          <dd>
-            {current?.terms
-              ? `${current.terms.strike} ${current.terms.strike_currency_code ?? '(Währung nicht hinterlegt)'}`
-              : 'Nicht hinterlegt'}
-          </dd>
-        </div>
-        <div>
-          <dt className="text-slate-400">Bezugsverhältnis</dt>
-          <dd>{current?.terms?.ratio ?? 'Nicht hinterlegt'}</dd>
-        </div>
-        <div>
-          <dt className="text-slate-400">Fälligkeit laut Stammdaten</dt>
-          <dd>{current?.terms?.maturity_date ?? 'Nicht hinterlegt'}</dd>
-        </div>
-      </dl>
-      <p className="text-xs text-slate-400">
-        {termsVersionId
-          ? 'Produktbedingungen aus der gebundenen Bewertung; Name und Kennungen aus aktuellen Stammdaten.'
-          : 'Aktuelle gespeicherte Stammdaten des gebundenen Optionsscheins.'}
-      </p>
+      <details>
+        <summary className="cursor-pointer text-sm text-sky-200">
+          Produktangaben und Bedingungen
+        </summary>
+        <dl className="grid gap-3 text-sm sm:grid-cols-3">
+          <div>
+            <dt className="text-slate-400">Basiswert</dt>
+            <dd>{underlyingName || 'Name nicht verfügbar'}</dd>
+          </div>
+          <div>
+            <dt className="text-slate-400">Emittent</dt>
+            <dd>{current?.issuer ?? 'Name nicht verfügbar'}</dd>
+          </div>
+          <div>
+            <dt className="text-slate-400">Richtung</dt>
+            <dd>{current?.terms?.option_direction ?? 'Nicht hinterlegt'}</dd>
+          </div>
+          <div>
+            <dt className="text-slate-400">Basispreis</dt>
+            <dd>
+              {current?.terms
+                ? `${current.terms.strike} ${current.terms.strike_currency_code ?? '(Währung nicht hinterlegt)'}`
+                : 'Nicht hinterlegt'}
+            </dd>
+          </div>
+          <div>
+            <dt className="text-slate-400">Bezugsverhältnis</dt>
+            <dd>{current?.terms?.ratio ?? 'Nicht hinterlegt'}</dd>
+          </div>
+          <div>
+            <dt className="text-slate-400">Fälligkeit laut Stammdaten</dt>
+            <dd>{current?.terms?.maturity_date ?? 'Nicht hinterlegt'}</dd>
+          </div>
+        </dl>
+        <p className="text-xs text-slate-400">
+          {termsVersionId
+            ? 'Produktbedingungen aus der gebundenen Bewertung; Name und Kennungen aus aktuellen Stammdaten.'
+            : 'Aktuelle gespeicherte Stammdaten des gebundenen Optionsscheins.'}
+        </p>
+      </details>
       {current?.error && (
         <p role="status" className="text-sm text-amber-300">
           Ergänzende Stammdaten konnten nicht vollständig geladen werden. Die Produktbindung bleibt

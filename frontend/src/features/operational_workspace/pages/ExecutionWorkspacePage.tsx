@@ -1,12 +1,13 @@
 import { useState } from 'react';
 import { Link, useSearchParams } from 'react-router-dom';
 
+import { WarrantProposal } from '../../product';
 import { ExternalPurchaseForm } from '../../trade';
 import { WorkspaceActionLinks } from '../public/WorkspaceActionLinks';
 
 export function ExecutionWorkspacePage() {
   const [tradeId, setTradeId] = useState('');
-  const [params] = useSearchParams();
+  const [params, setParams] = useSearchParams();
   const productIds = params.getAll('product_id');
   const productId = productIds[0];
   const validProduct = productIds.length === 1 && Boolean(productId?.trim());
@@ -18,6 +19,16 @@ export function ExecutionWorkspacePage() {
           Tatsächliche Käufe und Verkäufe erfassen und vorhandene Buchungen prüfen.
         </p>
       </header>
+      {productIds.length === 0 && (
+        <WarrantProposal
+          intent={{
+            mode: 'purchase',
+            onProduct: (product_id) => {
+              void setParams({ product_id });
+            },
+          }}
+        />
+      )}
       {validProduct && productId && <ExternalPurchaseForm productId={productId} />}
       {productIds.length > 0 && !validProduct && (
         <p role="alert">
@@ -29,10 +40,13 @@ export function ExecutionWorkspacePage() {
         <section className="rounded-xl border border-slate-800 bg-slate-900/40 p-5">
           <h2 className="text-xl font-semibold">Ersten Kauf erfassen</h2>
           <p className="mt-2 text-sm leading-6 text-slate-400">
-            Die Kauferfassung verwendet das ausgewählte Produkt eines konkreten Tradeplans. Öffne
-            eine vorhandene Auswahl oder bereite deinen manuellen Tradeplan vor.
+            Bei einem Kauf aus einem Tradeplan die freigegebene Version öffnen. Der ausgewählte
+            Optionsschein bleibt mit dem Plan verbunden.
           </p>
           <div className="mt-4 flex flex-wrap gap-4 text-sm">
+            <Link to="/trade-plans/overview" className="text-sky-300 underline">
+              Tradepläne öffnen
+            </Link>
             <Link to="/product-selection" className="text-sky-300 underline">
               Produktauswahl öffnen
             </Link>

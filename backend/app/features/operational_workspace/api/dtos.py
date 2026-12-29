@@ -6,6 +6,9 @@ from uuid import UUID
 
 from pydantic import BaseModel
 
+from app.features.operational_workspace.service.read_model import ActionIssue
+from app.features.operational_workspace.service.rule_summary import RuleSummary
+from app.features.product.domain.review_evidence import VenueTradingDay
 from app.features.trade_position.service.valuation_basis import PositionValuationBasis
 
 
@@ -26,6 +29,10 @@ class OperationalActionResponse(BaseModel):
     product_name: str | None = None
     product_isin: str | None = None
     product_wkn: str | None = None
+    trade_id: UUID | None = None
+    alert_type: str | None = None
+    issues: tuple[ActionIssue, ...] = ()
+    rule_checks: tuple[RuleSummary, ...] = ()
 
 
 class OperationalWorkspaceResponse(BaseModel):
@@ -33,7 +40,19 @@ class OperationalWorkspaceResponse(BaseModel):
     actions: list[OperationalActionResponse]
 
 
+class ProductDates(BaseModel):
+    warrant_id: UUID
+    product_end_on: date | None
+    payment_on: date | None
+    payment_qualifier: str | None
+    product_document_source_reference: str | None
+    product_document_revision_id: UUID | None
+    trading_days: tuple[VenueTradingDay, ...]
+    reasons: tuple[str, ...]
+
+
 class OperationalPositionResponse(BaseModel):
+    product_dates: ProductDates | None = None
     trade_id: UUID
     position_id: UUID
     product_id: UUID | None = None
@@ -45,6 +64,7 @@ class OperationalPositionResponse(BaseModel):
     realized_gross_pnl: Decimal
     stop_price: Decimal | None
     target_price: Decimal | None
+    rule_checks: tuple[RuleSummary, ...] = ()
     monitoring_status: str
     underlying_symbol: str | None
     valuation_status: str
@@ -66,6 +86,10 @@ class OperationalPositionResponse(BaseModel):
     underlying_id: UUID | None = None
     opened_on: date | None = None
     analysis_warning: str | None = None
+    valuation_price: Decimal | None = None
+    quote_retrieved_at: datetime | None = None
+    quote_valid_until: datetime | None = None
+    quote_age_limit_exceeded: bool | None = None
     quote_source: str | None = None
     quote_reference_price_type: str | None = None
     quote_venue_mic: str | None = None

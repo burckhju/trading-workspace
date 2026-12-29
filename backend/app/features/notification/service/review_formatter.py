@@ -21,6 +21,12 @@ def format_review_alert(
     ):
         if alert.observed_value is not None or alert.threshold_value is not None:
             raise ValueError("Product deadline notice must not carry numeric price values")
+        # Legacy gap notices may contain a historical preference at another
+        # venue. Never pair that preference with a failed date check.
+        venue = context.get("last_trading_venue_mic")
+        if not venue and not context.get("data_problem_reasons"):
+            venue = context.get("exit_venue_mic")
+        last_trading = context.get("last_trading_on") if venue else None
         lines = [
             "Produktfrist prüfen",
             f"Optionsschein: {label(warrant_name)}",
@@ -34,8 +40,9 @@ def format_review_alert(
             "Begrenzter B05-Teilumfang; produktspezifischer Handelsschluss nicht qualifiziert.",
             f"Maßgeblicher Produkttermin: {label(context.get('relevant_product_date'))}",
             f"Belegtes Produktende: {label(context.get('maturity_on'))}",
-            f"Letzter Handelstag am Ausstiegsplatz: {label(context.get('last_trading_on'))}",
-            f"Festes Ausstiegslisting: {label(context.get('exit_venue_mic'))}",
+            f"Letzter Handelstag laut Beleg: {label(last_trading)}",
+            f"Handelsplatz des Belegs: {label(venue)}",
+            "Nur zur Orientierung für diesen Handelsplatz. Keine allgemeine Verkaufsfrist.",
             f"Friststufe: {label(context.get('deadline_stage'))}",
         ]
         if context.get("calendar_precision") == "DAY_ONLY":

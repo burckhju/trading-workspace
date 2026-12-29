@@ -144,7 +144,7 @@ it('starts new products with one ISIN input and keeps manual entry an explicit a
   render(<WarrantAdminPage />);
   await screen.findByText('Aktuelle Produktbedingungen');
   fireEvent.click(screen.getByRole('button', { name: 'Neues Produkt' }));
-  expect(screen.getByLabelText('ISIN des Optionsscheins')).toHaveValue('');
+  expect(screen.getByLabelText('ISIN oder WKN des Optionsscheins')).toHaveValue('');
   expect(screen.queryByLabelText('Anzeigename *')).not.toBeInTheDocument();
   expect(screen.getByRole('button', { name: 'Daten zur ISIN vorbereiten' })).toBeEnabled();
   expect(screen.getByRole('button', { name: 'Stammdaten manuell eingeben' })).toBeEnabled();

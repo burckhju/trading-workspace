@@ -53,6 +53,8 @@ class MonitoringSubject:
     listing_currency: str | None = None
     warrant_name: str | None = None
     warrant_wkn: str | None = None
+    mapping_symbol: str | None = None
+    mapping_valid_from: datetime | None = None
 
 
 @dataclass(frozen=True, slots=True)
@@ -311,6 +313,12 @@ class SqlAlchemyMonitoringSubjectReader:
                 trade_id=trade.id,
                 listing_id=listing.id if listing else None,
                 mapping_id=mapping.id if mapping else None,
+                mapping_symbol=mapping.provider_symbol if mapping and rules else None,
+                mapping_valid_from=(
+                    max(mapping.updated_at, mapping.validated_at)
+                    if mapping and rules and mapping.validated_at and mapping.updated_at
+                    else None
+                ),
                 symbol=listing.ticker if listing else (warrant.isin or str(warrant.id)),
                 warrant_id=warrant.id,
                 underlying_id=warrant.underlying_id,

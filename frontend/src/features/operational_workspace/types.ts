@@ -1,3 +1,4 @@
+import type { ProductDateReport } from '../product/deadlineExitListing';
 export type OperationalPriority = 'ACTION' | 'REVIEW' | 'BLOCKED';
 export type OperationalState = 'ACTIONABLE' | 'BLOCKED';
 export type PositionAttentionState = 'ALERT' | 'DATA_HEALTH' | 'OK';
@@ -21,6 +22,10 @@ export interface PositionAlertProjection {
 
 export interface OperationalAction {
   id: string;
+  trade_id?: string | null;
+  alert_type?: string | null;
+  issues?: { kind: string; reason: string | null }[];
+  rule_checks?: RuleSummary[];
   source_feature: string;
   action_type: string;
   priority: OperationalPriority;
@@ -43,7 +48,26 @@ export interface OperationalWorkspaceResponse {
   actions: OperationalAction[];
 }
 
+export interface RuleSummary {
+  kind: 'STOP' | 'TARGET';
+  threshold: string;
+  basis: 'WARRANT' | 'UNDERLYING' | null;
+  currency: string | null;
+  status: 'CHECKED' | 'TRIGGERED' | 'UNCONFIRMED' | 'UNCHECKED';
+  reason: string;
+  checked_at: string | null;
+  observed_at?: string | null;
+  valid_until?: string | null;
+  source?: string | null;
+}
+
 export interface OperationalPosition {
+  product_dates?: ProductDateReport | null;
+  rule_checks?: RuleSummary[];
+  valuation_price?: string | null;
+  quote_retrieved_at?: string | null;
+  quote_valid_until?: string | null;
+  quote_age_limit_exceeded?: boolean | null;
   trade_id: string;
   position_id: string;
   product_id?: string | null;

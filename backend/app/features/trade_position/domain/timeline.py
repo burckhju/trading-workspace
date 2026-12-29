@@ -35,6 +35,7 @@ class TradeTimelineEntry:
     recorded_at: datetime
     kind: TradeTimelineEntryKind
     execution_side: ExecutionSide | None = None
+    execution_venue_mic: str | None = None
     management_event_type: TradeManagementEventType | None = None
     quantity: int | None = None
     price_per_unit: Decimal | None = None
