@@ -1,3 +1,5 @@
+import { AverageEntryPrice } from './AverageEntryPrice';
+import { displayDecimal } from '../services/displayDecimal';
 import type { ProductPositionValuationResponse } from '../types/api';
 import {
   useProductValuationRead,
@@ -7,8 +9,7 @@ import { qualifiedUnrealizedPnl, unrealizedPnlReason } from '../services/valuati
 import { PositionValuationBasisDetails } from './PositionValuationBasisDetails';
 
 function formatDecimal(value: string | null): string {
-  if (value === null) return '—';
-  return new Intl.NumberFormat('de-DE', { maximumFractionDigits: 10 }).format(Number(value));
+  return displayDecimal(value)?.text ?? '—';
 }
 
 function formatQuoteAge(value: ProductPositionValuationResponse): string {
@@ -254,6 +255,16 @@ export function ProductValuationPanel({ read, mode = 'valuation', ...props }: Pr
         gezeigten Positionsstand abweichen; ein gemeinsamer Lesezeitpunkt ist nicht zugesichert.
       </p>
 
+      {value.position_basis && (
+        <p className="mt-3 text-sm">
+          Ø Einstand je Stück{' '}
+          <AverageEntryPrice
+            value={value.position_basis.position.average_entry_price}
+            basis={value.position_basis}
+            details
+          />
+        </p>
+      )}
       {(value.analysis_usable || value.valuation_usable) && value.analysis_warning && (
         <div
           role="status"

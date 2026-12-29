@@ -127,3 +127,16 @@ describe('TradePlan purchase progress', () => {
     expect(screen.getByText(/Kaufdatum: unbekannt/)).toBeInTheDocument();
   });
 });
+
+it('retains the purchase and shows uncertainty independently of the open position', () => {
+  show({
+    ...plan,
+    execution: {
+      status: 'OPEN',
+      current_version_status: 'NOT_STARTED',
+      trades: [{ ...trade, opening_plan_timing: 'DATE_ONLY' }],
+    },
+  });
+  expect(screen.getByText('Planbezug ungeklärt. Zum Kauf ist nur der Tag belegt.')).toBeVisible();
+  expect(screen.getByText('Offene Stückzahl: 5')).toBeVisible();
+});

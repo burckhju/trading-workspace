@@ -14,6 +14,7 @@ import {
 } from 'recharts';
 import {
   priceChartDay,
+  priceChartLevelEnd,
   priceChartExitLabelPosition,
   type PriceChartLevel,
   type PriceChartWindow,
@@ -260,7 +261,7 @@ export function TimeSeriesChart({
                           y: Number(level.value),
                         },
                         {
-                          x: priceChartDay(reviewView.window.fullExitDate),
+                          x: priceChartLevelEnd(level, reviewView.window),
                           y: Number(level.value),
                         },
                       ]}

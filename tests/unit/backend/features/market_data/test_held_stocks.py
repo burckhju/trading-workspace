@@ -218,3 +218,111 @@ async def test_sparse_catalog_search_does_not_fetch_any_other_market(exchange):
         "/exchange-symbol-list/F",
         "/search/FR0000121329",
     ]
+
+
+@pytest.mark.parametrize("compact", [True, False])
+@pytest.mark.parametrize("scope", [True, False, None])
+def test_stock_catalog_scope_is_preserved_and_legacy_proof_is_not_rewritten(compact, scope):
+    import json
+
+    from app.features.market_data.service.held_stocks import stock_catalog_proof
+
+    item = (
+        dict(source="EODHD_ISIN_CATALOG_V1", ccy="EUR", symbol="ABC", exchange="XETRA")
+        if compact
+        else dict(
+            source="EODHD_OFFICIAL_STOCK_CATALOG",
+            currency="EUR",
+            provider_identity="ABC",
+            provider_exchange_code="XETRA",
+        )
+    )
+    item.update(isin="US00SYNTH011", mic="XETR")
+    if scope is not None:
+        item["held_only"] = scope
+    value = stock_catalog_proof(json.dumps(item))
+    assert value.held_only is scope
+    assert value.requires_opt_in(held=True, general_enabled=False) is (scope is not False)
+    assert value.requires_opt_in(held=False, general_enabled=False) is (scope is True)
+    assert value.requires_opt_in(held=True, general_enabled=True) is (scope is True)
+    assert not value.matches(
+        isin=item["isin"], mic="XNYS", currency="USD", symbol="ABC", exchange="US"
+    )
+    assert stock_catalog_proof("Validated by administrative review") is None
+
+
+@pytest.mark.asyncio
+async def test_import_budget_and_pause_are_shared_with_lookup_and_rechecked_after_restart(
+    monkeypatch,
+):
+    container, _, _, _, _, row, _ = runtime(monkeypatch)
+    guard = HeldStockDiscovery(lambda: 0)
+    provider = container.eodhd
+    assert await guard.import_issue(container) is None
+    assert await guard.import_issue(container) is None
+    assert provider.client.get_json.await_count == 1
+    provider.client.get_json.return_value = {**ACCOUNT, "apiRequests": 98999}
+    restarted = HeldStockDiscovery(lambda: 0)
+    assert await restarted.import_issue(container) == "EODHD_INCLUDED_QUOTA_LOW"
+    assert await provider.call_budget.usage() == 98999
+    assert (await restarted.lookup(container, isin=row.isin, mic="XFRA")).identity is None
+    provider.adapter.stock_catalog.discover_with_search.assert_not_awaited()
+    assert provider.client.get_json.await_count == 2
+    container.settings.market_data.refresh.held_eodhd_enabled = False
+    assert (
+        await HeldStockDiscovery(lambda: 0).import_issue(container)
+        == "HELD_STOCK_DISCOVERY_DISABLED"
+    )
+    assert provider.client.get_json.await_count == 2
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize("gap", [True, False])
+async def test_passive_session_matrix_never_substitutes_an_older_close(gap):
+    import json
+    from datetime import date
+
+    from app.features.position_monitoring.service.eod_sessions import previous_import_sessions
+    from app.tools.audit_held_sources import _stock
+
+    days = previous_import_sessions(mic="XETR", today=NOW.date())
+    assert len(days) == 20 and days[-1] == date(2026, 12, 23)
+    assert previous_import_sessions(mic="XNYS", today=NOW.date()) is None
+    assert previous_import_sessions(mic="XETR", today=date(2026, 1, 7)) is None
+    stock_row = SimpleNamespace(
+        id=uuid4(), workspace_id=uuid4(), isin="US00SYNTH011", lifecycle_status="ACTIVE"
+    )
+    listing = SimpleNamespace(id=uuid4(), currency_code="EUR")
+    venue = SimpleNamespace(mic="XETR", is_active=True)
+    mapping = SimpleNamespace(
+        status="ACTIVE",
+        validated_at=NOW,
+        provider_symbol="ABC",
+        provider_exchange_code="XETRA",
+        workspace_id=stock_row.workspace_id,
+        listing_id=listing.id,
+        validation_message=json.dumps(
+            dict(
+                source="EODHD_ISIN_CATALOG_V1",
+                ccy="EUR",
+                symbol="ABC",
+                exchange="XETRA",
+                isin=stock_row.isin,
+                mic="XETR",
+            )
+        ),
+    )
+    rows = set(days) | {days[0] - timedelta(days=1)}
+    if gap:
+        rows.remove(days[5])
+    session = SimpleNamespace(
+        execute=AsyncMock(
+            return_value=Mock(one_or_none=Mock(return_value=(listing, venue, mapping)))
+        ),
+        scalars=AsyncMock(return_value=rows),
+    )
+    result = await _stock(session, stock_row, NOW)
+    assert result["covered_sessions"] == (19 if gap else 20)
+    assert result["missing_sessions"] == ([days[5]] if gap else [])
+    assert result["complete_20"] is not gap
+    assert result["catalog_matches"]

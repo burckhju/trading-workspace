@@ -16,7 +16,11 @@ from app.features.market_data.persistence.time_series import SqlAlchemyTimeSerie
 from app.features.market_data.service.quote_history import QuoteHistoryReader
 from app.features.market_data.service.time_series import MAX_SERIES_POINTS
 from app.features.performance.domain.closed_models import ClosedTradeReport
-from app.features.performance.domain.models import CurrencyReference, ReportSnapshot
+from app.features.performance.domain.models import (
+    CurrencyReference,
+    ExecutionSource,
+    ReportSnapshot,
+)
 from app.features.performance.domain.report import ReportLimitExceeded
 from app.features.performance.service.reader import RealizedGrossSnapshotReader
 from app.features.performance.service.trade_result import (
@@ -25,6 +29,7 @@ from app.features.performance.service.trade_result import (
 )
 from app.features.post_trade.application.read_adapters import (
     SqlAlchemyObservationMarketDataReader,
+    read_approval_window,
 )
 from app.features.post_trade.application.review_context_models import (
     PostTradeReviewContext,
@@ -100,6 +105,8 @@ class SqlAlchemyPostTradeReviewContextReader:
             )
             underlying_id = underlying.id if underlying else None
             planning = await _planning(session, trade, underlying_id)
+            if planning.original is not None:
+                planning = await _qualify_purchases(session, workspace_id, planning, report.sources)
             management = tuple(
                 await SqlAlchemyTradeManagementEventRepository(session).list_for_trade(trade_id)
             )
@@ -156,6 +163,7 @@ class SqlAlchemyPostTradeReviewContextReader:
                     management,
                     product_id=trade.product_id,
                     underlying_id=underlying_id,
+                    closing_time=item.closing_time,
                 ),
                 booking_days=days,
                 warrant_history=price_history,
@@ -230,6 +238,32 @@ async def _planning(
         original,
         amendments,
         instrument_id,
+    )
+
+
+async def _qualify_purchases(
+    session: AsyncSession,
+    workspace_id: UUID,
+    planning: ReviewPlanContext,
+    sources: tuple[ExecutionSource, ...],
+) -> ReviewPlanContext:
+    """Keep provenance even when time precision or historical validity is insufficient."""
+    window = await read_approval_window(
+        session, workspace_id, planning.trade_plan_id, planning.bound_version_id
+    )
+    return replace(
+        planning,
+        approved_at=window.approved_at,
+        superseded_at=window.superseded_at,
+        purchase_timings={
+            source.execution_id: window.assess(
+                source.executed_at if source.time_precision == "TIMESTAMP" else None,
+                source.executed_on,
+                source.execution_timezone if source.time_precision == "DATE_ONLY" else None,
+            )
+            for source in sources
+            if source.is_effective and source.side == "BUY"
+        },
     )
 
 

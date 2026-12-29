@@ -79,3 +79,17 @@ def covers_last_stock_session(price: DailyPrice, *, mic: str, now: datetime) -> 
     while not _session(previous):
         previous -= timedelta(days=1)
     return previous == day
+
+
+def previous_import_sessions(*, mic: str, today: date) -> tuple[date, ...] | None:
+    """Twenty prior dates covered by this passive FWB calendar, never a V2 clock."""
+    if mic not in {"XETR", "XFRA"} or today > date(2027, 12, 30):
+        return None
+    days: list[date] = []
+    while len(days) < 20:
+        if today <= date(2026, 1, 1):
+            return None
+        today -= timedelta(days=1)
+        if _session(today):
+            days.append(today)
+    return tuple(reversed(days))

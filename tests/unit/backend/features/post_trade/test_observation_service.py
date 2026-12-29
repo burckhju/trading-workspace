@@ -167,6 +167,8 @@ async def test_start_rejects_existing_observation() -> None:
             actor_id=uuid4(),
         )
 
+    resolver.resolve.assert_not_awaited()
+
 
 @pytest.mark.asyncio
 async def test_start_pins_listing_and_persists_observation() -> None:

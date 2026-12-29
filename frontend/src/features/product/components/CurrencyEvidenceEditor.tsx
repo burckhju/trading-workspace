@@ -1,3 +1,5 @@
+import { ActionFeedback } from '../../../shared/notices/ActionFeedback';
+import { describeFormError } from '../../../shared/notices/formError';
 import { useEffect, useRef, useState } from 'react';
 import { marketApiClient } from '../../market/services/client';
 import { MarketApiError } from '../../market/services/http';
@@ -153,6 +155,7 @@ function CurrencyEvidenceContext({
   function change(next: CurrencyEvidenceFacts) {
     if (state.current.busy || state.current.writeBlocked || disabled) return;
     setDraft(next);
+    setError('');
     setConfirmed(false);
     setMessage('');
     publish({ ...state.current, dirty: true });
@@ -197,7 +200,18 @@ function CurrencyEvidenceContext({
   }
   async function read() {
     if (state.current.busy || readDisabled) return;
+    // Keep an execution correction pinned to its original target across a 409.
+    // The user must review any successor before applying the existing draft to it.
+    const retainCorrection = Boolean(
+      execution &&
+        !retry &&
+        !draft.revoked &&
+        draft.supersedes_evidence_id &&
+        state.current.dirty &&
+        state.current.writeBlocked,
+    );
     if (
+      !retainCorrection &&
       !retry &&
       state.current.dirty &&
       !window.confirm(
@@ -235,9 +249,10 @@ function CurrencyEvidenceContext({
           throw new Error('Der gelesene Quellenauftrag gehört nicht zu dieser Buchung.');
         finishCapture(scope);
       }
-      resetDraft();
+      if (retainCorrection) setConfirmed(false);
+      else resetDraft();
       setRetry(null);
-      publish({ dirty: false, busy: true, writeBlocked: true });
+      publish({ dirty: retainCorrection, busy: true, writeBlocked: true });
       if (retry || refreshRequired.current) {
         const receipt =
           retry && response.history.find((entry) => entry.request_id === retry.request_id);
@@ -250,7 +265,7 @@ function CurrencyEvidenceContext({
         if (!alive.current || controller.signal.aborted) return;
         refreshRequired.current = false;
       }
-      publish({ dirty: false, busy: true, writeBlocked: false });
+      publish({ dirty: retainCorrection, busy: true, writeBlocked: false });
     } catch (cause) {
       if (alive.current && !controller.signal.aborted)
         setError(
@@ -262,8 +277,17 @@ function CurrencyEvidenceContext({
       if (alive.current && !controller.signal.aborted) publish({ ...state.current, busy: false });
     }
   }
+  const superseded = new Set(history?.map((entry) => entry.supersedes_evidence_id));
+  const previous = draft.supersedes_evidence_id;
+  const staleCorrection = Boolean(
+    execution &&
+      !retry &&
+      previous &&
+      (superseded.has(previous) || !history?.some((entry) => entry.id === previous)),
+  );
   async function save() {
     if (
+      staleCorrection ||
       state.current.busy ||
       disabled ||
       isWriteBlocked?.() ||
@@ -326,11 +350,12 @@ function CurrencyEvidenceContext({
           refreshRequired.current = true;
         } else {
           setRetry(null);
+          setConfirmed(false);
           if (conflict) refreshRequired.current = true;
         }
         publish({ ...state.current, writeBlocked: conflict || uncertain });
         setError(
-          (cause instanceof Error ? cause.message : 'Quelle nicht gespeichert.') +
+          (cause instanceof Error ? describeFormError(cause) : 'Quelle nicht gespeichert.') +
             (conflict
               ? ' Quellen wurden inzwischen geändert. Bitte neu laden und die Korrektur erneut prüfen.'
               : uncertain
@@ -342,7 +367,6 @@ function CurrencyEvidenceContext({
       if (alive.current && !controller.signal.aborted) publish({ ...state.current, busy: false });
     }
   }
-  const superseded = new Set(history?.map((entry) => entry.supersedes_evidence_id));
   const locked = pending.busy || disabled || Boolean(pending.writeBlocked);
   const venueSelect = (value: string, setValue: (value: string) => void, label: string) => (
     <label className="block text-sm">
@@ -383,11 +407,7 @@ function CurrencyEvidenceContext({
         Währungsquellen laden
       </button>
       {pending.busy && <p role="status">Währungsquellen werden verarbeitet…</p>}
-      {error && (
-        <p role="alert" className="text-sm text-amber-300">
-          {error}
-        </p>
-      )}
+      {error && <ActionFeedback message={error} kind="error" focusError />}
       {message && (
         <p role="status" className="text-sm">
           {message}
@@ -447,6 +467,16 @@ function CurrencyEvidenceContext({
                 </details>
                 {!superseded.has(entry.id) && !entry.revoked && (
                   <div className="flex flex-wrap gap-2">
+                    {staleCorrection && entry.supersedes_evidence_id === previous && (
+                      <button
+                        type="button"
+                        className={buttonClass}
+                        disabled={locked}
+                        onClick={() => change({ ...draft, supersedes_evidence_id: entry.id })}
+                      >
+                        Meine Eingaben für diese Quellenversion prüfen
+                      </button>
+                    )}
                     <button
                       type="button"
                       className={buttonClass}
@@ -489,7 +519,26 @@ function CurrencyEvidenceContext({
                 erhalten.
               </p>
             )}
-            <fieldset disabled={locked || draft.revoked} className="space-y-3">
+            {staleCorrection && (
+              <div role="alert" className="space-y-2 text-sm text-amber-300">
+                <p>
+                  Die gewählte Quellenversion ist nicht mehr aktuell. Prüfen Sie die Änderung vor
+                  einer erneuten Bestätigung.
+                </p>
+                <button
+                  type="button"
+                  disabled={locked}
+                  className={buttonClass}
+                  onClick={() => {
+                    resetDraft();
+                    publish({ dirty: false, busy: false });
+                  }}
+                >
+                  Eingaben verwerfen
+                </button>
+              </div>
+            )}
+            <fieldset disabled={locked || draft.revoked || staleCorrection} className="space-y-3">
               <label className="block text-sm">
                 Quelle und Fundstelle
                 <input
@@ -680,7 +729,7 @@ function CurrencyEvidenceContext({
               <input
                 type="checkbox"
                 checked={confirmed}
-                disabled={locked}
+                disabled={locked || staleCorrection}
                 onChange={(event) => {
                   setConfirmed(event.target.checked);
                   publish({ ...state.current, dirty: true });
@@ -694,6 +743,7 @@ function CurrencyEvidenceContext({
               type="submit"
               disabled={
                 pending.busy ||
+                staleCorrection ||
                 disabled ||
                 (!retry && (!confirmed || Boolean(pending.writeBlocked)))
               }

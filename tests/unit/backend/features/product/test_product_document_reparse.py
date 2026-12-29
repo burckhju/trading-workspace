@@ -362,8 +362,16 @@ async def test_active_readiness_upgrades_before_network_backoff_without_changing
         ("v3", "www.example.invalid", None),
         ("v4", "investor-relations.example.invalid", None),
         ("v4", "www.example.invalid", UNDERLYING_ISIN),
+        ("v5", "www.example.invalid", UNDERLYING_ISIN),
+        ("v6", "www.example.invalid", UNDERLYING_ISIN),
     ],
-    ids=["v3-was-ambiguous", "v4-no-www-was-ambiguous", "v4-www-remains-correct"],
+    ids=[
+        "v3-was-ambiguous",
+        "v4-no-www-was-ambiguous",
+        "v4-www-remains-correct",
+        "v5-remains-readable",
+        "v6-remains-readable",
+    ],
 )
 async def test_readiness_reparses_bnp_original_before_the_network_budget_opens(
     context, monkeypatch, previous_parser, hostname, previous_underlying
@@ -397,7 +405,7 @@ async def test_readiness_reparses_bnp_original_before_the_network_budget_opens(
     report = await read(context)
     assert report.status == "AVAILABLE" and report.revision_id != old.id
     row = context.sql.get(ProductReviewDocumentModel, report.revision_id)
-    assert row.parser_version == PARSER_VERSION == "current-product-document-v5"
+    assert row.parser_version == PARSER_VERSION == "current-product-document-v7"
     assert row.facts["underlying_isin"] == UNDERLYING_ISIN
     assert (row.document, row.document_sha256, row.retrieved_at, row.binding) == (
         old.document,

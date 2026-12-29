@@ -4,6 +4,11 @@ Trading Workspace unterstützt einen benutzergesteuerten Tradingprozess: Referen
 
 ## Softwarestand und Planung
 
+Der [Stuttgarter Handelskalender 2027](docs/features/XSTU-2027-DEADLINE-CALENDAR.md)
+ergänzt die tagesgenaue Terminprüfung nach dem lokalen Import des Originals.
+Der letzte Handelstag je Produkt und Handelsplatz erfordert weiterhin einen
+eigenen Beleg. Eine Vorabwahl des Verkaufsplatzes entfällt.
+
 **Optionsschein bis zur ersten Kaufbuchung · v1.5.68 vorbereitet:** Die getrennten
 Änderungen aus #391 und #396 werden gegen den veröffentlichten Stand geprüft.
 Die manuelle Produktanlage findet vorhandene Basiswerte auch hinter der ersten

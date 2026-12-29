@@ -277,6 +277,62 @@ it('requires a deliberate reload after a competing correction before accepting a
   expect(api.record).toHaveBeenCalledOnce();
 });
 
+it('keeps an uncertain execution correction replayable and never rebinds it to a revocation', async () => {
+  const receipt: CurrencyEvidence = {
+    ...source,
+    kind: 'EXECUTION_DOCUMENT',
+    trade_id: 'trade',
+    execution_id: 'sell',
+    currency_code: 'EUR',
+    valid_from: null,
+    valid_to: null,
+    listings: [],
+    complete_listing_set: false,
+  };
+  const revoked = {
+    ...receipt,
+    id: 'revocation',
+    request_id: 'other-request',
+    supersedes_evidence_id: receipt.id,
+    revoked: true,
+  };
+  api.history.mockResolvedValueOnce({ history: [receipt] }).mockResolvedValue({
+    history: [receipt, revoked],
+  });
+  api.record.mockRejectedValueOnce(new Error('response lost')).mockRejectedValueOnce(
+    new MarketApiError(409, {
+      code: 'CURRENCY_EVIDENCE_CONFLICT',
+      message: 'source changed',
+      details: [],
+      timestamp: source.recorded_at,
+    }),
+  );
+  render(
+    <CurrencyEvidenceEditor
+      productId="product"
+      execution={{ tradeId: 'trade', executionId: 'sell' }}
+    />,
+  );
+  await load();
+  fireEvent.click(screen.getByRole('button', { name: 'Quelle korrigieren' }));
+  input('Quelle und Fundstelle', 'Korrigierter Beleg');
+  attest();
+  fireEvent.submit(screen.getByRole('form'));
+  await screen.findByText(/Speichererfolg unklar/);
+  await load();
+  await screen.findByText(/fehlender Eintrag beim Lesen beweist nicht/);
+  fireEvent.click(screen.getByRole('button', { name: 'Denselben Quellenauftrag erneut senden' }));
+  await screen.findByText(/inzwischen geändert/);
+  expect(api.record.mock.calls[1][1]).toEqual(api.record.mock.calls[0][1]);
+  await load();
+  await screen.findByText(/Quellenstand neu gelesen/);
+  expect(screen.getByLabelText('Quelle und Fundstelle')).toHaveValue('Korrigierter Beleg');
+  expect(screen.getByRole('checkbox', { name: /Originalquelle/ })).toBeDisabled();
+  expect(screen.queryByRole('button', { name: /Meine Eingaben/ })).not.toBeInTheDocument();
+  fireEvent.submit(screen.getByRole('form'));
+  expect(api.record).toHaveBeenCalledTimes(2);
+});
+
 it('ignores late reads after a product switch and rejects mismatched product histories', async () => {
   const first = deferred<CurrencyEvidenceHistory>();
   api.history.mockReturnValueOnce(first.promise).mockResolvedValue({ history: [source] });
