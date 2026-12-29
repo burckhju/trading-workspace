@@ -43,7 +43,17 @@ from app.features.notification.service.hebeltrader_lifecycle import (
 )
 from app.features.operational_workspace.service.read_model import OperationalWorkspaceReadModel
 from app.features.position_monitoring.domain.indicative_policy import V1_POLICY
+from app.features.position_monitoring.domain.models import (
+    MonitoringRule,
+    MonitoringRuleType,
+    PriceObservation,
+)
+from app.features.position_monitoring.domain.transitions import TriggerTransition
+from app.features.position_monitoring.persistence.models import MonitoringRuleStateModel
 from app.features.position_monitoring.service import indicative_entry_delivery as qualification
+from app.features.position_monitoring.service.processor import SqlAlchemyMonitoringRuleProcessor
+from app.features.position_monitoring.service.subjects import MonitoringSubject
+from app.features.trade_position.domain.price_binding import PriceBasis, PriceBinding
 from app.features.trade_position.persistence.models import PositionModel, TradeModel
 from app.features.trade_position.persistence.unit_of_work import SqlAlchemyTradePositionUnitOfWork
 
@@ -241,11 +251,13 @@ def test_0056_preserves_old_alert_and_enforces_nullable_shape_only_for_non_price
     asyncio.run(history_survives_refused_downgrade())
 
 
-@pytest.mark.parametrize("kind", REVIEW_TYPES)
+@pytest.mark.parametrize("kind", (*REVIEW_TYPES, AlertType.STOP_REACHED, AlertType.TARGET_REACHED))
 def test_full_sale_locks_dispatch_and_effective_owner_overrides_stale_projection(
     review_notification_database, monkeypatch, kind
 ):
     _migrate(review_notification_database, "head")
+
+    closed_code = "REVIEW_POSITION_CLOSED" if kind in REVIEW_TYPES else "RULE_POSITION_CLOSED"
 
     async def exercise():
         assert make_url(review_notification_database).database.startswith("tw_currency_ref_test_")
@@ -317,7 +329,7 @@ def test_full_sale_locks_dispatch_and_effective_owner_overrides_stale_projection
                     )
             assert closed.status_code == 201, closed.text
             assert closed.json()["position"]["open_quantity"] == 0
-            assert result.error_code == "REVIEW_POSITION_CLOSED" and not result.retryable
+            assert result.error_code == closed_code and not result.retryable
             adapter.deliver.assert_not_awaited()
 
             # Restore the entire consistent earlier projection only in this
@@ -330,8 +342,8 @@ def test_full_sale_locks_dispatch_and_effective_owner_overrides_stale_projection
                 )
                 await session.commit()
             _, stale = await pending(database, trade, position, kind)
-            assert (await delivery.deliver(stale.id)).error_code == "REVIEW_POSITION_CLOSED"
-            assert (await delivery.deliver(awaiting.id)).error_code == "REVIEW_POSITION_CLOSED"
+            assert (await delivery.deliver(stale.id)).error_code == closed_code
+            assert (await delivery.deliver(awaiting.id)).error_code == closed_code
             assert (await delivery.deliver(already_sent.id)).status is DeliveryStatus.DELIVERED
             adapter.deliver.assert_not_awaited()
             assert await store.list_pending_notification_ids(limit=100) == ()
@@ -344,7 +356,7 @@ def test_full_sale_locks_dispatch_and_effective_owner_overrides_stale_projection
                 }
                 attempts = tuple(await session.scalars(select(NotificationDeliveryAttemptModel)))
                 assert len(attempts) == 3
-                assert len([a for a in attempts if a.error_code == "REVIEW_POSITION_CLOSED"]) == 2
+                assert len([a for a in attempts if a.error_code == closed_code]) == 2
                 assert len(tuple(await session.scalars(select(AlertModel)))) == 3
                 assert (
                     await OperationalWorkspaceReadModel(session)._notification_failure_actions(
@@ -470,5 +482,139 @@ def test_review_suppression_is_atomic_and_late_retry_never_reopens_its_outbox(
                     )
                     == []
                 )
+
+    asyncio.run(exercise())
+
+
+def test_stop_atomic_outbox_concurrent_restart_retry_and_resolution(
+    review_notification_database, monkeypatch
+):
+    """Start with no rule state. Only the intercepted adapter may see a delivery."""
+    _migrate(review_notification_database, "head")
+
+    async def exercise():
+        async with _client(review_notification_database) as (client, database):
+            warrant = await product(client)
+            bought = await client.post(BASE + "/purchases/external", json=purchase(warrant))
+            assert bought.status_code == 201, bought.text
+            trade = UUID(bought.json()["trade"]["id"])
+            position = UUID(bought.json()["position"]["id"])
+            binding = PriceBinding(PriceBasis.WARRANT, UUID(warrant), "EUR")
+            rule = MonitoringRule("stop", MonitoringRuleType.STOP_REACHED, Decimal("0.5"), binding)
+            subject = MonitoringSubject(
+                UUID(WORKSPACE),
+                position,
+                trade,
+                None,
+                None,
+                "SYNTHETIC",
+                (rule,),
+                warrant_name="Synthetic instrument",
+            )
+            now = datetime.now(UTC) - timedelta(minutes=5)
+
+            async def evaluate(price="0.48", minute=0):
+                async with database.session_context() as session:
+                    return await SqlAlchemyMonitoringRuleProcessor(
+                        session, notification_subject=subject
+                    ).process(
+                        trade_id=trade,
+                        position_id=position,
+                        rule=rule,
+                        observation=PriceObservation(
+                            Decimal(price), now + timedelta(minutes=minute), binding
+                        ),
+                    )
+
+            with monkeypatch.context() as patch:
+                patch.setattr(
+                    SqlAlchemyNotificationRepository,
+                    "add",
+                    AsyncMock(side_effect=RuntimeError("outbox failure")),
+                )
+                with pytest.raises(RuntimeError, match="outbox failure"):
+                    await evaluate()
+            async with database.session_context() as session:
+                for model in (AlertModel, MonitoringRuleStateModel, NotificationModel):
+                    assert await session.scalar(select(model)) is None
+
+            first, second = await asyncio.gather(evaluate(), evaluate())
+            assert {first.transition, second.transition} == {
+                TriggerTransition.ENTERED,
+                TriggerTransition.STAYED_TRIGGERED,
+            }
+            async with database.session_context() as session:
+                message = (await session.scalars(select(NotificationModel))).one()
+                assert "Synthetic instrument" in message.body
+                alert = (await session.scalars(select(AlertModel))).one()
+                assert message.alert_id == alert.id
+                assert (
+                    await session.scalar(select(MonitoringRuleStateModel))
+                ).active_alert_id == alert.id
+
+            _, adapter, delivery = mocked_delivery(database, monkeypatch)
+            adapter.deliver.return_value = DeliveryResult(
+                status=DeliveryStatus.FAILED, retryable=True, error_code="SYNTHETIC_TIMEOUT"
+            )
+            assert (await delivery.deliver(message.id)).retryable
+            assert (await evaluate(minute=1)).transition == TriggerTransition.STAYED_TRIGGERED
+            _, restarted_adapter, restarted = mocked_delivery(database, monkeypatch)
+            assert (await restarted.deliver(message.id)).status is DeliveryStatus.DELIVERED
+            assert (await restarted.deliver(message.id)).status is DeliveryStatus.DELIVERED
+            restarted_adapter.deliver.assert_awaited_once()
+
+            assert (await evaluate("0.60", 2)).transition == TriggerTransition.EXITED
+            next_episode = await evaluate(minute=3)
+            assert next_episode.alert.id != message.alert_id
+            assert (await evaluate("0.60", 4)).transition == TriggerTransition.EXITED
+            results = await restarted.deliver_pending()
+            assert [r.error_code for r in results] == ["RULE_ALERT_RESOLVED"]
+            restarted_adapter.deliver.assert_awaited_once()
+            async with database.session_context() as session:
+                assert len(tuple(await session.scalars(select(AlertModel)))) == 2
+                assert len(tuple(await session.scalars(select(NotificationModel)))) == 2
+                assert (await session.get(NotificationModel, message.id)).status == "DELIVERED"
+
+    asyncio.run(exercise())
+
+
+def test_price_delivery_failure_survives_sale_but_suppressed_notice_stays_hidden(
+    review_notification_database, monkeypatch
+):
+    _migrate(review_notification_database, "head")
+
+    async def exercise():
+        async with _client(review_notification_database) as (client, database):
+            warrant = await product(client)
+            bought = await client.post(BASE + "/purchases/external", json=purchase(warrant))
+            assert bought.status_code == 201, bought.text
+            trade = UUID(bought.json()["trade"]["id"])
+            position = UUID(bought.json()["position"]["id"])
+            _, failed = await pending(database, trade, position, AlertType.STOP_REACHED)
+            _, suppressed = await pending(database, trade, position, AlertType.TARGET_REACHED)
+            _, adapter, delivery = mocked_delivery(database, monkeypatch)
+            adapter.deliver.return_value = DeliveryResult(
+                status=DeliveryStatus.FAILED, retryable=False, error_code="SYNTHETIC_REJECTED"
+            )
+            assert (await delivery.deliver(failed.id)).error_code == "SYNTHETIC_REJECTED"
+            closed = await client.post(
+                f"{BASE}/trades/{trade}/sales",
+                json={
+                    "quantity": 10,
+                    "price_per_unit": "0.48",
+                    "executed_on": "2026-08-18",
+                    "execution_timezone": "Europe/Berlin",
+                    "request_id": str(uuid4()),
+                },
+            )
+            assert closed.status_code == 201, closed.text
+            assert closed.json()["position"]["open_quantity"] == 0
+            assert (await delivery.deliver(suppressed.id)).error_code == "RULE_POSITION_CLOSED"
+            adapter.deliver.assert_awaited_once()
+            async with database.session_context() as session:
+                actions = await OperationalWorkspaceReadModel(
+                    session
+                )._notification_failure_actions(UUID(WORKSPACE))
+                assert [action.resource_id for action in actions] == [failed.id]
 
     asyncio.run(exercise())

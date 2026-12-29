@@ -35,6 +35,7 @@ from app.features.position_monitoring.service.product_valuation import (
 from app.features.position_monitoring.service.runtime import PositionMonitoringRuntimeService
 from app.features.position_monitoring.service.subjects import SqlAlchemyMonitoringSubjectReader
 from app.features.product.persistence.models import WarrantModel
+from app.features.trade_position.persistence.models import ExecutionRecordModel, PositionModel
 from app.tools.confirm_warrant_rules import apply_plan
 
 depot = seed_data.depot
@@ -69,6 +70,22 @@ async def test_warrant_names_survive_persistence_retry_and_do_not_mix_products(
         subjects = [r.subject for r in await reader.list_resolutions()]
         assert len(subjects) == 2  # Neither the foreign workspace nor the closed position.
         for index, subject in enumerate(subjects):
+            # The bulk-rule fixture seeds only projections. Dispatch replays actual executions.
+            position = await session.get(PositionModel, subject.position_id)
+            assert position is not None
+            session.add(
+                ExecutionRecordModel(
+                    id=uuid4(),
+                    trade_id=subject.trade_id,
+                    product_id=subject.warrant_id,
+                    side="BUY",
+                    quantity=position.open_quantity,
+                    price_per_unit=position.average_entry_price,
+                    executed_at=position.opened_at,
+                    recorded_at=position.opened_at,
+                    recorded_by=depot.actor,
+                )
+            )
             await session.execute(
                 update(WarrantModel)
                 .where(WarrantModel.id == subject.warrant_id)

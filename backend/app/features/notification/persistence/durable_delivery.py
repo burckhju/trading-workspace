@@ -24,9 +24,11 @@ from app.features.notification.persistence.models import (
 )
 from app.features.notification.service.durable_delivery import PendingNotificationCursor
 from app.features.notification.service.hebeltrader_lifecycle import (
+    LOSS_AND_REVIEW_ALERT_TYPES,
     POSITION_GUARDED_ALERT_TYPES,
     POSITION_REVIEW_ALERT_TYPES,
     POSITION_SUPPRESSION_CODES,
+    PRICE_RULE_ALERT_TYPES,
     REVIEW_SUPPRESSION_CODES,
     suppress_position_notification,
 )
@@ -186,7 +188,7 @@ class SqlAlchemyDurableNotificationDeliveryStore:
                 or_(
                     # Position notices need a durable suppression reason when the
                     # alert was resolved/invalidated or its trade cancelled.
-                    AlertModel.alert_type.in_(POSITION_GUARDED_ALERT_TYPES),
+                    AlertModel.alert_type.in_(LOSS_AND_REVIEW_ALERT_TYPES),
                     and_(
                         AlertModel.status != "INVALIDATED",
                         TradeModel.cancelled_at.is_(None),
@@ -229,7 +231,16 @@ class SqlAlchemyDurableNotificationDeliveryStore:
                 select(AlertModel).where(AlertModel.id == model.alert_id).with_for_update()
             )
             alert_status = alert_model.status if alert_model is not None else None
-            if alert_model is not None and alert_model.alert_type in POSITION_GUARDED_ALERT_TYPES:
+            # Preserve the existing legacy invalidation and cancellation contracts.
+            price_rule = (
+                alert_model is not None
+                and alert_model.alert_type in PRICE_RULE_ALERT_TYPES
+                and alert_status != "INVALIDATED"
+                and (trade_model is None or trade_model.cancelled_at is None)
+            )
+            if alert_model is not None and (
+                alert_model.alert_type in LOSS_AND_REVIEW_ALERT_TYPES or price_rule
+            ):
                 terminal = await self._prepare_position_terminal(
                     session,
                     model=model,
@@ -409,7 +420,11 @@ class SqlAlchemyDurableNotificationDeliveryStore:
                 ),
             )
 
-        prefix = "B04" if alert.alert_type == AlertType.HEBELTRADER_B04_LOSS.value else "REVIEW"
+        prefix = "REVIEW"
+        if alert.alert_type == AlertType.HEBELTRADER_B04_LOSS.value:
+            prefix = "B04"
+        elif alert.alert_type in PRICE_RULE_ALERT_TYPES:
+            prefix = "RULE"
         reason: str | None = None
         if alert.status != "OPEN":
             reason = f"{prefix}_ALERT_{alert.status}"

@@ -15,11 +15,13 @@ from app.features.notification.persistence.repositories import SqlAlchemyNotific
 from app.features.notification.service.creation import AlertNotificationService
 from app.features.notification.service.delivery import NotificationDeliveryAdapter
 from app.features.notification.service.durable_delivery import DurableNotificationDeliveryService
+from app.features.notification.service.hebeltrader_lifecycle import POSITION_SUPPRESSION_CODES
 from app.features.position_monitoring.domain.indicative_policy import ReviewActivationScope
 from app.features.position_monitoring.service.cycle import (
     CreatedPositionAlert,
     MonitoringCycleResult,
     PositionMonitoringCycleService,
+    SubjectProcessorFactory,
 )
 from app.features.position_monitoring.service.hebeltrader_loss_runtime import (
     HebeltraderLossRuntime,
@@ -117,11 +119,12 @@ class PositionMonitoringRuntimeService:
             )
 
         created = (
-            loss_result.notifications_created
+            len(cycle_result.created_alerts)
+            + loss_result.notifications_created
             + review_result.notifications_created
             + deadline_result.notifications_created
         )
-        for created_alert in (*cycle_result.created_alerts, *risk_alerts):
+        for created_alert in risk_alerts:
             try:
                 if await self._create_notification(created_alert):
                     created += 1
@@ -159,9 +162,9 @@ class PositionMonitoringRuntimeService:
                     "REVIEW_DEADLINE_INPUTS_UNAVAILABLE",
                     "REVIEW_INDICATIVE_INPUTS_UNAVAILABLE",
                     "REVIEW_INDICATIVE_CONDITION_NOT_CURRENT",
+                    *POSITION_SUPPRESSION_CODES,
                 }:
-                    # These review pauses do not create an attempt or call the
-                    # transport. They remain pending, not failed deliveries.
+                    # Pauses and terminal suppressions never call the transport.
                     failures += 1
 
         return PositionMonitoringRuntimeResult(
@@ -182,7 +185,14 @@ class PositionMonitoringRuntimeService:
                 products=self._products,
                 parallel_positions=self._parallel_positions,
                 market_data=self._market_data,
-                processor=SqlAlchemyMonitoringRuleProcessor(session),
+                processor=SubjectProcessorFactory(
+                    lambda subject: SqlAlchemyMonitoringRuleProcessor(
+                        session,
+                        notification_subject=(
+                            subject if self._delivery_adapter is not None else None
+                        ),
+                    )
+                ),
                 new_id=uuid4,
                 max_completed_price_age_days=self._max_completed_price_age_days,
             )
