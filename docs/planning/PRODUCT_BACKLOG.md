@@ -14,11 +14,20 @@ Der laufende Auftrag zur Wochenend-Kursversorgung wird nicht neu priorisiert.
 
 ## P0 und P1 · Sieben Prüfaufträge vom 28.12.2026
 
-**Stand der Freigabe.** Alle sieben Umfänge sind in
-[Entwurf #431](https://github.com/burckhju/trading-workspace/pull/431)
-zusammengeführt. Der Abgleich mit Main ergab keinen Konflikt. Die Abnahme
-am realen Bestand und die Freigabe stehen aus. Frühere
-Freigaben anderer Lieferungen gelten nur für deren damaligen Umfang.
+**Freigabe vom 29.12.2026.** Der Nutzer hat für
+[PR #431](https://github.com/burckhju/trading-workspace/pull/431)
+den Merge bei vollständig grüner CI und die Bereitstellung für den PC
+freigegeben. Der erste Prüfstand `6b2e26fc` bestand alle vier Workflows.
+Inzwischen ist #421 auf Main `890f8501` als v1.5.88 veröffentlicht.
+Die [gemeinsame Lieferung v1.5.89](../releases/V1.5.89-P1-DEPOT-UND-QUELLEN.md)
+setzt dort auf. Sie enthält die Kalenderfunktion aus #419, die Parserbasis
+aus #422 und die Planzeitprüfung aus #425. Die Kalenderanleitung und der
+Test ohne persönliche Platzwahl sind mit #432 abgestimmt. Dessen weitere
+Änderungen und die Migration 0070 sind nicht Teil dieser Lieferung.
+Für die Veröffentlichung zählen die neuen PR-Prüfungen, die Prüfungen
+auf Main und der auf denselben Commit zeigende Tag. Die Tabelle hält den
+Ausgangsbefund vom 28.12. fest. Ein lokaler Installationsnachweis steht aus.
+
 Eine persönliche Wahl des Verkaufsplatzes erfolgt erst bei der Ausführung
 in der Bank-App. Ein vorhandener Beleg kann einen bestimmten Platz benennen.
 
@@ -94,15 +103,14 @@ letzte V2-Auswertung steht je Position getrennt neben der passiven
 FWB-Importabdeckung. Ein EUR-Kurs ersetzt keinen USD- oder CHF-Beleg.
 Ein Aktien-EOD belegt weder Optionsschein-BID noch Ausführung.
 
-**Integration.** Der [Vergleich ohne die vier P0-Patches](https://github.com/burckhju/trading-workspace/compare/7a73dfd50218ccd44e8d2e886f814a9043d724aa..da56915a980f3e3dd9a76b91e6d280f98910ee7b)
-führt bis zum geprüften Softwarestand. Die darauffolgenden Commits
-ändern nur dieses Backlog. Das separate Delta wurde im temporären Index
-auf den kombinierten P0-Stand angewandt. Der resultierende Git-Baum war
-identisch. Vor einer Freigabe die dann aktuellen P0-Stände und Main abgleichen.
-Bei vorgezogener Einzelintegration von #421, #422 oder #425 müssen die
-überlappenden Patches aus dem Prüfstand entfernt und die Prüfungen
-erneuert werden. Erst vollständige grüne CI, konfliktfreier aktueller
-Stand und ausdrückliche Freigabe erlauben Merge und PC-Bereitstellung.
+**Integration.** Der [ursprüngliche P1-Vergleich](https://github.com/burckhju/trading-workspace/compare/7a73dfd50218ccd44e8d2e886f814a9043d724aa..da56915a980f3e3dd9a76b91e6d280f98910ee7b)
+isoliert die sieben Aufträge auf dem damaligen P0-Prüfstand. Der Abgleich
+mit v1.5.88 erhält die inzwischen veröffentlichte Korrektur des
+Wissenszeitpunkts bei Widerruf eines Handelskalenders. Der für 2027
+ergänzte Test prüft ausdrücklich das Ausbleiben einer Exitwahl und einer
+Kursbeobachtung. Der Anwendungscode aus dem grünen P1-Stand bleibt gleich.
+Für spätere P0-Lieferungen sind die bereits enthaltenen Änderungen beim
+Abgleich mit dem dann aktuellen Main zu berücksichtigen.
 
 ## #391 und #396 · freigegebene gemeinsame PC-Lieferung v1.5.68 · 13.12.2026
 
