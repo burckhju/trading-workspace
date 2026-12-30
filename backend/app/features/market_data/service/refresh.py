@@ -1402,9 +1402,7 @@ class MarketDataRefreshRuntime:
         ):
             return {"status": "BLOCKED", "reason": "EODHD_REFERENCE_PRIMARY_PRESERVED"}
         await self._pace_underlying()
-        return await read_held_reference(
-            self.container, self.workspace_id, item, self._held_stocks
-        )
+        return await read_held_reference(self.container, self.workspace_id, item, self._held_stocks)
 
     async def _underlying(self, item: RefreshInstrument) -> dict[str, Any]:
         if self.container.eodhd is None:
