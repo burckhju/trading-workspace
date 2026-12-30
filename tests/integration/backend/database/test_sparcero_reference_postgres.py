@@ -124,6 +124,11 @@ def test_two_slots_reference_only_and_new_isin(reference_database, monkeypatch):
                 assert series[0]["price_kind"] == kind
             overview = (await client.get("/api/v1/operational-workspace/positions")).json()
             assert all(p["quote_source"] == "SPARCERO" for p in overview["positions"])
+            preview = await client.get("/api/v1/operational-workspace/telegram-status-preview")
+            assert preview.status_code == 200 and "Mit Bewertungswert: 2/2" in preview.text
+            assert "Stop UND Ziel vollständig geprüft: 0/2" in preview.text
+            assert "kein Telegram-Versand" in preview.text
+            assert preview.text.count("Tagesänderung nicht belegbar") == 2
 
     asyncio.run(exercise())
     transport.assert_not_awaited()

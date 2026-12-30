@@ -60,7 +60,7 @@ class _Clock:
         monkeypatch.setattr(module, "datetime", _DateTime)
 
 
-def _payload():
+def _payload(observed_at=_OBSERVED_AT):
     return gzip.compress(
         json.dumps(
             [
@@ -70,7 +70,7 @@ def _payload():
                     "PriceCurrency": "EUR",
                     "Bid": "2.40",
                     "Ask": "2.50",
-                    "TransactionTime": _OBSERVED_AT.isoformat(),
+                    "TransactionTime": observed_at.isoformat(),
                 }
                 for isin in ("DE000TEST123", "DE000TEST456")
             ]
@@ -365,7 +365,10 @@ async def test_missing_download_retains_stored_original_quote_and_allows_recover
     def handler(request):
         nonlocal calls
         calls += 1
-        return httpx.Response(404) if calls == 2 else httpx.Response(200, content=_payload())
+        if calls == 2:
+            return httpx.Response(404)
+        observed = _OBSERVED_AT + timedelta(seconds=1) if calls == 4 else _OBSERVED_AT
+        return httpx.Response(200, content=_payload(observed))
 
     async with httpx.AsyncClient(transport=httpx.MockTransport(handler)) as client:
         adapter = StuttgartDelayedWarrantQuoteAdapter(
@@ -395,10 +398,18 @@ async def test_missing_download_retains_stored_original_quote_and_allows_recover
             assert stored.payload["data"]["retained"] is False
 
         # A file-level 404 does not impose a provider-wide pause on the next download.
+        repeated = await retained.get_warrant_listing_quote(c.request)
+        assert calls == 3
+        assert repeated.data.retained and repeated.data.refresh_error == "STUTTGART_HTTP_404"
+        assert repeated.data.observed_at == first.data.observed_at
+        assert repeated.retrieved_at == first.retrieved_at
+
+        # A later original confirms a new observation, even if the price is unchanged.
         recovered = await retained.get_warrant_listing_quote(c.request)
         assert not recovered.data.retained and recovered.data.refresh_error is None
-        assert recovered.data.observed_at == first.data.observed_at
-        assert calls == 3
+        assert recovered.data.observed_at == _OBSERVED_AT + timedelta(seconds=1)
+        assert recovered.data.bid == first.data.bid
+        assert calls == 4
 
 
 @pytest.mark.asyncio

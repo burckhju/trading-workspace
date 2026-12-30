@@ -1008,6 +1008,17 @@ def test_matrix_vetoes_retained_or_changed_bid_despite_positive_separate_read(re
     assert row["rule_bid_conflict"] == "WARRANT_QUOTE_REFRESH_FAILED"
     assert report["matrix_summary"]["rule_bid_suitable"] == 0
     position.update(source_health="FRESH_QUOTE", refresh_error=None)
+    for status in (None, "UNKNOWN", "HALTED", "CLOSED", "SUSPENDED", "EXPIRED"):
+        position["trading_status"] = status
+        report = reader.collect(fake_read(responses, []), matrix=True)
+        assert report["matrix_summary"]["rule_bid_suitable"] == 0
+        assert report["matrix"][0]["valuation_evidence"]
+        assert report["matrix"][0]["rule_bid_conflict"] == (
+            f"WARRANT_TRADING_{status}"
+            if status and status != "UNKNOWN"
+            else "WARRANT_TRADING_STATUS_UNCONFIRMED"
+        )
+    position["trading_status"] = "OPEN"
     report = reader.collect(fake_read(responses, []), matrix=True)
     assert report["matrix_summary"]["rule_bid_suitable"] == 1
     position["bid"] = "1.21"

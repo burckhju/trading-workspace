@@ -404,3 +404,19 @@ def xstu_day_rows(year: int = 2026) -> list[dict[str, str]]:
         )
         rows.append({"session_date": day.isoformat(), "status": status})
     return rows
+
+
+async def read_xstu_original_days(
+    session: AsyncSession, *, workspace_id: UUID, year: int, known_at: datetime
+) -> tuple[ReviewDay, ...] | None:
+    """The exact existing day-only XSTU original, without a new fetch or exit choice."""
+    version, _, _ = _xstu_spec(year)
+    row = await read_calendar(
+        session, workspace_id=workspace_id, source_version=version, known_at=known_at
+    )
+    if row is None:
+        return None
+    _validate_xstu_original(row, year)
+    return tuple(
+        ReviewDay(date.fromisoformat(d["session_date"]), d["status"]) for d in row.payload["days"]
+    )

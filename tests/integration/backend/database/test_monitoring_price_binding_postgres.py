@@ -168,6 +168,8 @@ async def test_confirmation_and_quarantine_preserve_history_and_do_not_require_s
                         r for r in await reader.list_resolutions() if r.position_id == position
                     )
                     assert before.subject.rules[0].price_binding is None
+                    assert before.subject.rules[0].management_event_id == old_event
+                    assert before.subject.rules[0].plan_version_id is None
                     assert before.subject.mapping_id is None
                     assert await invalidate_unbound_alerts(session, now=now) == 1
                     assert await invalidate_unbound_alerts(session, now=now) == 0
@@ -215,6 +217,8 @@ async def test_confirmation_and_quarantine_preserve_history_and_do_not_require_s
                         r for r in await reader.list_resolutions() if r.position_id == position
                     )
                     assert after.subject.rules[0].price_binding == binding
+                    assert after.subject.rules[0].management_event_id not in {None, old_event}
+                    assert after.subject.rules[0].threshold == Decimal("2.50")
                     assert after.subject.mapping_id is None
                     original = await session.get(TradeManagementEventModel, old_event)
                     assert original.price_binding is None and original.numeric_value == Decimal(

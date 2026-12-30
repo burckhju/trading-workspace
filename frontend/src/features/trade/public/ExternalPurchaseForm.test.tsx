@@ -1,5 +1,5 @@
 import { act, fireEvent, render, screen, waitFor } from '@testing-library/react';
-import { MemoryRouter } from 'react-router-dom';
+import { createMemoryRouter, MemoryRouter, RouterProvider, useLocation } from 'react-router-dom';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 
 import { marketApiClient, MarketApiError } from '../../market';
@@ -7,6 +7,9 @@ import { warrantReadClient, type WarrantResponse } from '../../product';
 import { tradeManagementApiClient } from '../services/client';
 import type { InitialPurchaseResponse } from '../types/api';
 import { ExternalPurchaseForm } from './ExternalPurchaseForm';
+import { AdditionalPurchasePanel } from '../components/AdditionalPurchasePanel';
+import { TradePendingChangesProvider } from '../components/TradePendingChanges';
+import { readPurchaseDraftToken } from '../services/purchaseDraftHandoff';
 
 vi.mock('../../market', async (original) => ({
   ...(await original<typeof import('../../market')>()),
@@ -16,7 +19,13 @@ vi.mock('../../product', () => ({
   warrantReadClient: { get: vi.fn(), terms: vi.fn(), listings: vi.fn() },
 }));
 vi.mock('../services/client', () => ({
-  tradeManagementApiClient: { purchaseExternal: vi.fn(), executionCurrencyPreview: vi.fn() },
+  tradeManagementApiClient: {
+    purchaseExternal: vi.fn(),
+    purchaseAdditional: vi.fn(),
+    executionCurrencyPreview: vi.fn(),
+    trade: vi.fn(),
+    position: vi.fn(),
+  },
 }));
 
 const productClient = vi.mocked(warrantReadClient);
@@ -338,6 +347,215 @@ describe('ExternalPurchaseForm', () => {
     expect(screen.getByLabelText('Kaufpreis')).toHaveValue('2,35');
     expect(screen.getByLabelText('Kaufmenge')).toHaveValue(11);
     expect(tradeClient.purchaseExternal).toHaveBeenCalledOnce();
+  });
+
+  function duplicateTrade() {
+    tradeClient.purchaseExternal.mockRejectedValueOnce(
+      new MarketApiError(409, {
+        code: 'OPEN_TRADE_EXISTS',
+        message: 'Für diesen Optionsschein besteht bereits ein offener Trade.',
+        details: [
+          {
+            field: 'product_id',
+            message: 'Offener Trade',
+            context: { existing_trade_id: 'trade' },
+          },
+        ],
+        timestamp: stamp,
+      }),
+    );
+    tradeClient.trade.mockResolvedValue(receipt().trade);
+    tradeClient.position.mockResolvedValue(receipt().position);
+    tradeClient.purchaseAdditional.mockResolvedValue(receipt());
+  }
+
+  function Target({ id = productId }: { id?: string }) {
+    const location = useLocation();
+    return (
+      <TradePendingChangesProvider>
+        <AdditionalPurchasePanel
+          tradeId="trade"
+          productId={id}
+          purchaseDraftToken={readPurchaseDraftToken(location.state)}
+          onChanged={vi.fn().mockResolvedValue(undefined)}
+        />
+      </TradePendingChangesProvider>
+    );
+  }
+
+  it('explicitly carries a rejected duplicate purchase into the exact existing trade without booking', async () => {
+    duplicateTrade();
+    const router = createMemoryRouter(
+      [
+        { path: '/executions', element: <ExternalPurchaseForm productId={productId} /> },
+        { path: '/trade-management', element: <Target /> },
+        { path: '/away', element: <p>Anderer Kontext</p> },
+      ],
+      { initialEntries: ['/executions'] },
+    );
+    render(<RouterProvider router={router} />);
+    await screen.findByText(/ISIN DE000TEST124/);
+    fill();
+    fireEvent.submit(screen.getByRole('form', { name: 'Externen Kauf buchen' }));
+    await screen.findByRole('alert');
+    expect(screen.getByLabelText('Kaufpreis')).toHaveValue('2,35');
+    expect(tradeClient.purchaseAdditional).not.toHaveBeenCalled();
+    fireEvent.click(screen.getByRole('button', { name: 'Eingaben zum Nachkauf mitnehmen' }));
+    await screen.findByText(/Eingaben übernommen, noch nicht gebucht/);
+    expect(router.state.location.pathname).toBe('/trade-management');
+    expect(router.state.location.hash).toBe('#additional-purchase');
+    expect(router.state.location.search).toBe('?trade_id=trade');
+    expect(router.state.location.state).toEqual({ purchaseDraftToken: expect.any(String) });
+    expect(screen.queryByRole('alertdialog')).not.toBeInTheDocument();
+    expect(screen.getByLabelText('Nachkaufmenge')).toHaveValue(11);
+    expect(screen.getByLabelText('Nachkaufpreis')).toHaveValue(2.35);
+    expect(screen.getByLabelText('Nachkaufdatum')).toHaveValue('2026-01-02');
+    expect(screen.getByLabelText('Ausführungswährung (Code)')).toHaveValue('USD');
+    expect(screen.getByLabelText('Beleg / Erläuterung (optional)')).toHaveValue(
+      'Synthetischer USD-Kaufbeleg',
+    );
+    expect(tradeClient.purchaseAdditional).not.toHaveBeenCalled();
+    await act(() => router.navigate('/away'));
+    await screen.findByRole('alertdialog', { name: 'Ungespeicherte Änderungen' });
+    fireEvent.click(screen.getByRole('button', { name: 'Hier bleiben' }));
+    expect(screen.getByLabelText('Nachkaufmenge')).toHaveValue(11);
+    fireEvent.click(screen.getByRole('button', { name: 'Nachkauf speichern' }));
+    await screen.findByText('Nachkauf beim bestehenden Trade erfasst.');
+    expect(tradeClient.purchaseExternal).toHaveBeenCalledOnce();
+    expect(tradeClient.purchaseAdditional).toHaveBeenCalledOnce();
+    const original = tradeClient.purchaseExternal.mock.calls[0][0];
+    const [, newRequest] = tradeClient.purchaseAdditional.mock.calls[0];
+    expect(newRequest).toMatchObject({
+      quantity: original.quantity,
+      price_per_unit: original.price_per_unit,
+      executed_on: original.executed_on,
+      execution_timezone: original.execution_timezone,
+      currency_confirmation: original.currency_confirmation,
+    });
+    expect(newRequest.request_id).not.toBe(original.request_id);
+    expect(newRequest).not.toHaveProperty('product_id');
+  });
+
+  it('retains the original draft if the conflict target now belongs to another product', async () => {
+    duplicateTrade();
+    tradeClient.trade.mockResolvedValue(receipt(secondProductId).trade);
+    tradeClient.position.mockResolvedValue(receipt(secondProductId).position);
+    const router = createMemoryRouter(
+      [
+        { path: '/executions', element: <ExternalPurchaseForm productId={productId} /> },
+        { path: '/trade-management', element: <Target /> },
+      ],
+      { initialEntries: ['/executions'] },
+    );
+    render(<RouterProvider router={router} />);
+    await screen.findByText(/ISIN DE000TEST124/);
+    fill();
+    fireEvent.submit(screen.getByRole('form', { name: 'Externen Kauf buchen' }));
+    await screen.findByRole('alert');
+    fireEvent.click(screen.getByRole('button', { name: 'Eingaben zum Nachkauf mitnehmen' }));
+    await screen.findByText(/Nachkauf nicht übernommen.*Eingaben bleiben erhalten/);
+    expect(router.state.location.pathname).toBe('/executions');
+    expect(screen.getByLabelText('Kaufpreis')).toHaveValue('2,35');
+    expect(screen.getByLabelText('Kaufmenge')).toHaveValue(11);
+    expect(tradeClient.purchaseAdditional).not.toHaveBeenCalled();
+  });
+
+  it('does not populate a different product after the preflight read', async () => {
+    duplicateTrade();
+    const router = createMemoryRouter(
+      [
+        { path: '/executions', element: <ExternalPurchaseForm productId={productId} /> },
+        { path: '/trade-management', element: <Target id={secondProductId} /> },
+      ],
+      { initialEntries: ['/executions'] },
+    );
+    render(<RouterProvider router={router} />);
+    await screen.findByText(/ISIN DE000TEST124/);
+    fill();
+    fireEvent.submit(screen.getByRole('form', { name: 'Externen Kauf buchen' }));
+    await screen.findByRole('alert');
+    fireEvent.click(screen.getByRole('button', { name: 'Eingaben zum Nachkauf mitnehmen' }));
+    await screen.findByText(/Die einmalige Eingabeübergabe ist nicht verfügbar/);
+    expect(screen.getByLabelText('Nachkaufmenge')).toHaveValue(null);
+    expect(screen.getByLabelText('Nachkaufpreis')).toHaveValue(null);
+    expect(await screen.findByLabelText('Ausführungswährung (Code)')).toHaveValue('');
+    expect(tradeClient.purchaseAdditional).not.toHaveBeenCalled();
+  });
+
+  it('does not reclassify document-derived currency as a manual confirmation on handoff', async () => {
+    duplicateTrade();
+    tradeClient.executionCurrencyPreview.mockResolvedValue({
+      currency_code: 'USD',
+      source: 'EXECUTION_DOCUMENT',
+      source_execution_ids: [],
+      confirmation_ids: [],
+      evidence_ids: ['document-evidence'],
+    });
+    const router = createMemoryRouter(
+      [
+        { path: '/executions', element: <ExternalPurchaseForm productId={productId} /> },
+        { path: '/trade-management', element: <Target /> },
+      ],
+      { initialEntries: ['/executions'] },
+    );
+    render(<RouterProvider router={router} />);
+    await screen.findByText(/ISIN DE000TEST124/);
+    fireEvent.change(screen.getByLabelText('Kaufdatum'), { target: { value: '2026-01-02' } });
+    await waitFor(() =>
+      expect(screen.getByLabelText('Ausführungswährung (Code)')).toHaveValue('USD'),
+    );
+    fireEvent.change(screen.getByLabelText('Kaufmenge'), { target: { value: '11' } });
+    fireEvent.change(screen.getByLabelText('Kaufpreis'), { target: { value: '2,35' } });
+    fireEvent.submit(screen.getByRole('form', { name: 'Externen Kauf buchen' }));
+    await screen.findByRole('alert');
+    expect(tradeClient.purchaseExternal.mock.calls[0][0]).not.toHaveProperty(
+      'currency_confirmation',
+    );
+    fireEvent.click(screen.getByRole('button', { name: 'Eingaben zum Nachkauf mitnehmen' }));
+    await screen.findByText(/Eingaben übernommen, noch nicht gebucht/);
+    expect(await screen.findByText(/Vorhandene Währung: USD/)).toBeVisible();
+    expect(screen.queryByLabelText('Ausführungswährung (Code)')).not.toBeInTheDocument();
+    fireEvent.click(screen.getByRole('button', { name: 'Nachkauf speichern' }));
+    await screen.findByText('Nachkauf beim bestehenden Trade erfasst.');
+    expect(tradeClient.purchaseAdditional.mock.calls[0][1]).not.toHaveProperty(
+      'currency_confirmation',
+    );
+  });
+
+  it('focuses an actual 422 field, retains other facts and submits a corrected purchase once', async () => {
+    tradeClient.purchaseExternal.mockRejectedValueOnce(
+      new MarketApiError(422, {
+        code: 'INVALID',
+        message: 'The request is invalid.',
+        details: [
+          { field: 'body.price_per_unit', message: 'Input should be a valid decimal', context: {} },
+        ],
+        timestamp: stamp,
+      }),
+    );
+    show();
+    await screen.findByText(/ISIN DE000TEST124/);
+    fill();
+    const form = screen.getByRole('form', { name: 'Externen Kauf buchen' });
+    fireEvent.submit(form);
+    expect(await screen.findByRole('alert')).toHaveTextContent(
+      'Preis je Einheit: Bitte eine gültige Dezimalzahl eingeben.',
+    );
+    expect(screen.getByLabelText('Kaufpreis')).toHaveFocus();
+    expect(screen.getByLabelText('Kaufmenge')).toHaveValue(11);
+    expect(screen.getByLabelText('Kaufdatum')).toHaveValue('2026-01-02');
+    expect(screen.getByLabelText('Ausführungswährung (Code)')).toHaveValue('USD');
+    fireEvent.input(screen.getByLabelText('Kaufpreis'), { target: { value: '2,40' } });
+    fireEvent.submit(form);
+    await screen.findByText(/Kauf gespeichert/);
+    expect(tradeClient.purchaseExternal).toHaveBeenCalledTimes(2);
+    const [rejected, corrected] = tradeClient.purchaseExternal.mock.calls.map(([r]) => r);
+    expect(corrected).toEqual({
+      ...rejected,
+      price_per_unit: '2.40',
+      request_id: expect.any(String),
+    });
+    expect(corrected.request_id).not.toBe(rejected.request_id);
   });
 
   it('shows a rejected booking while retaining editable facts', async () => {

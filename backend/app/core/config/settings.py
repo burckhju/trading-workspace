@@ -345,6 +345,33 @@ class TelegramSettings(BaseModel):
     timeout_seconds: Annotated[float, Field(gt=0, le=60)] = 10.0
     max_attempts: Annotated[int, Field(ge=1, le=10)] = 3
 
+    # Separate explicit opt-in; enabling regular alerts does not turn on the digest.
+    daily_status_enabled: bool = False
+    daily_status_opt_in_file: str = "/var/lib/trading-workspace/xstu/.telegram-daily-status"
+
+    @property
+    def daily_status_opted_in(self) -> bool:
+        import os
+        import stat
+
+        if not self.enabled or self.bot_token is None or self.chat_id is None:
+            return False
+        if self.daily_status_enabled:
+            return True
+        try:
+            fd = os.open(self.daily_status_opt_in_file, os.O_RDONLY | os.O_NOFOLLOW | os.O_NONBLOCK)
+            with os.fdopen(fd, "rb") as handle:
+                info = os.fstat(handle.fileno())
+                return (
+                    stat.S_ISREG(info.st_mode)
+                    and info.st_mode & 0o077 == 0
+                    and info.st_uid == os.geteuid()
+                    and info.st_size <= 16
+                    and handle.read(17).strip() == b"enabled"
+                )
+        except OSError:
+            return False
+
     @field_validator("base_url")
     @classmethod
     def validate_base_url(cls, value: str) -> str:

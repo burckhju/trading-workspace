@@ -20,12 +20,19 @@ from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.features.market_data.domain.enums import QualityStatus
 from app.features.market_data.domain.models import WarrantQuoteSnapshot
+from app.features.market_data.domain.source_file_evidence import SourceFileEvidence
 from app.features.market_data.persistence.models import (
     SparceroObservationModel,
     WarrantQuoteObservationModel,
     WarrantQuoteSampleModel,
 )
-from app.features.market_data.service.quote_history import POLICY, QUOTE, sample_status, utc
+from app.features.market_data.service.quote_history import (
+    POLICY,
+    QUOTE,
+    SOURCE_FILE,
+    sample_status,
+    utc,
+)
 from app.features.market_data.service.types import MarketDataResult
 from app.features.product.persistence.models import WarrantListingModel, WarrantModel
 
@@ -45,6 +52,11 @@ class HistoricalPricePoint:
     status: str
     storage: Storage
     quote_time_basis: str | None
+    # Optional file provenance for a separate historical Schlussfenster comparison.
+    # It never changes freshness, rule qualification or the chart price.
+    source_file_evidence: SourceFileEvidence | None = None
+    quote_wkn: str | None = None
+    verified_two_sided: bool = False
 
 
 @dataclass(frozen=True)
@@ -90,6 +102,7 @@ class _Observation:
     captured_at: datetime | None
     status: str
     storage: Storage
+    source_file_evidence: SourceFileEvidence | None = None
 
 
 def _receipt(value: Any) -> datetime | None:
@@ -102,17 +115,38 @@ def _receipt(value: Any) -> datetime | None:
 def _sample(row: WarrantQuoteSampleModel) -> _Observation:
     if not isinstance(row.payload, dict):
         raise ValueError("Sample payload is not an object")
+    # Older samples and malformed or unqualified file diagnostics remain chart
+    # observations, but cannot prove a final-file comparison.
+    file_evidence = None
+    if (
+        row.reason is None
+        and row.payload.get("quality_status") == QualityStatus.VALID.value
+        and row.payload.get("reason_code") is None
+        and row.payload.get("cache_status") in {"BYPASS", "HIT"}
+        and isinstance(row.payload.get("warnings"), list)
+        and not any(
+            not isinstance(w, str) or w.startswith("Recovered from")
+            for w in row.payload["warnings"]
+        )
+    ):
+        try:
+            raw = row.payload.get("source_file_evidence")
+            if raw is not None:
+                file_evidence = SOURCE_FILE.validate_python(raw)
+        except (ValueError, KeyError, TypeError):
+            pass
     return _Observation(
         str(row.id),
         row.provider,
         row.identity_key,
         row.warrant_listing_id,
         row.isin,
-        QUOTE.validate_python(row.payload["quote"]) if row.payload.get("quote") else None,
+        (QUOTE.validate_python(row.payload["quote"]) if row.payload.get("quote") else None),
         _receipt(row.payload.get("retrieved_at")),
         utc(row.captured_at),
         "REQUEST_FAILED" if row.reason else row.status,
         "SAMPLE",
+        file_evidence,
     )
 
 
@@ -191,7 +225,10 @@ def _series(
             continue
         q = item.quote
         assert q is not None and q.observed_at is not None and item.retrieved_at is not None
-        prices: list[tuple[PriceKind, Decimal | None]] = [("BID", q.bid), ("ASK", q.ask)]
+        prices: list[tuple[PriceKind, Decimal | None]] = [
+            ("BID", q.bid),
+            ("ASK", q.ask),
+        ]
         if q.reference_price_type is not None:
             prices.append((q.reference_price_type, q.reference_price))
         added = False
@@ -225,6 +262,17 @@ def _series(
                     item.status,
                     item.storage,
                     q.quote_time_basis,
+                    item.source_file_evidence,
+                    q.wkn,
+                    (
+                        item.storage == "SAMPLE"
+                        and not q.retained
+                        and not q.refresh_error
+                        and q.isin == item.isin
+                        and q.bid is not None
+                        and q.ask is not None
+                        and 0 < q.bid <= q.ask
+                    ),
                 )
             )
         if not added:
@@ -267,7 +315,11 @@ async def read_price_series(
     if warrant is None:
         return None
     m = WarrantQuoteSampleModel
-    owner = (m.workspace_id == workspace_id, m.warrant_id == warrant_id, m.captured_at <= now)
+    owner = (
+        m.workspace_id == workspace_id,
+        m.warrant_id == warrant_id,
+        m.captured_at <= now,
+    )
     count = await session.scalar(select(func.count(m.id)).where(*owner)) or 0
     first = await session.scalar(select(func.min(m.captured_at)).where(*owner))
     rows = (

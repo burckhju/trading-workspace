@@ -208,6 +208,15 @@ async def test_fingerprint_deduplicates_read_clock_but_not_stale_transition_or_o
         NOW + timedelta(seconds=1)
     ).isoformat()
     result.material["product_scale"]["evaluated_at"] = (NOW + timedelta(seconds=1)).isoformat()
+    scale = result.material["product_scale"]["evidence"]
+    scale["known_at"] = (NOW + timedelta(seconds=1)).isoformat()
+    scale["fingerprint"] = "9" * 64
+    assert HebeltraderLossService._input_fingerprint(result, decision) == before
+    assert scale["fingerprint"] == "9" * 64
+    revision = scale["revision_id"]
+    scale["revision_id"] = "synthetic-other-revision"
+    assert HebeltraderLossService._input_fingerprint(result, decision) != before
+    scale["revision_id"] = revision
     assert HebeltraderLossService._input_fingerprint(result, decision) == before
     assert (
         HebeltraderLossService._input_fingerprint(

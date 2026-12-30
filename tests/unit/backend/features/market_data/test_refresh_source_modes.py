@@ -331,10 +331,10 @@ async def test_https_retry_after_preserves_original_quotes_and_regular_job_due_t
             await run_job(index, current)
             quote = c.resolutions[-1][2].result
             assert quote is not None and quote.data is not None
-            assert quote.cache_status is (CacheStatus.MISS if index == 0 else CacheStatus.HIT)
-            assert quote.retrieved_at == NOW + timedelta(seconds=600)
-            assert quote.data.observed_at == NOW
-            assert quote.data.refresh_error is None and not quote.data.retained
+            # Transport recovered, but the file repeats the pre-outage BID.
+            assert quote.cache_status is CacheStatus.HIT
+            assert quote.retrieved_at == quote.data.observed_at == NOW
+            assert quote.data.refresh_error == "FRANKFURT_HTTP_429" and quote.data.retained
             assert c.client.request_delay_seconds() == 15 - index
         assert [current for current, _ in c.calls] == [100, 400, 700]
         assert c.file_reads.call_count == 0 and c.resolver.await_count == 6
@@ -378,10 +378,13 @@ async def test_local_file_error_backoff_keeps_original_quotes_without_scheduler_
             await c.runtime._warrant(c.items[index])
             quote = c.resolutions[-1][2].result
             assert quote is not None and quote.data is not None
-            assert quote.cache_status is (CacheStatus.MISS if index == 0 else CacheStatus.HIT)
-            assert quote.retrieved_at == NOW + timedelta(seconds=360)
-            assert quote.data.observed_at == NOW
-            assert quote.data.refresh_error is None and not quote.data.retained
+            # Transport recovered, but the file repeats the pre-outage BID.
+            assert quote.cache_status is CacheStatus.HIT
+            assert quote.retrieved_at == quote.data.observed_at == NOW
+            assert (
+                quote.data.refresh_error == "FRANKFURT_LOCAL_FILE_UNAVAILABLE"
+                and quote.data.retained
+            )
             assert c.client.request_delay_seconds() == 15 - index
             assert c.file_reads.call_count == 3 and c.clock.value == current
         assert c.client.last_success_at == NOW + timedelta(seconds=360)

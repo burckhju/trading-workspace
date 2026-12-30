@@ -48,3 +48,14 @@ class Alert:
     price_context: dict[str, str | None] | None = None
     invalidated_at: datetime | None = None
     invalidation_reason: str | None = None
+
+
+class ReactionKind(StrEnum):
+    SEEN = "SEEN"
+    DECLINED = "DECLINED"
+
+
+@dataclass(frozen=True, slots=True)
+class AlertReaction:
+    kind: ReactionKind
+    recorded_at: datetime

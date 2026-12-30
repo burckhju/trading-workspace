@@ -47,7 +47,12 @@ from app.core.config.frankfurt import FrankfurtQuoteSettings
 from app.features.market_data.domain.enums import MarketDataProvider
 from app.features.market_data.service.retained_quotes import RetainedWarrantQuoteProvider
 from app.features.market_data.service.types import WarrantQuoteRequest
+from app.features.notification.domain.models import DeliveryResult, DeliveryStatus
+from app.features.notification.persistence.durable_delivery import (
+    SqlAlchemyDurableNotificationDeliveryStore,
+)
 from app.features.notification.service.creation import AlertNotificationService
+from app.features.notification.service.durable_delivery import DurableNotificationDeliveryService
 from app.features.position_monitoring.domain.hebeltrader_loss import RULE_SCOPE, RULE_VERSION
 from app.features.position_monitoring.service import hebeltrader_loss as loss_commands
 from app.features.position_monitoring.service.hebeltrader_b58_sources import (
@@ -776,3 +781,68 @@ def test_loss_history_guards_reject_mutation_unqualified_close_and_destructive_d
     with pytest.raises(AssertionError, match="B04 history or new alert types exist"):
         _migrate(loss_database, "20261117_0054", action="downgrade")
     assert asyncio.run(read_database_state(loss_database)) == preserved
+
+
+def test_pending_loss_pauses_until_a_new_qualified_decision_on_the_same_episode(loss_database):
+    _migrate(loss_database, "head")
+
+    async def exercise():
+        async with _client(loss_database) as (client, database):
+            scope = await prepare(client, database)
+            engine = database.engine
+            at, _ = await supply(database, scope)
+            first = await evaluate(engine, scope, at)
+            assert first.outcome == "LOSS" and first.notification_created
+            initial = await _state(engine)
+            notification_id = initial["notifications"][0]["id"]
+            adapter = AsyncMock()
+            adapter.deliver.side_effect = [
+                DeliveryResult(status=DeliveryStatus.FAILED, retryable=True, error_code="TIMEOUT"),
+                DeliveryResult(status=DeliveryStatus.DELIVERED, retryable=False),
+            ]
+
+            async def dispatch(sources):
+                delivery = DurableNotificationDeliveryService(
+                    store=SqlAlchemyDurableNotificationDeliveryStore(
+                        database, loss_sources=sources
+                    ),
+                    adapter=adapter,
+                    new_id=uuid4,
+                    now=lambda: datetime.now(UTC),
+                )
+                return await delivery.deliver(notification_id)
+
+            # A pending notice cannot bypass the empty production registry.
+            assert (await dispatch(B58SourceRegistry())).error_code == "B04_INPUTS_UNAVAILABLE"
+            assert await _state(engine) == initial
+            sources = synthetic_registry(scope)
+            assert (await dispatch(sources)).error_code == "TIMEOUT"
+            assert adapter.deliver.await_count == 1
+
+            # Even before the next regular evaluation, a later status gap must
+            # pause transport. The retained original BID has not aged out.
+            gap_at, _ = await supply(database, scope, http_error=True)
+            assert (await dispatch(sources)).error_code == "B04_INPUTS_UNAVAILABLE"
+            gap = await evaluate(engine, scope, gap_at)
+            assert gap.outcome == "NOT_ASSESSABLE" and gap.episode_id == first.episode_id
+            assert (await dispatch(sources)).error_code == "B04_INPUTS_UNAVAILABLE"
+            pending = await _state(engine)
+            assert len(pending["notification_delivery_attempts"]) == 1
+            assert pending["notifications"][0]["status"] == "PENDING"
+            assert adapter.deliver.await_count == 1
+
+            resumed_at, _ = await supply(database, scope, bid="1.60")
+            assert (await dispatch(sources)).error_code == "B04_INPUTS_UNAVAILABLE"
+            resumed = await evaluate(engine, scope, resumed_at)
+            assert resumed.outcome == "LOSS" and resumed.episode_id == first.episode_id
+            assert not resumed.alert_created and not resumed.notification_created
+            assert (await dispatch(sources)).status == DeliveryStatus.DELIVERED
+            assert (await dispatch(sources)).status == DeliveryStatus.DELIVERED
+            assert adapter.deliver.await_count == 2
+            final = await _state(engine)
+            assert len(final[EPISODES]) == len(final["alerts"]) == len(final["notifications"]) == 1
+            assert len(final["notification_delivery_attempts"]) == 2
+            assert final["notifications"][0]["id"] == notification_id
+            assert final["notifications"][0]["status"] == "DELIVERED"
+
+    asyncio.run(exercise())

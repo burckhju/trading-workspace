@@ -180,7 +180,8 @@ async def test_historical_receipt_clock_alert_keeps_provenance(provider):
     assert payload.model_dump(mode="json")["market_data_observed_at"] is None
     formatted = format_position_alert(result.alert, symbol=SUBJECT.warrant_isin)
     assert value.quote_time_text in formatted
-    assert "Kurszeitpunkt: —" in formatted and "Keine Orderfreigabe" in formatted
+    assert "Kurszeit (Quelle): —" in formatted and "Keine Orderfreigabe" in formatted
+    assert "Originale Zeitangabe (nicht qualifiziert):" in formatted
 
 
 @pytest.mark.parametrize(

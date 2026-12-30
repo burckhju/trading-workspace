@@ -1,5 +1,6 @@
 """Only accelerate a missed route or stale quota proof on specific fresh evidence."""
 
+from copy import deepcopy
 from datetime import UTC, datetime, timedelta
 from decimal import Decimal
 from types import SimpleNamespace
@@ -152,3 +153,96 @@ async def test_vontobel_local_setup_block_is_not_a_transport_failure(monkeypatch
     assert value.jobs[key]["status"] == ("BLOCKED" if local else "ERROR")
     expected = "VONTOBEL_ACTIVE_LISTING_REQUIRED" if local else "TimeoutError"
     assert value.jobs[key]["reason"] == expected
+
+
+@pytest.mark.asyncio
+async def test_late_gettex_discovery_cannot_clear_other_held_position_retry(monkeypatch):
+    """Two independent jobs, with synthetic provider responses only."""
+    value = runtime(auto_configure_gettex=True)
+    new = RefreshInstrument(uuid4(), "Unbound", "DE000SYN0013", held=True)
+    bound = RefreshInstrument(uuid4(), "Bound", "DE000SYN0021", held=True)
+    new_setup = f"GETTEX_MAPPING:{new.id}:{new.isin}"
+    new_quote = f"WARRANT_QUOTES:{new.id}"
+    bound_quote = f"WARRANT_QUOTES:{bound.id}"
+    now = Mock(return_value=NOW)
+    monkeypatch.setattr(module, "datetime", Mock(now=now))
+    value.container = SimpleNamespace(
+        settings=value.container.settings,
+        gettex=SimpleNamespace(has_pending_hit=Mock(return_value=True)),
+    )
+    discover = AsyncMock(
+        side_effect=[
+            {"status": "BLOCKED", "reason": "GETTEX_DISCOVERY_NO_MATCH"},
+            {"status": "AVAILABLE", "reason": "GETTEX_DISCOVERY_VERIFIED"},
+        ]
+    )
+    bound_read = AsyncMock(
+        side_effect=[
+            {"status": "AVAILABLE", "reason": "QUOTE_OBSERVATIONS_AVAILABLE"},
+            {
+                "status": "MISSING",
+                "reason": "NO_USABLE_WARRANT_QUOTE",
+                "quotes": [
+                    {
+                        "bid": Decimal("1.10"),
+                        "observed_at": NOW,
+                        "retained": True,
+                        "refresh_error": "FRANKFURT_BID_INVALID",
+                    },
+                ],
+            },
+            {
+                "status": "AVAILABLE",
+                "reason": "QUOTE_OBSERVATIONS_AVAILABLE",
+                "quotes": [
+                    {
+                        "bid": Decimal("1.20"),
+                        "observed_at": NOW + timedelta(hours=1),
+                        "trading_status": "OPEN",
+                        "retained": False,
+                    },
+                ],
+            },
+        ]
+    )
+    await value._job(bound_quote, bound, 1800, bound_read)
+    success = value.jobs[bound_quote]["last_success_at"]
+    value.timer = lambda: 2800
+    now.return_value = NOW + timedelta(minutes=30)
+    await value._job(bound_quote, bound, 1800, bound_read)
+    failed_before = deepcopy(value.jobs[bound_quote])
+    assert failed_before["last_success_at"] == success == NOW
+    assert failed_before["quotes"][0]["observed_at"] == NOW
+    await value._job(new_setup, new, 3600, discover)
+    value.timer = lambda: 3700
+    now.return_value = NOW + timedelta(minutes=45)
+    assert await value._job(new_setup, new, 3600, discover) == now.return_value
+    new_read = AsyncMock(
+        return_value={
+            "status": "AVAILABLE",
+            "reason": "QUOTE_OBSERVATIONS_AVAILABLE",
+            "quotes": [
+                {
+                    "provider": "GETTEX_DELAYED",
+                    "bid": Decimal("0.40"),
+                    "ask": Decimal("0.42"),
+                    "observed_at": NOW + timedelta(minutes=30),
+                },
+            ],
+        }
+    )
+    await value._job(new_quote, new, 300, new_read)
+    assert value.jobs[new_quote]["quotes"][0]["bid"] == Decimal("0.40")
+    assert value.jobs[new_quote]["quotes"][0]["ask"] == Decimal("0.42")
+    assert await value._job(bound_quote, bound, 1800, bound_read) is None
+    assert value.jobs[bound_quote] == failed_before
+    assert value._due[bound_quote] == 4600
+    assert bound_read.await_count == 2
+    value.timer = lambda: 4600
+    now.return_value = NOW + timedelta(hours=1)
+    assert await value._job(bound_quote, bound, 1800, bound_read) == now.return_value
+    assert value.jobs[bound_quote]["last_success_at"] == now.return_value
+    assert value.jobs[bound_quote]["quotes"][0]["observed_at"] == now.return_value
+    assert bound_read.await_count == 3
+    discover.assert_awaited()
+    new_read.assert_awaited_once()

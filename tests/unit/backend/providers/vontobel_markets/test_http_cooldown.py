@@ -193,7 +193,10 @@ async def test_stored_original_quote_survives_failure_and_recovery_without_retim
         calls.append(request)
         if len(calls) == 2:
             return httpx.Response(429, headers={"Retry-After": "7200"})
-        return httpx.Response(200, text=_html())
+        page = _html()
+        if len(calls) == 4:
+            page = page.replace("2026-09-11T19:59:13+00:00", "2026-09-11T19:59:14+00:00")
+        return httpx.Response(200, text=page)
 
     async with httpx.AsyncClient(transport=httpx.MockTransport(handler)) as client:
         adapter = VontobelMarketsWarrantQuoteAdapter(
@@ -229,8 +232,19 @@ async def test_stored_original_quote_survives_failure_and_recovery_without_retim
         assert len(calls) == 2
 
         clock.seconds = 7260
+        repeated = await retained.get_warrant_listing_quote(c.request)
+        assert repeated.data.retained and repeated.data.refresh_error
+        assert repeated.data.observed_at == first.data.observed_at
+        assert repeated.retrieved_at == first.retrieved_at
+        assert len(calls) == 3
+        clock.seconds = 7319
+        still_cached = await retained.get_warrant_listing_quote(c.request)
+        assert still_cached.data.retained and len(calls) == 3
+
+        clock.seconds = 7320
         recovered = await retained.get_warrant_listing_quote(c.request)
         assert not recovered.data.retained and not recovered.data.refresh_error
-        assert recovered.data.observed_at == first.data.observed_at
+        assert recovered.data.observed_at == first.data.observed_at + timedelta(seconds=1)
+        assert recovered.data.bid == first.data.bid
         assert recovered.retrieved_at == clock.utcnow()
-        assert len(calls) == 3
+        assert len(calls) == 4

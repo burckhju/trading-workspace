@@ -44,6 +44,13 @@ class HebeltraderLossRuntime:
         self._notifications_enabled = notifications_enabled
         self._sources = sources or B58SourceRegistry()
 
+    @property
+    def delivery_sources(self) -> B58SourceRegistry | None:
+        """Use exactly the evaluator's reviewed paths, only in the active scope."""
+        if self._scope != "B04_B57_V1" or not self._notifications_enabled:
+            return None
+        return self._sources
+
     async def run(self) -> LossRunResult:
         if self._scope != "B04_B57_V1":
             return LossRunResult()
