@@ -76,7 +76,12 @@ async def discover_underlying(
         if held_only is not None:
             issue = await held_stock_issue(session, workspace_id, listing, underlying, venue.mic)
             if issue:
-                return {"status": "BLOCKED", "reason": issue}
+                return {
+                    "status": "BLOCKED",
+                    "reason": issue,
+                    "listing_mic": venue.mic,
+                    "listing_currency": listing.currency_code,
+                }
             result = await held_only.lookup(container, isin=underlying.isin, mic=venue.mic)
         else:
             result = await container.eodhd.adapter.stock_catalog.discover_with_search(
@@ -98,6 +103,7 @@ async def discover_underlying(
                     result.search_retrieved_at.isoformat() if result.search_retrieved_at else None
                 ),
                 search_reason=result.search_reason,
+                id_mapping_reason=result.id_mapping_reason,
                 alternative_candidates=[
                     {
                         "isin": underlying.isin,

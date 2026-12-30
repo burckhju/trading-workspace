@@ -67,7 +67,11 @@ async def test_exact_primary_on_held_stock_uses_existing_admin(monkeypatch):
     provider = container.eodhd
     assert await provider.call_budget.usage() == 55
     provider.adapter.stock_catalog.discover_with_search.assert_awaited_once_with(
-        isin=stock_row.isin, currency="EUR", mic="XFRA", current_venue_only=True
+        isin=stock_row.isin,
+        currency="EUR",
+        mic="XFRA",
+        current_venue_only=True,
+        allow_identifiers=True,
     )
     assert admin.create_or_update.await_args.args[0].listing_id == listing.id
     admin.validate.assert_awaited_once()

@@ -45,6 +45,20 @@ type RefreshCacheEvidence = {
   attempt_completed_at?: string | null;
 };
 
+type StockReference = {
+  isin: string;
+  provider: string;
+  mic: string;
+  exchange: string;
+  symbol: string;
+  currency: string;
+  price_type: string;
+  close: string;
+  trading_date: string;
+  retrieved_at: string;
+  execution_usable: boolean;
+};
+
 type RefreshStatus = {
   enabled: boolean;
   running: boolean;
@@ -72,6 +86,7 @@ type RefreshStatus = {
     gettex_setup_enabled?: boolean;
     auto_configure?: boolean;
     held_eodhd_enabled?: boolean;
+    held_references_enabled?: boolean;
     auto_select_position_sources?: boolean;
     auto_discover_issuer_routes?: boolean;
   };
@@ -81,6 +96,11 @@ type RefreshStatus = {
     isin: string | null;
     status: string;
     reason: string;
+    search_reason?: string | null;
+    id_mapping_reason?: string | null;
+    stock_reference?: StockReference | null;
+    listing_mic?: string | null;
+    listing_currency?: string | null;
     next_run_at: string | null;
     checked_at?: string | null;
     quotes?: RefreshCacheEvidence[] | null;
@@ -460,6 +480,23 @@ function discoveryReason(reason: string): string | null {
     EODHD_HELD_STOCK_IDENTITY_CONFLICT:
       'Die EODHD-Daten widersprechen der ISIN, Währung oder Börse der Hauptnotierung.',
     EODHD_ISIN_NOT_FOUND_ON_VENUE: 'EODHD konnte die ISIN an dieser Börse nicht belegen.',
+    EODHD_SEARCH_ISIN_NOT_FOUND: 'Die Suche ergab keinen Treffer für diese ISIN.',
+    EODHD_SEARCH_OTHER_VENUES_ONLY: 'Die Suche fand die ISIN nur an anderen Börsen.',
+    EODHD_SEARCH_ISIN_MISSING: 'Den Suchergebnissen fehlt ein eindeutiger ISIN-Beleg.',
+    EODHD_ID_MAPPING_ISIN_NOT_FOUND: 'Im EODHD-ID-Verzeichnis fehlt diese ISIN.',
+    EODHD_ID_MAPPING_OTHER_VENUES_ONLY: 'Das ID-Verzeichnis nennt nur andere Börsen.',
+    EODHD_ID_MAPPING_AMBIGUOUS: 'Das ID-Verzeichnis nennt mehrere Symbole für dieselbe Börse.',
+    EODHD_ID_MAPPING_INVALID: 'Die Antwort des ID-Verzeichnisses ist ungültig.',
+    EODHD_ID_MAPPING_INCOMPLETE: 'Die Antwort des ID-Verzeichnisses ist unvollständig.',
+    EODHD_ID_MAPPING_CONFLICT: 'Die ISIN oder das Symbol im ID-Verzeichnis ist widersprüchlich.',
+    EODHD_ID_MAPPING_CATALOG_CONFLICT: 'ID-Verzeichnis und Börsenkatalog stimmen nicht überein.',
+    EODHD_ID_MAPPING_VERIFIED: 'ID-Verzeichnis und Börsenkatalog bestätigen die Zuordnung.',
+    EODHD_REFERENCE_IDENTITY_REQUIRED:
+      'Für dieselbe Aktie fehlt ein eindeutiger Nachweis an der Referenzbörse.',
+    EODHD_REFERENCE_PRIMARY_PRESERVED: 'Die hinterlegte Aktiennotierung hat Vorrang.',
+    EODHD_REFERENCE_DISABLED: 'Die Freigabe für alternative Schlusskurse fehlt.',
+    EODHD_REFERENCE_CLOSE_MISSING: 'Kein abgeschlossener Handelstag mit Referenzkurs verfügbar.',
+    EODHD_REFERENCE_CLOSE_INVALID: 'Der Referenzschlusskurs ist unvollständig oder ungültig.',
     EODHD_STOCK_IDENTITY_AMBIGUOUS: 'Mehrdeutige Katalogdaten. Die Zuordnung bleibt offen.',
     EXISTING_MAPPING_PRESERVED: 'Die vorhandene Zuordnung bleibt unverändert.',
     VALIDATED_EODHD_MAPPING_REQUIRED:
@@ -506,6 +543,7 @@ function taskLabel(job: string): string {
   if (job.startsWith('VONTOBEL_MAPPING:')) return 'Vontobel · Emittentenzuordnung';
   if (job.startsWith('GETTEX_MAPPING:')) return 'gettex · Notierung prüfen';
   if (job.startsWith('EODHD_MAPPING:')) return 'Basiswert · EODHD-Zuordnung';
+  if (job.startsWith('HELD_REFERENCE_EOD:')) return 'Basiswert · EODHD-Referenzschlusskurs';
   if (job.startsWith('ISSUER_MAPPING:')) return 'Emittentenquelle prüfen';
   if (job.startsWith('ISSUER_QUOTES:')) return 'Emittentenkurse';
   if (job.startsWith('WARRANT_QUOTES:')) return 'Optionsscheinkurse';
@@ -518,10 +556,68 @@ function isRunning(value: RefreshStatus, job: RefreshStatus['jobs'][number]) {
   return job.execution?.running ?? (active.includes(job.job) || value.current_job === job.job);
 }
 
+function referenceEnabled(settings: RefreshStatus['settings']) {
+  return settings.held_eodhd_enabled === true && settings.held_references_enabled === true;
+}
+
+function validDay(day: string) {
+  if (!/^\d{4}-\d{2}-\d{2}$/.test(day)) return false;
+  const parsed = new Date(day);
+  return Number.isFinite(parsed.getTime()) && parsed.toISOString().slice(0, 10) === day;
+}
+
+function StockReferenceClose({ job }: { job: RefreshStatus['jobs'][number] }) {
+  if (job.status !== 'AVAILABLE' || job.reason !== 'EODHD_REFERENCE_CLOSE') return null;
+  const ref = job.stock_reference;
+  const venues = ['US.XNAS.US.USD', 'US.XNYS.US.USD', 'DE.XETR.XETRA.EUR', 'CH.XSWX.SW.CHF'];
+  if (
+    !ref ||
+    ref.provider !== 'EODHD' ||
+    ref.price_type !== 'EOD' ||
+    ref.execution_usable !== false ||
+    typeof job.isin !== 'string' ||
+    !/^[A-Z]{2}[A-Z0-9]{9}\d$/.test(job.isin) ||
+    ref.isin !== job.isin ||
+    ref.mic === job.listing_mic ||
+    !venues.includes(`${job.isin.slice(0, 2)}.${ref.mic}.${ref.exchange}.${ref.currency}`) ||
+    typeof ref.symbol !== 'string' ||
+    !/^[A-Z0-9][A-Z0-9._-]{0,63}$/.test(ref.symbol) ||
+    typeof ref.close !== 'string' ||
+    !/^\d+(?:\.\d+)?$/.test(ref.close) ||
+    !/[1-9]/.test(ref.close) ||
+    typeof ref.trading_date !== 'string' ||
+    !validDay(ref.trading_date) ||
+    typeof ref.retrieved_at !== 'string' ||
+    !/^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}(?:\.\d+)?(?:Z|\+00:00)$/.test(ref.retrieved_at) ||
+    !Number.isFinite(Date.parse(ref.retrieved_at)) ||
+    !validDay(ref.retrieved_at.slice(0, 10)) ||
+    ref.trading_date >= ref.retrieved_at.slice(0, 10)
+  ) {
+    return <p className="text-amber-200">{discoveryReason('EODHD_REFERENCE_CLOSE_INVALID')}</p>;
+  }
+  return (
+    <div className="mt-1 border-l-2 border-sky-600 pl-3">
+      <p className="font-medium text-slate-100">
+        {ref.close.replace('.', ',')} {ref.currency} · Handelstag{' '}
+        <time dateTime={ref.trading_date}>{ref.trading_date}</time>
+      </p>
+      <p>
+        EODHD · {ref.symbol}.{ref.exchange} · {ref.mic} · Abgerufen{' '}
+        <DiagnosticTime value={ref.retrieved_at} />
+      </p>
+      {job.listing_mic && job.listing_currency && (
+        <p>{`Hinterlegte Notierung · ${job.listing_mic} · ${job.listing_currency}`}</p>
+      )}
+      <p>Andere Börse, ggf. andere Währung. Nur Anzeige, keine Regelwarnungen.</p>
+    </div>
+  );
+}
+
 function HeldSetup({ value }: { value: RefreshStatus }) {
   const pending = value.jobs.filter((job) => job.held && job.status === 'PENDING');
   const groups = [
     ['EODHD_MAPPING:', 'EODHD'],
+    ['HELD_REFERENCE_EOD:', 'EODHD-Referenzkurse'],
     ['VONTOBEL_MAPPING:', 'Vontobel'],
     ['GETTEX_MAPPING:', 'gettex'],
     ['ISSUER_MAPPING:', 'Weitere Emittenten'],
@@ -626,6 +722,15 @@ export function MarketDataRefreshPanel() {
                   : 'Die automatische EODHD-Zuordnung für offene Positionen ist ausgeschaltet.'}
             </p>
           )}
+          {value.settings.held_references_enabled !== undefined && (
+            <p className="mt-2 text-slate-400">
+              {referenceEnabled(value.settings)
+                ? 'EODHD-Referenzkurse anderer Börsen sind bei fehlender Aktienzuordnung zur Anzeige freigegeben.'
+                : value.settings.held_references_enabled
+                  ? 'EODHD-Referenzkurse pausieren. Die Freigabe für Bestandsaktien fehlt.'
+                  : 'EODHD-Referenzkurse anderer Börsen sind ausgeschaltet.'}
+            </p>
+          )}
           {value.jobs.some((job) => job.diagnostics?.scope === 'PROCESS_LOCAL') && (
             <p className="mt-2 text-xs text-slate-400">
               Abrufdiagnosen gelten nur für diese Backend-Laufzeit und werden bei einem Neustart
@@ -726,6 +831,15 @@ export function MarketDataRefreshPanel() {
                 )}
                 {discoveryReason(job.reason) && (
                   <p className="mt-1 text-amber-200">{discoveryReason(job.reason)}</p>
+                )}
+                {job.job.startsWith('EODHD_MAPPING:') && (
+                  <>
+                    {job.search_reason && <p>{discoveryReason(job.search_reason)}</p>}
+                    {job.id_mapping_reason && <p>{discoveryReason(job.id_mapping_reason)}</p>}
+                  </>
+                )}
+                {job.job.startsWith('HELD_REFERENCE_EOD:') && referenceEnabled(value.settings) && (
+                  <StockReferenceClose job={job} />
                 )}
                 {job.source_selection && job.source_selection.positions_checked > 0 && (
                   <p className="text-slate-400">

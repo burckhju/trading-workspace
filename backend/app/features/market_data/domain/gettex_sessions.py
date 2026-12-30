@@ -18,6 +18,7 @@ _HOLIDAYS = {
     2027: frozenset(date(2027, m, d) for m, d in ((1, 1), (3, 26), (3, 29), (12, 24), (12, 31))),
 }
 _EARLY_CLOSES = {date(2026, 12, 30): time(14)}
+GETTEX_FILE_SECONDS = 15 * 60
 
 
 def _session_day(day: date) -> bool:
@@ -51,6 +52,10 @@ def gettex_closed_day_last_session_close(as_of: datetime) -> datetime | None:
     today = as_of.astimezone(_BERLIN).date()
     if today.year not in _HOLIDAYS or _session_day(today):
         return None
+    return _previous_close(today)
+
+
+def _previous_close(today: date) -> datetime | None:
     candidate = today - timedelta(days=1)
     while candidate.year in _HOLIDAYS:
         if _session_day(candidate):
@@ -60,16 +65,43 @@ def gettex_closed_day_last_session_close(as_of: datetime) -> datetime | None:
     return None
 
 
+def gettex_closing_file_end(as_of: datetime) -> datetime | None:
+    """Anchor a warrant scan outside certificate hours to a reviewed close.
+
+    The first quarter after the close still uses the normal publication
+    schedule. Once the final delayed window is due, subsequent files can
+    contain other asset classes without any certificate quotations.
+    """
+    if as_of.utcoffset() is None:
+        return None
+    local = as_of.astimezone(_BERLIN)
+    today = local.date()
+    if today.year not in _HOLIDAYS:
+        return None
+    if not _session_day(today) or local.time() < time(8):
+        return _previous_close(today)
+    end = _EARLY_CLOSES.get(today, time(22))
+    close = datetime.combine(today, end, _BERLIN).astimezone(UTC)
+    return close if as_of >= close + timedelta(seconds=GETTEX_FILE_SECONDS) else None
+
+
 def gettex_last_session_bid(
     *, observed_at: datetime, as_of: datetime, max_age_seconds: int
 ) -> bool:
     """A sufficiently late BID in the previous session, never a new quote.
 
-    Only used for non-trading-day display/reuse. The original source timestamp
+    Only used for out-of-session display/reuse. The original source timestamp
     and market status are unchanged. Intraday/earlier or post-session quotes
     cannot be relabelled as the expected closing-session value.
     """
     close = gettex_closed_day_last_session_close(as_of)
+    if close is None:
+        # On trading days qualify only the half-open final certificate window.
+        close = gettex_closing_file_end(as_of)
+        if close is None or observed_at.utcoffset() is None:
+            return False
+        window = timedelta(seconds=min(max_age_seconds, GETTEX_FILE_SECONDS))
+        return close - window <= observed_at < close
     return bool(
         close is not None
         and observed_at.utcoffset() is not None

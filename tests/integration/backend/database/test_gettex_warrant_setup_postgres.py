@@ -16,7 +16,7 @@ from tests.integration.backend.test_trade_capture_safety import BASE, purchase
 from tests.integration.backend.test_usd_chf_currency_references import _migrate, _product_payload
 
 from app.core.config import Settings
-from app.features.market_data.domain.gettex_sessions import gettex_closed_day_last_session_close
+from app.features.market_data.domain.gettex_sessions import gettex_closing_file_end
 from app.features.market_data.persistence.models import (
     WarrantProviderMappingModel,
     WarrantQuoteObservationModel,
@@ -167,7 +167,7 @@ def test_saved_warrants_resume_after_opt_in_and_source_failure_and_hsbc_review_s
 
         # Keep both passes in the same published quarter even across a wall-clock boundary.
         sample_at = datetime.now(UTC)
-        last_session_close = gettex_closed_day_last_session_close(sample_at)
+        last_session_close = gettex_closing_file_end(sample_at)
         file_names = container.gettex._candidate_file_names
         monkeypatch.setattr(
             container.gettex, "_candidate_file_names", lambda _at, mic: file_names(sample_at, mic)
@@ -282,9 +282,9 @@ def test_saved_warrants_resume_after_opt_in_and_source_failure_and_hsbc_review_s
                     assert detail.status_code == 200, detail.text
                     (product,) = detail.json()["items"]
                     (route,) = product["routes"]
-                    # The synthetic feed returns the exact requested file. On a
-                    # holiday the adapter now requests the last session, not a
-                    # fictitious current-day file. Coverage must remain historical.
+                    # The synthetic feed returns the exact requested file.
+                    # Outside certificate hours a closing window must remain
+                    # historical even when it came from today's session.
                     assert product["coverage"] == (
                         "HISTORICAL_BID_ONLY"
                         if last_session_close is not None

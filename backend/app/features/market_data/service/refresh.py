@@ -38,6 +38,7 @@ from app.features.market_data.persistence.quote_identity import (
 )
 from app.features.market_data.service.errors import MarketDataError, MarketDataRateLimitError
 from app.features.market_data.service.gettex_discovery import discover_gettex_route
+from app.features.market_data.service.held_reference import read_held_reference
 from app.features.market_data.service.held_stocks import (
     HeldStockDiscovery,
     held_import_issue,
@@ -131,7 +132,15 @@ def _job_lane(key: str) -> RefreshLane:
         return RefreshLane.ISSUER_QUOTES
     if key.startswith(("FRANKFURT_MAPPING:", "VONTOBEL_MAPPING:", "GETTEX_MAPPING:")):
         return RefreshLane.WARRANT_DISCOVERY
-    if key.startswith(("EODHD_MAPPING:", "UNDERLYING_EOD:", "REFERENCE_EOD:", "CHART_SETUP:")):
+    if key.startswith(
+        (
+            "EODHD_MAPPING:",
+            "UNDERLYING_EOD:",
+            "REFERENCE_EOD:",
+            "CHART_SETUP:",
+            "HELD_REFERENCE_EOD:",
+        )
+    ):
         return RefreshLane.UNDERLYINGS
     return RefreshLane.WARRANTS
 
@@ -213,6 +222,7 @@ class MarketDataRefreshRuntime:
                 **self.settings.model_dump(mode="json"),
                 "gettex_setup_enabled": self.settings.gettex_setup_enabled,
                 "held_eodhd_enabled": self.settings.held_eodhd_enabled,
+                "held_references_enabled": self.settings.held_references_enabled,
                 "vontobel_setup_enabled": self.settings.vontobel_setup_enabled,
             },
             "last_scan_at": self.last_scan_at,
@@ -395,6 +405,7 @@ class MarketDataRefreshRuntime:
                             )
                         )
                 held_stocks = self.settings.held_eodhd_enabled
+                references = held_stocks and self.settings.held_references_enabled
                 for item in underlyings:
                     if item.setup_code is not None:
                         schedule.append(
@@ -437,6 +448,17 @@ class MarketDataRefreshRuntime:
                             partial(self._underlying, item),
                         )
                     )
+                    if references and item.held and item.listing_id is not None:
+                        mapping_job = f"EODHD_MAPPING:{item.id}:{item.listing_id}"
+                        if self.jobs.get(mapping_job, {}).get("status") != "AVAILABLE":
+                            schedule.append(
+                                (
+                                    f"HELD_REFERENCE_EOD:{item.id}:{item.listing_id}",
+                                    item,
+                                    max(3600, self.settings.underlyings_interval_seconds),
+                                    partial(self._stock_reference, item),
+                                )
+                            )
                 schedule.sort(key=lambda job: not job[1].held)
                 self._scheduled_jobs = {job[0]: job for job in schedule}
                 self.jobs = {
@@ -834,6 +856,14 @@ class MarketDataRefreshRuntime:
             return success if key.startswith("GETTEX_MAPPING:") else None
         if success is not None and key.startswith("EODHD_MAPPING:"):
             self._release_first_daily_import(item, details)
+            other = f"HELD_REFERENCE_EOD:{item.id}:{item.listing_id}"
+            self.jobs.pop(other, None)
+            self._due.pop(other, None)
+            self._scheduled_jobs.pop(other, None)
+        if key.startswith("HELD_REFERENCE_EOD:"):
+            primary = self.jobs.get(f"EODHD_MAPPING:{item.id}:{item.listing_id}", {})
+            for field in ("listing_mic", "listing_currency"):
+                details.setdefault(field, primary.get(field))
         held = self.jobs.get(key, {}).get("held", item.held)
         if (
             key.startswith("GETTEX_MAPPING:")
@@ -1358,6 +1388,23 @@ class MarketDataRefreshRuntime:
             "price_type": "EOD",
             "execution_usable": False,
         }
+
+    async def _stock_reference(self, item: RefreshInstrument) -> dict[str, Any]:
+        primary = self.jobs.get(f"EODHD_MAPPING:{item.id}:{item.listing_id}", {})
+        if (
+            primary.get("status") != "BLOCKED"
+            or primary.get("isin") != item.isin
+            or primary.get("reason")
+            not in {
+                "EODHD_ISIN_NOT_FOUND_ON_VENUE",
+                "HELD_STOCK_VENUE_OR_CURRENCY_UNSUPPORTED",
+            }
+        ):
+            return {"status": "BLOCKED", "reason": "EODHD_REFERENCE_PRIMARY_PRESERVED"}
+        await self._pace_underlying()
+        return await read_held_reference(
+            self.container, self.workspace_id, item, self._held_stocks
+        )
 
     async def _underlying(self, item: RefreshInstrument) -> dict[str, Any]:
         if self.container.eodhd is None:

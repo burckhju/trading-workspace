@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Manage the opt-in for EODHD mapping discovery on held stocks only."""
+"""Manage separate opt-ins for held equity mapping and display-only references."""
 
 import argparse
 import fcntl
@@ -9,11 +9,20 @@ import stat
 import subprocess
 import sys
 from pathlib import Path
+from typing import NamedTuple
 
 CONTAINER = "trading-workspace-backend-1"
 TARGET = "/var/lib/trading-workspace/xstu"
-NAME = ".eodhd-held-stocks"
-MARKER = b"held-stocks-v1\n"
+
+
+class Scope(NamedTuple):
+    name: str
+    marker: bytes
+    settings_prefix: str
+
+
+STOCKS = Scope(".eodhd-held-stocks", b"held-stocks-v1\n", "held_eodhd")
+REFERENCES = Scope(".eodhd-held-references", b"held-references-v1\n", "held_references")
 
 
 def docker(*args):
@@ -33,7 +42,8 @@ def local_directory():
     return source
 
 
-def backend_enabled():
+def backend_enabled(scope):
+    prefix = scope.settings_prefix
     result = docker(
         "exec",
         CONTAINER,
@@ -41,50 +51,53 @@ def backend_enabled():
         "-c",
         "import json; from app.core.config.settings import get_settings; "
         "s = get_settings().market_data.refresh; "
-        "print(json.dumps([str(s.held_eodhd_file), s.held_eodhd_enabled]))",
+        f"print(json.dumps([str(s.{prefix}_file), s.{prefix}_enabled]))",
     )
     filename, enabled = json.loads(result)
-    if filename != f"{TARGET}/{NAME}" or not isinstance(enabled, bool):
+    if filename != f"{TARGET}/{scope.name}" or not isinstance(enabled, bool):
         raise RuntimeError("Installiertes Backend oder Freigabepfad passt nicht.")
     return enabled
 
 
-def marker_info(directory):
+def marker_info(directory, scope):
     try:
-        info = os.stat(NAME, dir_fd=directory, follow_symlinks=False)
+        info = os.stat(scope.name, dir_fd=directory, follow_symlinks=False)
     except FileNotFoundError:
         return None
     if not stat.S_ISREG(info.st_mode) or info.st_nlink != 1 or info.st_mode & 0o022:
         raise RuntimeError("Unsichere Freigabedatei. Keine Änderung.")
-    fd = os.open(NAME, os.O_RDONLY | os.O_NOFOLLOW | os.O_NONBLOCK, dir_fd=directory)
+    fd = os.open(scope.name, os.O_RDONLY | os.O_NOFOLLOW | os.O_NONBLOCK, dir_fd=directory)
     with os.fdopen(fd, "rb") as handle:
-        if not os.path.samestat(info, os.fstat(fd)) or handle.read(len(MARKER) + 1) != MARKER:
+        if (
+            not os.path.samestat(info, os.fstat(fd))
+            or handle.read(len(scope.marker) + 1) != scope.marker
+        ):
             raise RuntimeError("Unbekannte Freigabedatei. Keine Änderung.")
     return info
 
 
-def remove_marker(directory, expected, *, rollback=False):
-    current = os.stat(NAME, dir_fd=directory, follow_symlinks=False)
+def remove_marker(directory, scope, expected, *, rollback=False):
+    current = os.stat(scope.name, dir_fd=directory, follow_symlinks=False)
     if not os.path.samestat(expected, current) or (
         not rollback and current.st_ctime_ns != expected.st_ctime_ns
     ):
         raise RuntimeError("Freigabedatei wurde zwischenzeitlich geändert.")
-    os.unlink(NAME, dir_fd=directory)
+    os.unlink(scope.name, dir_fd=directory)
 
 
-def enable(directory):
+def enable(directory, scope):
     flags = os.O_WRONLY | os.O_CREAT | os.O_EXCL | os.O_NOFOLLOW
-    fd = os.open(NAME, flags, 0o600, dir_fd=directory)
+    fd = os.open(scope.name, flags, 0o600, dir_fd=directory)
     created = os.fstat(fd)
     try:
         with os.fdopen(fd, "wb") as handle:
-            handle.write(MARKER)
+            handle.write(scope.marker)
             handle.flush()
             os.fchmod(fd, 0o644)  # Non-secret marker, also readable by the backend UID.
-        if not backend_enabled():
+        if not backend_enabled(scope):
             raise RuntimeError("Backend erkennt die Freigabe nicht. Aktivierung zurückgenommen.")
     except BaseException:
-        remove_marker(directory, created, rollback=True)
+        remove_marker(directory, scope, created, rollback=True)
         raise
 
 
@@ -93,6 +106,15 @@ def main(argv=None):
         description="Automatische EODHD-Zuordnung für Aktien offener Positionen.",
         allow_abbrev=False,
     )
+    parser.add_argument(
+        "--references",
+        action="store_true",
+        help=(
+            "Separate Freigabe für Schlusskurse derselben Aktie an einem anderen bestätigten "
+            "Handelsplatz bei fehlender Zuordnung. Nur Anzeige. Abrufe benötigen zusätzlich "
+            "die Freigabe für Bestandsaktien."
+        ),
+    )
     actions = parser.add_mutually_exclusive_group()
     actions.add_argument("--status", action="store_true", help="Nur Status lesen (Standard)")
     actions.add_argument(
@@ -100,24 +122,33 @@ def main(argv=None):
     )
     actions.add_argument("--disable", action="store_true", help="Freigabe zurücknehmen")
     args = parser.parse_args(argv)
+    scope = REFERENCES if args.references else STOCKS
     directory = os.open(local_directory(), os.O_RDONLY | os.O_DIRECTORY | os.O_NOFOLLOW)
     try:
         fcntl.flock(directory, fcntl.LOCK_EX | fcntl.LOCK_NB)
-        marker = marker_info(directory)
-        enabled = backend_enabled()
+        marker = marker_info(directory, scope)
+        enabled = backend_enabled(scope)
         if args.disable and marker is not None:
-            remove_marker(directory, marker)
-            enabled = backend_enabled()
+            remove_marker(directory, scope, marker)
+            enabled = backend_enabled(scope)
             if enabled:
                 raise RuntimeError("Datei entfernt. Das Backend meldet weiterhin eine Freigabe.")
         elif enabled != (marker is not None):
             raise RuntimeError("Backend und lokale Freigabe stimmen nicht überein.")
         elif args.enable and not enabled:
-            enable(directory)
+            enable(directory, scope)
             enabled = True
     finally:
         os.close(directory)
     state = "aktiv" if enabled else "inaktiv"
+    if args.references:
+        print(f"EODHD-Referenzschlusskurse anderer Handelsplätze · Freigabe {state}.")
+        if enabled:
+            print(
+                "Nur Anzeige bei fehlender Zuordnung. Keine Regelwarnungen. Abrufe benötigen "
+                "zusätzlich die Freigabe für Bestandsaktien und nutzen EODHD-Kontingent."
+            )
+        return
     print(f"EODHD-Zuordnung für Aktien offener Positionen · Freigabe {state}.")
     if enabled:
         print("Weitere Abrufe nutzen EODHD-Kontingent. Zuordnungen und Kurse separat prüfen.")

@@ -26,7 +26,9 @@ from app.features.market_data.domain.enums import (
     QualityStatus,
 )
 from app.features.market_data.domain.gettex_sessions import (
+    GETTEX_FILE_SECONDS,
     gettex_closed_day_last_session_close,
+    gettex_closing_file_end,
 )
 from app.features.market_data.domain.models import WarrantQuoteSnapshot
 from app.features.market_data.domain.source_file_evidence import SourceFileEvidence
@@ -134,7 +136,7 @@ class GettexDelayedWarrantQuoteAdapter:
             or now < self._rate_limited_until
             or checked_at.utcoffset() is None
             or as_of.utcoffset() is None
-            or gettex_closed_day_last_session_close(as_of) is not None
+            or gettex_closing_file_end(as_of) is not None
         ):
             return False
 
@@ -216,6 +218,15 @@ class GettexDelayedWarrantQuoteAdapter:
                     provider=MarketDataProvider.GETTEX_DELAYED,
                     capability=MarketDataCapability.WARRANT_LISTING_QUOTE,
                 )
+            maximum_age = request.max_quote_age_seconds
+            if (
+                gettex_closing_file_end(request.as_of) is not None
+                and gettex_closed_day_last_session_close(request.as_of) is None
+            ):
+                # The parser requires a source time strictly before the file end.
+                # After the next quarter even the latest such BID exceeds this
+                # limit. A re-read (including a cache hit) is for valuation only.
+                maximum_age = min(maximum_age, GETTEX_FILE_SECONDS)
             quote = WarrantQuoteSnapshot(
                 warrant_listing_id=request.warrant_listing_id,
                 bid=row.bid,
@@ -231,7 +242,7 @@ class GettexDelayedWarrantQuoteAdapter:
                 assessed_at=datetime.now(UTC),
                 feed_delay_seconds=self._settings.feed_delay_seconds,
                 venue_mic=identity.mic,
-                max_quote_age_seconds=request.max_quote_age_seconds,
+                max_quote_age_seconds=maximum_age,
             )
 
         return MarketDataResult(
@@ -432,7 +443,7 @@ class GettexDelayedWarrantQuoteAdapter:
     def _candidate_file_names(self, as_of: datetime, mic: str) -> tuple[str, ...]:
         as_of = as_of.astimezone(UTC)
         quarter_minute = (as_of.minute // 15) * 15
-        latest_end = gettex_closed_day_last_session_close(as_of) or as_of.replace(
+        latest_end = gettex_closing_file_end(as_of) or as_of.replace(
             minute=quarter_minute,
             second=0,
             microsecond=0,
