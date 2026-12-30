@@ -34,14 +34,18 @@ quote_database = saved.quote_database
 forbid_outbound_http = saved.forbid_outbound_http
 
 
-@pytest.mark.parametrize("extra", [0, 10000])
+@pytest.mark.parametrize(
+    ("extra", "mode"),
+    [(0, "direct"), (10000, "direct"), (10000, "identifiers"), (10000, "display")],
+)
 def test_withdrawal_stops_import_without_erasing_proof(
-    quote_database, tmp_path, monkeypatch, extra
+    quote_database, tmp_path, monkeypatch, extra, mode
 ):
     _migrate(quote_database, "head")
     marker = tmp_path / "held"
     marker.write_bytes(b"held-stocks-v1\n")
     marker.chmod(0o644)
+    references = tmp_path / "references"
     workspace = UUID(WORKSPACE)
 
     async def exercise():
@@ -90,6 +94,28 @@ def test_withdrawal_stops_import_without_erasing_proof(
                         if day != days[-3]
                     ],
                 }
+                if mode != "direct":
+                    payloads["/exchange-symbol-list/XETRA"][0]["Isin"] = None
+                    payloads[f"/search/{UNDERLYING_ISIN}"] = []
+                    payloads["/id-mapping"] = {
+                        "meta": {"total": 1, "limit": 1000, "offset": 0},
+                        "links": {"next": None},
+                        "data": [
+                            {
+                                "symbol": "SYN.US" if mode == "display" else "SYN.XETRA",
+                                "isin": UNDERLYING_ISIN,
+                            }
+                        ],
+                    }
+                if mode == "display":
+                    payloads["/exchanges-list/"].append(
+                        {"Code": "US", "OperatingMIC": "XNAS, XNYS"}
+                    )
+                    payloads["/exchange-symbol-list/NASDAQ"] = [
+                        stock(Code="SYN", Isin=UNDERLYING_ISIN)
+                    ]
+                    payloads["/exchange-symbol-list/NYSE"] = []
+                    payloads["/eod/SYN.US"] = payloads["/eod/SYN.XETRA"][-1:]
                 transport.get_json = AsyncMock(side_effect=lambda path, **_: payloads[path])
                 config = Settings(
                     environment="test",
@@ -98,6 +124,7 @@ def test_withdrawal_stops_import_without_erasing_proof(
                             "enabled": True,
                             "workspace_id": workspace,
                             "held_eodhd_file": str(marker),
+                            "held_references_file": str(references),
                         }
                     },
                 )
@@ -117,13 +144,46 @@ def test_withdrawal_stops_import_without_erasing_proof(
                 runner = MarketDataRefreshRuntime(container)
                 runner._pace_underlying = AsyncMock()
                 setup = await runner._configure_underlying(item)
+                if mode == "display":
+                    assert setup["reason"] == "EODHD_ISIN_NOT_FOUND_ON_VENUE"
+                    assert setup["id_mapping_reason"] == "EODHD_ID_MAPPING_OTHER_VENUES_ONLY"
+                    runner.jobs[f"EODHD_MAPPING:{item.id}:{item.listing_id}"] = setup
+                    before = await _state(engine)
+                    calls = transport.get_json.await_count
+                    denied = await runner._stock_reference(item)
+                    assert denied["reason"] == "EODHD_REFERENCE_DISABLED"
+                    assert transport.get_json.await_count == calls
+                    references.write_bytes(b"held-references-v1\n")
+                    references.chmod(0o644)
+                    display = await runner._stock_reference(item)
+                    assert display["reason"] == "EODHD_REFERENCE_CLOSE", display
+                    assert display["listing_mic"] == "XETR"
+                    assert display["listing_currency"] == "EUR"
+                    close = display["stock_reference"]
+                    assert close["mic"] == "XNAS" and close["currency"] == "USD"
+                    assert close["isin"] == UNDERLYING_ISIN and close["close"] == "2"
+                    assert not close["execution_usable"]
+                    primary = await runner._underlying(item)
+                    assert primary["reason"] == "VALIDATED_EODHD_MAPPING_REQUIRED"
+                    assert await _state(engine) == before
+                    async with database.session_context() as session:
+                        report = await snapshot(session, workspace, datetime.now(UTC))
+                    assert report["stock_counts"]["mapping_active"] == 0
+                    references.unlink()
+                    calls = transport.get_json.await_count
+                    denied = await runner._stock_reference(item)
+                    assert denied["reason"] == "EODHD_REFERENCE_DISABLED"
+                    assert transport.get_json.await_count == calls
+                    return
                 assert setup["reason"] == "EODHD_MAPPING_ACTIVE", setup
+                if mode == "identifiers":
+                    assert setup["id_mapping_reason"] == "EODHD_ID_MAPPING_VERIFIED"
                 adapter._clock.now = datetime.now(UTC)
                 result = await runner._underlying(item)
                 assert result["processed"] == 19 and not result["execution_usable"]
                 checks = sum(c.args[0] == "/user/" for c in transport.get_json.await_args_list)
                 assert checks == (2 if extra else 1)
-                assert await adapter._budget.usage() == 23
+                assert await adapter._budget.usage() == (25 if mode == "identifiers" else 23)
                 assert adapter._budget.effective_budget == 99000
                 async with database.session_context() as session:
                     report = await snapshot(session, workspace, datetime.now(UTC))
@@ -193,7 +253,7 @@ def test_withdrawal_stops_import_without_erasing_proof(
                 assert transport.get_json.await_count == calls + (1 if extra else 0)
                 if extra:
                     assert transport.get_json.await_args.args[0] == "/user/"
-                assert await adapter._budget.usage() == 23
+                assert await adapter._budget.usage() == (25 if mode == "identifiers" else 23)
         finally:
             await engine.dispose()
 

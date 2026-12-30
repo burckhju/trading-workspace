@@ -209,6 +209,9 @@ class MarketDataRefreshSettings(BaseModel):
     held_eodhd_file: str = Field(
         default="/var/lib/trading-workspace/xstu/.eodhd-held-stocks", exclude=True
     )
+    held_references_file: str = Field(
+        default="/var/lib/trading-workspace/xstu/.eodhd-held-references", exclude=True
+    )
     auto_configure_gettex: bool | None = None
     auto_configure_vontobel: bool | None = None
     auto_select_position_sources: bool = False
@@ -218,12 +221,20 @@ class MarketDataRefreshSettings(BaseModel):
     @property
     def held_eodhd_enabled(self) -> bool:
         """Local opt-in for stock catalog matching only, re-read each scan."""
+        return self._marker_enabled(self.held_eodhd_file, b"held-stocks-v1\n")
+
+    @property
+    def held_references_enabled(self) -> bool:
+        """Additional display-only permission. Callers must also check held_eodhd_enabled."""
+        return self._marker_enabled(self.held_references_file, b"held-references-v1\n")
+
+    @staticmethod
+    def _marker_enabled(path: str, marker: bytes) -> bool:
         import os
         import stat
 
-        marker = b"held-stocks-v1\n"
         try:
-            fd = os.open(self.held_eodhd_file, os.O_RDONLY | os.O_NOFOLLOW | os.O_NONBLOCK)
+            fd = os.open(path, os.O_RDONLY | os.O_NOFOLLOW | os.O_NONBLOCK)
             with os.fdopen(fd, "rb") as handle:
                 info = os.fstat(handle.fileno())
                 return (

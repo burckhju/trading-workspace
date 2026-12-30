@@ -26,14 +26,14 @@ async def test_extra_credits_do_not_change_either_side_of_included_boundary(monk
     guard = HeldStockDiscovery(lambda: 0)
     provider = container.eodhd
     provider.client.get_json.side_effect = [
-        {**ACCOUNT, "extraLimit": balance, "apiRequests": count} for count in (98988, 98989, 11)
+        {**ACCOUNT, "extraLimit": balance, "apiRequests": count} for count in (98985, 98986, 11)
     ]
     assert (await guard.lookup(container, isin=row.isin, mic="XFRA")).identity
     assert await guard.import_issue(container) == "EODHD_INCLUDED_QUOTA_LOW"
     result = await guard.lookup(container, isin=row.isin, mic="XFRA")
     assert result.reason == "EODHD_INCLUDED_QUOTA_LOW"
     assert provider.call_budget.effective_budget == 99000
-    assert await provider.call_budget.usage() == 98989
+    assert await provider.call_budget.usage() == 98986
     assert provider.client.get_json.await_count == 3
     provider.adapter.stock_catalog.discover_with_search.assert_awaited_once()
 

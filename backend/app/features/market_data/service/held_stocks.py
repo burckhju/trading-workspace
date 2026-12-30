@@ -184,11 +184,16 @@ async def held_stock_issue(
     listing: ListingModel,
     stock: UnderlyingModel,
     mic: str,
+    *,
+    display_only: bool = False,
 ) -> str | None:
     """Check current eligibility both before discovery and before persisting proof."""
     if not listing.is_primary or stock.type != UnderlyingType.STOCK:
         return "HELD_PRIMARY_STOCK_REQUIRED"
-    if mic not in _EXCHANGES or listing.currency_code != "EUR":
+    if display_only:
+        if mic not in {*_EXCHANGES, "MUND"} or listing.currency_code not in {"EUR", "CHF"}:
+            return "HELD_STOCK_VENUE_OR_CURRENCY_UNSUPPORTED"
+    elif mic not in _EXCHANGES or listing.currency_code != "EUR":
         return "HELD_STOCK_VENUE_OR_CURRENCY_UNSUPPORTED"
     try:
         if not stock.isin or normalize_isin(stock.isin) != stock.isin:
@@ -226,7 +231,7 @@ async def held_stock_issue(
             ListingModel.is_primary.is_(True),
             TradingVenueModel.is_active.is_(True),
             TradingVenueModel.mic == mic,
-            CurrencyModel.code == "EUR",
+            CurrencyModel.code == listing.currency_code,
             CurrencyModel.is_active.is_(True),
         )
         .limit(1)
@@ -286,7 +291,11 @@ class HeldStockDiscovery:
                     return StockCatalogDiscovery("HELD_STOCK_DISCOVERY_DISABLED")
                 with runtime.call_budget.restrict_calls(self.charge_check(container)):
                     result = await runtime.adapter.stock_catalog.discover_with_search(
-                        isin=isin, currency="EUR", mic=mic, current_venue_only=True
+                        isin=isin,
+                        currency="EUR",
+                        mic=mic,
+                        current_venue_only=True,
+                        allow_identifiers=True,
                     )
             except MarketDataError as exc:
                 self._pause_after(exc)
@@ -302,7 +311,9 @@ class HeldStockDiscovery:
                     return StockCatalogDiscovery("EODHD_HELD_STOCK_IDENTITY_CONFLICT")
             return result
 
-    def charge_check(self, container: ApplicationContainer) -> Callable[[], str | None]:
+    def charge_check(
+        self, container: ApplicationContainer, *, reference: bool = False
+    ) -> Callable[[], str | None]:
         """Bind requests and retries to the original check, even across a long wait."""
         runtime = container.eodhd
         assert runtime is not None
@@ -313,6 +324,8 @@ class HeldStockDiscovery:
         def check() -> str | None:
             if not refresh.held_eodhd_enabled:
                 return "HELD_STOCK_DISCOVERY_DISABLED"
+            if reference and not refresh.held_references_enabled:
+                return "EODHD_REFERENCE_DISABLED"
             if day != budget.clock.utcnow().date():
                 return "EODHD_QUOTA_DAY_STALE"
             if self._timer() >= until:
@@ -356,9 +369,9 @@ class HeldStockDiscovery:
             return "EODHD_QUOTA_DAY_STALE"
         if self._quota_issue:
             return self._quota_issue
-        # At most exchanges, one venue catalog and one ISIN search plus the
-        # subsequent normal EOD import. Include retries and the configured cost.
-        reserve = 4 * settings.retry_max_attempts * settings.historical_eod_call_cost
+        # Primary: exchanges, catalog, search, ID mapping and EOD. Independent
+        # reference: exchanges, up to two US catalogs, ID mapping and EOD.
+        reserve = 5 * settings.retry_max_attempts * settings.historical_eod_call_cost
         used = await budget.usage()
         if today != budget.clock.utcnow().date():
             return "EODHD_QUOTA_DAY_STALE"

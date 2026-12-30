@@ -53,7 +53,17 @@ class CatalogMappingResolver:
         valid = valid and (
             (proof.search_endpoint is None and proof.search_retrieved_at is None)
             or (
-                proof.search_endpoint == f"/search/{item.isin}"
+                (
+                    proof.search_endpoint == f"/search/{item.isin}"
+                    or (
+                        self._held_only
+                        and proof.search_endpoint == f"/id-mapping?filter[isin]={item.isin}"
+                        and proof.endpoint == f"/exchange-symbol-list/{item.provider_exchange_code}"
+                        and item.currency == "EUR"
+                        and (proof.mic, item.provider_exchange_code)
+                        in {("XETR", "XETRA"), ("XFRA", "F"), ("XSTU", "STU")}
+                    )
+                )
                 and proof.search_retrieved_at is not None
             )
         )
