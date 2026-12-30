@@ -18,7 +18,7 @@ from app.features.product.domain.review_evidence import (
     ProductPaymentQualifier,
 )
 
-PARSER_VERSION = "current-product-document-v7"
+PARSER_VERSION = "current-product-document-v8"
 REPARSEABLE_PARSER_VERSIONS = frozenset(
     {
         "current-product-document-v1",
@@ -27,6 +27,7 @@ REPARSEABLE_PARSER_VERSIONS = frozenset(
         "current-product-document-v4",
         "current-product-document-v5",
         "current-product-document-v6",
+        "current-product-document-v7",
     }
 )
 MAX_BYTES = 2_000_000
@@ -603,7 +604,11 @@ def _vontobel_kid(text: str, *, isin: str) -> ExtractedProductFacts:
     strikes = set(re.findall(r"(?m)^Basispreis ([A-Z]{3}) ([0-9.,]+)$", rows))
     strike_text = _one_field({row[1] for row in strikes}, "STRIKE", issues, conflicts, "strike")
     strike_currency = _one_field(
-        {row[0] for row in strikes}, "STRIKE_CURRENCY", issues, conflicts, "strike_currency_code"
+        {row[0] for row in strikes},
+        "STRIKE_CURRENCY",
+        issues,
+        conflicts,
+        "strike_currency_code",
     )
     strike = _number(strike_text) if strike_text else None
     direction = field(r"^Optionstyp (Call|Put)$", "OPTION_DIRECTION", "option_direction")
@@ -622,7 +627,7 @@ def _vontobel_kid(text: str, *, isin: str) -> ExtractedProductFacts:
         display_name=next(iter(products)),
         wkn=next(iter(identities))[1],
         issuer_name="Vontobel Financial Products GmbH",
-        underlying_name=next(iter(underlying_rows))[0] if len(underlying_rows) == 1 else None,
+        underlying_name=(next(iter(underlying_rows))[0] if len(underlying_rows) == 1 else None),
         underlying_currency=underlying_currency,
         option_direction=direction.upper() if direction else None,
         strike=strike if strike is not None and strike > 0 else None,
@@ -769,16 +774,200 @@ def _index_call(text: str, *, isin: str, hsbc: bool) -> ExtractedProductFacts:
     )
 
 
+def _hsbc_stock_call(text: str, *, isin: str) -> ExtractedProductFacts:
+    """Observed American equity call layout; a turbo is not this product family."""
+    error = "PRODUCT_DOCUMENT_IDENTITY_UNVERIFIED"
+    rows = "\n".join(line.strip() for line in text.splitlines())
+    flat = " ".join(rows.split())
+    digits = r"(\d{2}\.\d{2}\.\d{4})"
+    header = re.search(
+        r"(?m)^Name des Produkts: (Call Optionsschein auf [^\r\n]{1,120}-Aktien)\n"
+        r"WKN / ISIN: ([A-Z0-9]{6}) / ([A-Z0-9]{12})\n"
+        r"Hersteller des Produkts: HSBC Trinkaus & Burkhardt GmbH \(Emittent\) /",
+        rows,
+    )
+    table = re.search(
+        r"\bBasiswert \(ISIN\) ([\w .,&'\u2019/\-]{1,160}?)\s*\(([A-Z0-9]{12})\) "
+        r"Währung des Produkts Euro \(EUR\) Währung des Basis- werts US-Dollar \(USD\) "
+        r"Basispreis ([0-9.,]+) USD Bezugsverhältnis ([0-9.,]+) "
+        r"Letzter Tag der Aus- übungsfrist / letzter Ausübungstag "
+        + digits
+        + r" Ausübungsfrist "
+        + digits
+        + r" \(einschließlich\) bis\s*"
+        + digits
+        + r", \d{2}:\d{2} Uhr, \(einschließlich\) Ausübungstage jeder Bankarbeitstag "
+        r"innerhalb der Aus-\s*übungsfrist Ausübungsart Amerikanisch \(d\.h\. die Ausübung kann an "
+        r"jedem Bankarbeitstag während der Aus- übungsfrist erfolgen\) "
+        r"Optionsscheintyp Call \(auf steigende Kurse setzend\)",
+        flat,
+    )
+    if (
+        not is_canonical_isin(isin)
+        or "Basisinformationsblatt" not in rows.splitlines()
+        or not header
+        or not table
+        or header[3] != isin
+        or (isin.startswith("DE000") and isin[5:11] != header[2])
+        or not is_canonical_isin(table[2])
+        or table[2] == isin
+        or "Das Produkt hat eine Höchstlaufzeit. Die Laufzeit des Produkts endet mit der "
+        "Ausübung, spätestens jedoch am letzten Tag der Ausübungsfrist." not in flat
+        or re.findall(r"\b[A-Z]{2}[A-Z0-9]{9}\d\b", flat) != [isin, table[2]]
+        or len(re.findall(r"\bWKN\b", flat)) != 1
+        or rows.count("Basiswert (ISIN)") != 1
+        or len(re.findall(r"\bBasispreis\s*:?\s*\d", flat)) != 1
+        or len(re.findall(r"\bBezugsverhältnis\s*:?\s*\d", flat)) != 1
+        or len(re.findall(r"\bAusübungstag\s*:?\s*\d", flat)) != 1
+        or len(re.findall(r"\bAusübungsfrist\s*:?\s*\d", flat)) != 1
+        or len(re.findall(r"\bOptionsscheintyp\b", flat)) != 1
+        or len(re.findall(r"\bWährung des Produkts\s*:?\s*(?:Euro |[A-Z]{3}\b)", flat)) != 1
+        or len(re.findall(r"\bWährung des Basis-?\s*werts\b", flat)) != 1
+    ):
+        raise ValueError(error)
+    start = _one_date(digits, table[6])
+    end = _one_date(digits, table[5])
+    strike, ratio = _number(table[3]), _number(table[4])
+    last_dates = re.findall(r"\bLetzter (?:Börsen)?handelstag\s*:?\s*" + digits, flat, re.I)
+    last = _one_date(digits, last_dates[0]) if len(last_dates) == 1 else None
+    if (
+        end is None
+        or start is None
+        or end < start
+        or table[5] != table[7]
+        or strike is None
+        or strike <= 0
+        or ratio is None
+        or ratio <= 0
+        or len(last_dates) > 1
+        or (last_dates and (last is None or last > end))
+    ):
+        raise ValueError(error)
+    quoted = "Kleinste handelbare Einheit 1,00 Stück (Produkt) Notierung Stücknotiz" in flat
+    return ExtractedProductFacts(
+        isin=isin,
+        display_name=header[1],
+        wkn=header[2],
+        issuer_name="HSBC Trinkaus & Burkhardt GmbH",
+        underlying_isin=table[2],
+        underlying_name=table[1],
+        underlying_currency="USD",
+        currency="EUR",
+        option_direction="CALL",
+        strike=strike,
+        strike_currency_code="USD",
+        ratio=ratio,
+        unit="CURRENCY_PER_WARRANT" if quoted and "Prozentnotiz" not in flat else None,
+        last_trading_on=last,
+        maturity_on=end,
+        product_end_on=end,
+        product_end_basis="EXERCISE_PERIOD_END",
+        payment_on=None,  # Relative five-bank-day payment language is not a fixed date.
+        reference_venue_mic=None,
+    )
+
+
+@dataclass(frozen=True, slots=True)
+class _UniCreditRow:
+    wkn: str
+    name: str | None
+    underlying_isins: frozenset[str]
+    underlying_conflict: bool
+    swiss: bool
+
+
+def _unicredit_nested_row(text: str, *, isin: str) -> _UniCreditRow | None:
+    """A bounded product-parameter row; never infer identity from the product title.
+
+    Only explicitly named issuers and one exact identity heading qualify, and
+    the old KID's legal name is NOT a current issuer-substitution instruction.
+    """
+    if "Basiswert (ISIN)" not in text:
+        return None  # The legacy flat-field format remains unchanged.
+    error = "PRODUCT_DOCUMENT_IDENTITY_UNVERIFIED"
+    heading = re.findall(
+        r"\bProdukt (?:Call|Put) Optionsschein auf die Aktien? (?:der|von) "
+        r"[\w .,&'\u2019/\-]{1,160}? WKN:\s*([A-Z0-9]{6})\s*/\s*ISIN:\s*([A-Z0-9]{12})\b",
+        text,
+    )
+    manufacturer = re.findall(
+        r"\bHersteller des Produkts:\s*(UniCredit Bank GmbH|UniCredit S\.p\.A\.) \(Emittent\)",
+        text,
+    )
+    if (
+        len(heading) != 1
+        or heading[0][1] != isin
+        or (isin.startswith("DE000") and heading[0][0] != isin[5:11])
+        or len(manufacturer) != 1
+        or len(re.findall(r"\bWKN\b", text)) != 1
+    ):
+        raise ValueError(error)
+    pattern = (
+        r"\bBasiswert \(ISIN\)\s+([\w .,&'\u2019/\-]{1,160}?)\s*\(([A-Z0-9]{12})\)\s+"
+        r"Emissionstag\s+\d{2}\.\d{2}\.\d{4}\b"
+    )
+    rows = re.findall(pattern, text)
+    identifiers = frozenset(
+        value for _, value in rows if value != isin and is_canonical_isin(value)
+    )
+    count = text.count("Basiswert (ISIN)")
+    if count > 1:
+        return _UniCreditRow(heading[0][0], None, identifiers, True, False)
+    if (
+        len(rows) != 1
+        or len(identifiers) != 1
+        or not re.search(
+            r"\bProduktparameter\s+(?:Bezeichnung Wert Bezeichnung Wert\s+)?" + pattern,
+            text,
+        )
+    ):
+        # The product ID is independently bound, so preserve separately labelled
+        # dates while leaving its underlying and reference market unproven.
+        return _UniCreditRow(heading[0][0], None, frozenset(), False, False)
+    # Bound Swiss closing-reference semantics to the actual neighbouring labels.
+    # A stock name, product expiry, price or listing venue does not establish SIX.
+    swiss = bool(
+        re.search(
+            pattern + r" Festgelegte Währung EUR Referenzpreis Schlusskurs "
+            r"Währung des Basiswerts CHF Maßgebliche Börse "
+            r"SIX Swiss (?:Stock )?Exchange Basispreis\b",
+            text,
+        )
+    )
+    return _UniCreditRow(heading[0][0], rows[0][0], identifiers, False, swiss)
+
+
 def extract_kid_text(text: str, *, isin: str, source_url: str) -> ExtractedProductFacts:
     """Recognize only observed labeled fields, never investment/ratio example amounts."""
     host = urlparse(source_url).hostname
+    hsbc_stock = bool(
+        re.search(r"(?m)^Name des Produkts: Call Optionsschein auf [^\r\n]+-Aktien\s*$", text)
+    )
+    if (
+        hsbc_stock
+        and host != "kid.hsbc-zertifikate.de"
+        and ("Hersteller des Produkts: HSBC Trinkaus & Burkhardt GmbH (Emittent)" in text)
+    ):
+        raise ValueError("PRODUCT_DOCUMENT_SOURCE_BINDING_MISMATCH")
+    if (
+        host != "www.onemarkets.de"
+        and "Basiswert (ISIN)" in text
+        and re.search(
+            r"Hersteller des Produkts:\s*(?:UniCredit Bank GmbH|UniCredit S\.p\.A\.) \(Emittent\)",
+            text,
+        )
+    ):
+        raise ValueError("PRODUCT_DOCUMENT_SOURCE_BINDING_MISMATCH")
     if host == "kid.hsbc-zertifikate.de":
         if source_url != kid_url("HSBC", isin):
             raise ValueError("PRODUCT_DOCUMENT_SOURCE_BINDING_MISMATCH")
+        if hsbc_stock:
+            return _hsbc_stock_call(text, isin=isin)
         return _index_call(text, isin=isin, hsbc=True)
-    if host in {"priips.jpmorgan.com", "www.jpmorgan-key-information-documents.com"} and (
-        "Name des Produkts Call Optionsschein bezogen auf einen Index" in text
-    ):
+    if host in {
+        "priips.jpmorgan.com",
+        "www.jpmorgan-key-information-documents.com",
+    } and ("Name des Produkts Call Optionsschein bezogen auf einen Index" in text):
         if not kid_source_matches("JPMorgan", isin, source_url):
             raise ValueError("PRODUCT_DOCUMENT_SOURCE_BINDING_MISMATCH")
         return _index_call(text, isin=isin, hsbc=False)
@@ -816,7 +1005,13 @@ def extract_kid_text(text: str, *, isin: str, source_url: str) -> ExtractedProdu
     assert host is not None
     if not any(
         kid_source_matches(issuer, isin, source_url)
-        for issuer in ("JPMorgan", "BNP Paribas", "Société Générale", "UniCredit", "Morgan Stanley")
+        for issuer in (
+            "JPMorgan",
+            "BNP Paribas",
+            "Société Générale",
+            "UniCredit",
+            "Morgan Stanley",
+        )
     ):
         raise ValueError("PRODUCT_DOCUMENT_SOURCE_BINDING_MISMATCH")
     labelled_product_isins = set(
@@ -862,6 +1057,7 @@ def extract_kid_text(text: str, *, isin: str, source_url: str) -> ExtractedProdu
     if labelled_product_isins and labelled_product_isins != {isin}:
         raise ValueError("PRODUCT_DOCUMENT_IDENTITY_UNVERIFIED")
     field_conflicts = dict(master.conflicts)
+    unicredit = _unicredit_nested_row(text, isin=isin) if host == "www.onemarkets.de" else None
     # A comparison/example ISIN elsewhere in a KID is not its underlying. Only
     # an explicitly bound identity label is admissible for an automatic match.
     underlyings = {
@@ -874,6 +1070,12 @@ def extract_kid_text(text: str, *, isin: str, source_url: str) -> ExtractedProdu
         if value != isin and is_canonical_isin(value)
     }
     underlyings.update(value for value in jpm_rows if value != isin and is_canonical_isin(value))
+    if unicredit:
+        underlyings.update(unicredit.underlying_isins)
+        if unicredit.name is None and len(underlyings) < 2:
+            # Never qualify a different, unbound label elsewhere if the required
+            # nested row is missing or duplicate/conflicting.
+            underlyings.clear()
     if host == "kid.bnpparibas.com":
         # The BNP table puts "name (ISIN, website)" in the Basiswert row.
         # Keep the original line breaks: the match cannot cross another field
@@ -913,6 +1115,37 @@ def extract_kid_text(text: str, *, isin: str, source_url: str) -> ExtractedProdu
         text,
     ):
         venues.add("XNMS")
+    underlying_currency = master.underlying_currency
+    underlying_name = master.underlying_name
+    extra_issues: list[str] = []
+    if unicredit:
+        if unicredit.underlying_conflict:
+            extra_issues.append("PRODUCT_DOCUMENT_UNDERLYING_CONFLICT")
+        if unicredit.name is not None and "underlying_name" not in field_conflicts:
+            underlying_name = _one_field(
+                {value for value in (underlying_name, unicredit.name) if value is not None},
+                "UNDERLYING_NAME",
+                extra_issues,
+                field_conflicts,
+                "underlying_name",
+            )
+        if unicredit.swiss:
+            venues.add("XSWX")
+            if text.count("Maßgebliche Börse") != 1 and len(venues) == 1:
+                # A second unrecognized market label is not a confirmation.
+                venues.clear()
+                extra_issues.append("PRODUCT_DOCUMENT_REFERENCE_VENUE_CONFLICT")
+            if "underlying_currency" not in field_conflicts:
+                underlying_currency = _one_field(
+                    {value for value in (underlying_currency, "CHF") if value is not None},
+                    "UNDERLYING_CURRENCY",
+                    extra_issues,
+                    field_conflicts,
+                    "underlying_currency",
+                )
+            if underlying_currency != "CHF":
+                venues.clear()
+                extra_issues.append("PRODUCT_DOCUMENT_REFERENCE_VENUE_CONFLICT")
     maturity = None
     end_basis: ProductEndBasis | None = None
     end_values: set[str] = set()
@@ -927,7 +1160,8 @@ def extract_kid_text(text: str, *, isin: str, source_url: str) -> ExtractedProdu
     elif host == "api.priiphub.com":
         end_values = set(
             re.findall(
-                r"\bBewertungstag \(1\) (\d{2}\.\d{2}\.\d{4}) \(endgültiger Bewertungstag\)", text
+                r"\bBewertungstag \(1\) (\d{2}\.\d{2}\.\d{4}) \(endgültiger Bewertungstag\)",
+                text,
             )
         )
         end_basis = "FINAL_VALUATION_DAY"
@@ -975,7 +1209,11 @@ def extract_kid_text(text: str, *, isin: str, source_url: str) -> ExtractedProdu
         end_values = {value.strftime("%d.%m.%Y") for value in ends}
         end_basis = "EXERCISE_PERIOD_END"
     payment, payment_basis, payment_qualifier, payment_values = _payment_date(text, host)
-    issues = list(master.issues)
+    issues = [*master.issues, *extra_issues]
+    if unicredit:
+        # The validated combined WKN / ISIN heading includes a separator that
+        # the generic colon-field extractor treats as part of the WKN.
+        issues = [issue for issue in issues if issue != "PRODUCT_DOCUMENT_WKN_INVALID"]
     for key, field, values in (
         ("UNDERLYING", "underlying_isin", underlyings),
         ("CURRENCY", "product_currency", currency_matches),
@@ -989,6 +1227,10 @@ def extract_kid_text(text: str, *, isin: str, source_url: str) -> ExtractedProdu
             field_conflicts[field] = tuple(sorted(values))
     if len(underlyings) != 1:
         issues.append("PRODUCT_DOCUMENT_UNDERLYING_AMBIGUOUS")
+        if unicredit:
+            underlying_name = None
+            underlying_currency = None
+            venues.clear()
     if maturity is not None and payment is not None and payment < maturity:
         issues.append("PRODUCT_DOCUMENT_PAYMENT_BEFORE_END")
     return ExtractedProductFacts(
@@ -1005,10 +1247,10 @@ def extract_kid_text(text: str, *, isin: str, source_url: str) -> ExtractedProdu
         payment_basis=payment_basis,
         payment_qualifier=payment_qualifier,
         display_name=master.display_name,
-        wkn=master.wkn,
+        wkn=unicredit.wkn if unicredit else master.wkn,
         issuer_name=master.issuer_name,
-        underlying_name=master.underlying_name,
-        underlying_currency=master.underlying_currency,
+        underlying_name=underlying_name,
+        underlying_currency=underlying_currency,
         option_direction=master.direction,
         strike=master.strike,
         strike_currency_code=master.strike_currency,

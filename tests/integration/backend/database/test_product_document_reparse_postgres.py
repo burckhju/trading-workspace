@@ -11,16 +11,26 @@ from datetime import UTC, date, datetime, timedelta
 from uuid import UUID, uuid4
 
 import pytest
-from tests.integration.backend.database import test_saved_quote_evidence_postgres as saved
-from tests.integration.backend.database.test_product_price_scale_evidence_postgres import engine_for
+from tests.integration.backend.database import (
+    test_saved_quote_evidence_postgres as saved,
+)
+from tests.integration.backend.database.test_product_price_scale_evidence_postgres import (
+    engine_for,
+)
 from tests.integration.backend.test_realized_gross_report_postgres import (
     DECLARATION,
     _client,
     _state,
 )
-from tests.integration.backend.test_trade_capture_safety import BASE, WORKSPACE, purchase
+from tests.integration.backend.test_trade_capture_safety import (
+    BASE,
+    WORKSPACE,
+    purchase,
+)
 from tests.integration.backend.test_usd_chf_currency_references import _migrate
-from tests.unit.backend.providers.product_review_document_fixture import synthetic_kid_pdf
+from tests.unit.backend.providers.product_review_document_fixture import (
+    synthetic_kid_pdf,
+)
 
 from app.features.product.domain.price_scale_evidence import ProductPriceScaleBinding
 from app.features.product.persistence.review_evidence import (
@@ -28,7 +38,10 @@ from app.features.product.persistence.review_evidence import (
     ProductReviewDocumentModel,
 )
 from app.features.product.service.review_acquisition import ProductReviewReadiness
-from app.features.product.service.review_evidence import BINDING, ProductReviewEvidenceReader
+from app.features.product.service.review_evidence import (
+    BINDING,
+    ProductReviewEvidenceReader,
+)
 from app.providers.product_review_documents import PARSER_VERSION
 
 quote_database = saved.quote_database
@@ -171,7 +184,9 @@ def test_readiness_reparses_saved_original_once_without_changing_budget_or_histo
                 async def read(known_at):
                     async with database.session_context() as session:
                         return await ProductReviewEvidenceReader(session).current_for_review(
-                            workspace_id=workspace, warrant_id=warrant, known_at=known_at
+                            workspace_id=workspace,
+                            warrant_id=warrant,
+                            known_at=known_at,
                         )
 
                 legacy = await read(recorded_at)
@@ -208,10 +223,16 @@ def test_readiness_reparses_saved_original_once_without_changing_budget_or_histo
                 assert old == before[DOCUMENTS][0]
                 assert old["facts"] == legacy_facts
                 assert current["revision_number"] == 2
-                assert current["parser_version"] == PARSER_VERSION == "current-product-document-v7"
+                assert current["parser_version"] == PARSER_VERSION == "current-product-document-v8"
                 assert current["id"] != old["id"]
                 assert current["recorded_at"] > old["recorded_at"]
-                changed = {"id", "revision_number", "recorded_at", "parser_version", "facts"}
+                changed = {
+                    "id",
+                    "revision_number",
+                    "recorded_at",
+                    "parser_version",
+                    "facts",
+                }
                 assert {key: value for key, value in current.items() if key not in changed} == {
                     key: value for key, value in old.items() if key not in changed
                 }
