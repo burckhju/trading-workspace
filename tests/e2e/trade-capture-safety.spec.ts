@@ -1,7 +1,10 @@
 import { randomUUID } from "node:crypto";
 import { expect, test } from "@playwright/test";
 
-test.use({ baseURL: "http://localhost:8080" });
+test.use({
+  baseURL: process.env.TRADE_E2E_UI_URL ?? "http://localhost:8080",
+  timezoneId: "Europe/Berlin",
+});
 test.skip(
   process.env.TRADE_E2E_WRITES_ALLOWED !== "1",
   "Requires an explicitly disposable test stack",
@@ -12,7 +15,7 @@ test("backdated purchase, duplicate prevention, explicit additional purchase and
   request,
 }) => {
   test.setTimeout(60_000);
-  const root = "http://127.0.0.1:8000/api/v1";
+  const root = process.env.TRADE_E2E_API_URL ?? "http://127.0.0.1:8000/api/v1";
   const productName = `Trade safety browser warrant ${randomUUID().slice(0, 8)}`;
   const issuer = await request.post(`${root}/market-reference-data/issuers`, {
     data: {
@@ -109,17 +112,77 @@ test("backdated purchase, duplicate prevention, explicit additional purchase and
     "href",
     `/trade-management?trade_id=${tradeId}#execution-dates`,
   );
-  await existing.click();
   await page
-    .getByRole("button", { name: "Eingaben verwerfen und wechseln" })
+    .getByRole("button", { name: "Eingaben zum Nachkauf mitnehmen" })
     .click();
   await expect(
     page.getByRole("heading", { name: "Nachkauf erfassen" }),
   ).toBeVisible();
-  await page.getByLabel("Nachkaufmenge").fill("5");
-  await page.getByLabel("Nachkaufpreis").fill("2.90");
-  await page.getByLabel("Nachkaufdatum", { exact: true }).fill("2026-08-18");
+  await expect(
+    page.getByText(/Eingaben übernommen, noch nicht gebucht/),
+  ).toBeVisible();
+  await expect(page.getByLabel("Nachkaufmenge")).toHaveValue("5");
+  await expect(page.getByLabel("Nachkaufpreis")).toHaveValue("2.90");
+  await expect(page.getByLabel("Nachkaufdatum", { exact: true })).toHaveValue(
+    "2026-08-18",
+  );
+  const additionalForm = page.getByRole("form", { name: "Nachkauf erfassen" });
+  await expect(
+    additionalForm.getByLabel("Ausführungswährung (Code)"),
+  ).toHaveValue("EUR");
+  const before = await (
+    await request.get(`${root}/trade-position/trades/${tradeId}/position`)
+  ).json();
+  expect(before.open_quantity).toBe(10);
+  // An unknown three-letter currency passes syntax checks but is rejected by
+  // the real owner. The transaction must not change the position or lose inputs.
+  const currencyInput = additionalForm.getByLabel("Ausführungswährung (Code)");
+  await currencyInput.fill("ZZQ");
+  const rejected = page.waitForResponse(
+    (r) =>
+      r.request().method() === "POST" &&
+      r.url().endsWith(`/trades/${tradeId}/purchases`),
+  );
+  await additionalForm
+    .getByRole("button", { name: "Nachkauf speichern" })
+    .click();
+  const rejection = await rejected;
+  expect(rejection.status()).toBe(422);
+  expect((await rejection.json()).code).toBe("CURRENCY_NOT_FOUND");
+  await expect(currencyInput).toBeFocused();
+  await expect(additionalForm.getByRole("alert")).toContainText(
+    "Währungskatalog",
+  );
+  await expect(currencyInput).toHaveValue("ZZQ");
+  await expect(additionalForm.getByLabel("Nachkaufmenge")).toHaveValue("5");
+  await expect(additionalForm.getByLabel("Nachkaufpreis")).toHaveValue("2.90");
+  await expect(
+    additionalForm.getByLabel("Nachkaufdatum", { exact: true }),
+  ).toHaveValue("2026-08-18");
+  const afterRejected = await (
+    await request.get(`${root}/trade-position/trades/${tradeId}/position`)
+  ).json();
+  expect(afterRejected).toEqual(before);
+  await currencyInput.fill("EUR");
+  const additional = page.waitForRequest(
+    (r) =>
+      r.method() === "POST" && r.url().endsWith(`/trades/${tradeId}/purchases`),
+  );
   await page.getByRole("button", { name: "Nachkauf speichern" }).click();
+  const correctedRequest = (await additional).postDataJSON();
+  expect(correctedRequest.request_id).not.toBe(
+    rejection.request().postDataJSON().request_id,
+  );
+  expect(correctedRequest).toMatchObject({
+    quantity: 5,
+    price_per_unit: "2.90",
+    executed_on: "2026-08-18",
+    currency_confirmation: {
+      currency_code: "EUR",
+      source: "USER_CONFIRMED",
+      note: null,
+    },
+  });
   await expect(
     page.getByText("Nachkauf beim bestehenden Trade erfasst."),
   ).toBeVisible();
@@ -129,7 +192,7 @@ test("backdated purchase, duplicate prevention, explicit additional purchase and
   expect(position.open_quantity).toBe(15);
   expect(position.opened_on).toBe("2026-08-17");
   await expect(page.getByLabel("Verkaufsdatum", { exact: true })).toBeVisible();
-  // (10 × 0.55 + 5 × 2.90) / 15 = 4/3. Neither successful BUY declares a currency.
+  // (10 × 0.55 + 5 × 2.90) / 15 = 4/3. The first BUY still lacks currency; the later BUY retains its explicitly entered EUR.
   await page
     .getByRole("navigation", { name: "Hauptnavigation", exact: true })
     .getByRole("link", { name: "Depot", exact: true })

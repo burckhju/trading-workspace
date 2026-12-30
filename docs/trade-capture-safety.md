@@ -7,8 +7,19 @@ There may be **at most one non-cancelled open trade per workspace and warrant id
 a new initial purchase from a selection, external capture or the existing learning
 handoff fails with `409 OPEN_TRADE_EXISTS`. The purchase form links to the existing
 trade; further real purchases are explicitly recorded in **Nachkauf erfassen** there.
-No request is automatically converted into a subsequent purchase. After a full sale
-or cancellation, a deliberately new capture may open a new trade.
+No request is automatically converted into a subsequent purchase. An explicitly
+rejected direct external BUY can transfer its unbooked inputs via **Eingaben zum
+Nachkauf mitnehmen**: the UI re-reads the exact open trade and product, preserves
+quantity, decimal price, confirmed time precision and any explicitly stated currency
+and note, and opens the existing trade's editable additional-purchase form. Only
+an opaque one-use token is in the route state; no extra persistent booking draft is
+created. Missing, mismatched or expired context cannot populate another trade.
+Document-derived currency is resolved again in the existing trade context, never
+converted into a user declaration. The user must check the existing bookings and
+explicitly save; the original rejected initial request is not replayed as a new
+execution. The additional endpoint has its own idempotency scope. Ordinary navigation
+away still protects dirty inputs. After a full sale or cancellation, a deliberately
+new capture may open a new trade.
 
 The initial guard takes `FOR NO KEY UPDATE` on the workspace's warrant row.
 This lock serializes creators but is compatible with foreign-key `KEY SHARE` locks

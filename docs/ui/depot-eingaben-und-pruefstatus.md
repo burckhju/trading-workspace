@@ -77,3 +77,20 @@ Die erste Kennung wird einmal erfasst. Eine bereits gebundene Planversion benöt
 - Die Browserfälle in `tests/e2e` prüfen unter anderem beide Kennungseinstiege, Planübergabe, Währungsübernahme, Korrekturen, Teilverkauf, fehlende und alte Kurse, mehrere Plätze, Rücksprung und schmale Bildschirme. PostgreSQL-Tests prüfen die Zuordnung von Belegen, Planversionen, Terminereignissen und historischen Zustellfehlern. Unit-Tests prüfen zusätzlich Kurswechsel, Ablaufzeiten und falsche Zuordnungen.
 - Die 2027-Kalenderdaten und die erste Kursbeschaffung nach Einrichtung verbleiben in #419 und #420. Nach deren Integration sind die kombinierten Abläufe erneut zu prüfen. Bei großen Beständen sollte die Lesezeit mit vielen unterschiedlichen Dokumenten gemessen werden.
 - Nach Freigabe mit dem echten Bestand nur lesend nachprüfen, wie viele Regeln einen qualifizierten Geldkurs haben und wie viele persönliche Aufgaben verbleiben. Das Umgruppieren verbessert die Lesbarkeit, schafft aber keine fehlenden Geldkurse. Keine Aussage über eine bereits installierte Änderung.
+
+### Nachtrag: Bereits vorhandener offener Trade
+
+Bei einem ausdrücklich abgelehnten Direktkauf (`409 OPEN_TRADE_EXISTS`) bleiben die
+Eingaben stehen. **Eingaben zum Nachkauf mitnehmen** liest den betroffenen offenen
+Trade erneut, überprüft die genaue Produktidentität und öffnet die vorhandene
+Nachkauferfassung mit Menge, Preis, Datum/Uhrzeit und der ausdrücklich eingegebenen
+Ausführungswährung. Es wird dabei nichts gebucht. Die vorhandenen Buchungen und der
+Beleg sind vor **Nachkauf speichern** zu prüfen; der normale Schutz vor doppelter
+Buchung bleibt erhalten. Eine aus einem Beleg ermittelte Währung wird erneut aus
+dem belegten Kontext gelesen, statt sie in eine manuelle Bestätigung umzuwandeln.
+Bei einer unlesbaren, geschlossenen oder fremden Position im Vorabgleich bleibt
+die ursprüngliche Eingabe erhalten. Die Übergabe ist nur einmalig im Arbeitsspeicher
+verfügbar; eine vollständige Seitenneuladung stellt sie nicht wieder her.
+
+Die bereits vorhandene Anzeige des Ø-Einstands (einschließlich 4/3, Null und
+fehlendem Wert) und deren Betragsberechnung werden nicht geändert.

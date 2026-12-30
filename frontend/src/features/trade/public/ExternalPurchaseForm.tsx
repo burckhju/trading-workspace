@@ -2,7 +2,7 @@ import { useCaptureValidation } from '../services/useCaptureValidation';
 import { describeFormError } from '../../../shared/notices/formError';
 import { ActionFeedback } from '../../../shared/notices/ActionFeedback';
 import { useCallback, useEffect, useRef, useState } from 'react';
-import { Link } from 'react-router-dom';
+import { Link, useNavigate } from 'react-router-dom';
 
 import { PendingNavigationGuard } from '../../../components/PendingNavigationGuard';
 import { marketApiClient, MarketApiError } from '../../market';
@@ -16,6 +16,8 @@ import { InitialPurchaseCurrencyField } from '../components/InitialPurchaseCurre
 import { useInitialPurchaseCurrency } from '../services/useInitialPurchaseCurrency';
 import { ExecutionDateInput } from '../components/ExecutionDateInput';
 import { captureRequest, executionTime, finishCapture } from '../services/capture';
+import { executionQuantity } from '../services/executionAmountCorrection';
+import { stagePurchaseDraft, consumePurchaseDraft } from '../services/purchaseDraftHandoff';
 import { tradeManagementApiClient } from '../services/client';
 import type { ExternalPurchaseRequest, InitialPurchaseResponse } from '../types/api';
 
@@ -36,6 +38,7 @@ export function ExternalPurchaseForm({ productId }: { productId: string }) {
 }
 
 function PurchaseContext({ productId }: { productId: string }) {
+  const navigate = useNavigate();
   const [read, setRead] = useState<ProductRead | null>(null);
   const [readError, setReadError] = useState('');
   const [revision, setRevision] = useState(0);
@@ -56,6 +59,7 @@ function PurchaseContext({ productId }: { productId: string }) {
     setExistingTradeId(null);
   });
   const [busy, setBusy] = useState(false);
+  const [checkingHandoff, setCheckingHandoff] = useState(false);
   const [uncertain, setUncertain] = useState(false);
   const [message, setMessage] = useState('');
   const [existingTradeId, setExistingTradeId] = useState<string | null>(null);
@@ -64,8 +68,9 @@ function PurchaseContext({ productId }: { productId: string }) {
   const lock = useRef(false);
   const pending = useRef<ExternalPurchaseRequest | null>(null);
   const dirty = useRef(false);
+  const handingOff = useRef(false);
   dirty.current = !receipt && Boolean(quantity || price || date || time || currency.hasUserEdits);
-  const shouldBlock = useCallback(() => dirty.current || lock.current, []);
+  const shouldBlock = useCallback(() => !handingOff.current && (dirty.current || lock.current), []);
 
   useEffect(() => {
     active.current = true;
@@ -181,6 +186,85 @@ function PurchaseContext({ productId }: { productId: string }) {
     }
   }
 
+  async function handOffToAdditionalPurchase() {
+    const request = pending.current;
+    if (
+      !existingTradeId ||
+      !request ||
+      request.product_id !== productId ||
+      lock.current ||
+      uncertain
+    )
+      return;
+    // The conflict is not permission to book another BUY. First read the owner
+    // again, retain the form on failure, then open the existing trade with an
+    // explicitly transferable, still unbooked draft.
+    lock.current = true;
+    setCheckingHandoff(true);
+    let token: string | null = null;
+    try {
+      const [trade, position] = await Promise.all([
+        tradeManagementApiClient.trade(encodeURIComponent(existingTradeId)),
+        tradeManagementApiClient.position(encodeURIComponent(existingTradeId)),
+      ]);
+      if (!active.current) return;
+      if (
+        trade.id !== existingTradeId ||
+        trade.product_id !== productId ||
+        trade.cancelled_at ||
+        position.trade_id !== existingTradeId ||
+        position.product_id !== productId ||
+        position.is_closed !== false ||
+        !Number.isInteger(position.open_quantity) ||
+        position.open_quantity <= 0
+      )
+        throw new Error(
+          'Der bestätigte Trade ist nicht mehr offen oder gehört nicht zum Optionsschein.',
+        );
+      const submittedTime = executionTime(date, time);
+      if (
+        (submittedTime.executed_at ?? null) !== (request.executed_at ?? null) ||
+        (submittedTime.executed_on ?? null) !== (request.executed_on ?? null) ||
+        (submittedTime.execution_timezone ?? null) !== (request.execution_timezone ?? null) ||
+        executionQuantity(quantity) !== request.quantity ||
+        price.trim().replace(',', '.') !== request.price_per_unit ||
+        JSON.stringify(currency.declaration().currency_confirmation ?? null) !==
+          JSON.stringify(request.currency_confirmation ?? null)
+      )
+        throw new Error('Die Ausführungsdaten wurden geändert. Bitte den Kauf erneut prüfen.');
+      // A document-derived currency was not a manual declaration. Keep that
+      // distinction: the existing trade reads its own currency evidence afresh.
+      token = stagePurchaseDraft(existingTradeId, productId, {
+        quantity: String(request.quantity),
+        price: request.price_per_unit,
+        date,
+        time,
+        currency: {
+          code: request.currency_confirmation?.currency_code ?? '',
+          note: request.currency_confirmation?.note ?? '',
+        },
+      });
+      handingOff.current = true;
+      await navigate(
+        `/trade-management?trade_id=${encodeURIComponent(existingTradeId)}#additional-purchase`,
+        {
+          state: { purchaseDraftToken: token },
+        },
+      );
+    } catch (error) {
+      consumePurchaseDraft(token);
+      if (active.current) {
+        setMessage(
+          `Nachkauf nicht übernommen. Die Eingaben bleiben erhalten. ${describeFormError(error instanceof Error ? error : new Error('Trade nicht lesbar.'))}`,
+        );
+      }
+    } finally {
+      lock.current = false;
+      handingOff.current = false;
+      if (active.current) setCheckingHandoff(false);
+    }
+  }
+
   async function submit() {
     if (uncertain || lock.current || receipt) return;
     const problem = validation.validate({
@@ -227,7 +311,7 @@ function PurchaseContext({ productId }: { productId: string }) {
       {readError && <p role="alert">{readError}</p>}
       <button
         type="button"
-        disabled={loading || busy}
+        disabled={loading || busy || checkingHandoff}
         onClick={() => setRevision((value) => value + 1)}
         className="rounded border px-3 py-2 text-sm"
       >
@@ -310,7 +394,7 @@ function PurchaseContext({ productId }: { productId: string }) {
               }}
             >
               <fieldset
-                disabled={busy || uncertain || loading || Boolean(readError)}
+                disabled={busy || checkingHandoff || uncertain || loading || Boolean(readError)}
                 className="space-y-4"
               >
                 <ExecutionDateInput
@@ -352,9 +436,9 @@ function PurchaseContext({ productId }: { productId: string }) {
                 <InitialPurchaseCurrencyField
                   validation={validation}
                   currency={currency}
-                  disabled={busy || uncertain}
+                  disabled={busy || checkingHandoff || uncertain}
                 />
-                <button disabled={busy} className="rounded bg-sky-800 px-4 py-2">
+                <button disabled={busy || checkingHandoff} className="rounded bg-sky-800 px-4 py-2">
                   {busy ? 'Kauf wird gespeichert …' : 'Externen Kauf bestätigen und buchen'}
                 </button>
               </fieldset>
@@ -362,12 +446,26 @@ function PurchaseContext({ productId }: { productId: string }) {
           )}
           {message && <ActionFeedback message={message} kind="error" {...validation.feedback} />}
           {existingTradeId && (
-            <Link
-              to={`/trade-management?trade_id=${encodeURIComponent(existingTradeId)}#execution-dates`}
-              className="block text-sky-200 underline"
-            >
-              Bestehende Buchungen prüfen und bei Bedarf Nachkauf erfassen
-            </Link>
+            <div className="space-y-2">
+              <button
+                type="button"
+                disabled={busy || checkingHandoff || uncertain || loading || Boolean(readError)}
+                onClick={() => void handOffToAdditionalPurchase()}
+                className="rounded border border-sky-700 px-3 py-2"
+              >
+                {checkingHandoff ? 'Vorhandenen Trade prüfen …' : 'Eingaben zum Nachkauf mitnehmen'}
+              </button>
+              <p className="text-sm text-slate-400">
+                Prüfe bereits vorhandene Buchungen und bestätige den Nachkauf nur, wenn er
+                tatsächlich neu ist. Beim Wechsel wird noch nichts gespeichert.
+              </p>
+              <Link
+                to={`/trade-management?trade_id=${encodeURIComponent(existingTradeId)}#execution-dates`}
+                className="block text-sky-200 underline"
+              >
+                Bestehende Buchungen prüfen und bei Bedarf Nachkauf erfassen
+              </Link>
+            </div>
           )}
           {uncertain && pending.current && (
             <button
