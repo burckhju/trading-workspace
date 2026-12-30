@@ -4,6 +4,7 @@ import { environment } from '../../../services/environment';
 import { requestJson } from '../../market/services/http';
 import { quoteSourceReason } from '../services/quoteSourceReasons';
 import { QuoteCoveragePanel } from './QuoteCoveragePanel';
+import { LeewayClosePanel } from './LeewayClosePanel';
 
 type RefreshCheck = {
   kind: 'JOB' | 'SOURCE';
@@ -863,6 +864,7 @@ export function MarketDataRefreshPanel() {
           </ul>
         </div>
       )}
+      <LeewayClosePanel />
     </details>
   );
 }
