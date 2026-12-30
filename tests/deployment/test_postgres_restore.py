@@ -277,6 +277,12 @@ async def resume(url, scope, payload, request, quote, before):
         assert changed == {"notifications", "notification_delivery_attempts"}
 
 
+async def assert_source_unchanged(url, before):
+    # A target restore and resumed work must not change the backup source.
+    async with _client(url) as (_, database):
+        assert await _state(database.engine) == before
+
+
 def backup(checkout):
     # Exercise the production shell's actual backup ordering and redirections.
     # Its Docker fixture handles all container calls except these two PG tools.
@@ -375,6 +381,7 @@ def test_complete_restore_and_restart(cluster, migration_checkout, tmp_path):
     run("pg_ctl", "-w", "-m", "fast", "-l", tmp_path / "server.log", "restart")
     startup(target)
     asyncio.run(resume(target, *facts))
+    asyncio.run(assert_source_unchanged(source, facts[-1]))
     sql(TARGET, "INSERT INTO alembic_version VALUES ('synthetic_mixed_revision')")
     with pytest.raises(RuntimeError, match="Database schema mismatch"):
         startup(target)

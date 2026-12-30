@@ -12,6 +12,7 @@ on:
       - 'backend/**'
       - 'tests/unit/backend/**'
       - 'tests/integration/backend/**'
+      - 'tests/deployment/**'
       - '.github/workflows/backend.yml'
 
 permissions:
@@ -107,6 +108,64 @@ jobs:
           name: backend-coverage
           path: backend/coverage.xml
           if-no-files-found: error
+
+  postgres-restore:
+    name: Backend / isolated PostgreSQL 17 restore
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-python@v5
+        with:
+          python-version-file: backend/.python-version
+          cache: pip
+          cache-dependency-path: |
+            backend/requirements.txt
+            backend/requirements-dev.txt
+      - name: Install backend test dependencies
+        run: python -m pip install --requirement backend/requirements-dev.txt
+      - name: Install PostgreSQL 17 server and client tools
+        # The runner ships PostgreSQL 16. Use the signed PGDG repository
+        # (https://www.postgresql.org/download/linux/ubuntu/) only on this runner.
+        run: |
+          sudo install -d /usr/share/keyrings
+          curl --fail --silent --show-error --location https://www.postgresql.org/media/keys/ACCC4CF8.asc | sudo tee /usr/share/keyrings/tw-pgdg.asc > /dev/null
+          key="$(gpg --batch --show-keys --with-colons /usr/share/keyrings/tw-pgdg.asc | awk -F: '$1 == "fpr" { print $10; exit }')"
+          test "$key" = B97B0AFCAA1A47F044F244A07FCC7D46ACCC4CF8
+          echo 'deb [signed-by=/usr/share/keyrings/tw-pgdg.asc] https://apt.postgresql.org/pub/repos/apt noble-pgdg main' | sudo tee /etc/apt/sources.list.d/tw-pgdg.list
+          sudo sed -i 's|http://azure.archive.ubuntu.com/ubuntu|https://archive.ubuntu.com/ubuntu|g' /etc/apt/sources.list.d/ubuntu.sources
+          sudo apt-get update
+          sudo apt-get install -y --no-install-recommends postgresql-17 postgresql-client-17
+          echo /usr/lib/postgresql/17/bin >> "$GITHUB_PATH"
+      - name: Qualify restore test formatting and lint
+        run: |
+          ruff check tests/deployment/test_postgres_restore.py
+          black --check --config backend/pyproject.toml tests/deployment/test_postgres_restore.py
+      - name: Run the real synthetic backup, restore and restart drill
+        env:
+          PYTHONPATH: ${{ github.workspace }}/backend:${{ github.workspace }}
+        run: |
+          # No shared service URL or credential. The test starts its own
+          # non-root, randomized loopback cluster and forbids provider HTTP.
+          test "$(id -u)" -ne 0
+          initdb --version
+          test_dir="$(mktemp -d "$RUNNER_TEMP/tw-restore-XXXXXX")"
+          python -m pytest -c backend/pyproject.toml -q -s --basetemp "$test_dir/pytest" \
+            --junitxml="$test_dir/result.xml" tests/deployment/test_postgres_restore.py
+          python - "$test_dir/result.xml" <<'PY'
+          import sys
+          import xml.etree.ElementTree as ET
+
+          cases = list(ET.parse(sys.argv[1]).iter("testcase"))
+          assert [case.get("name") for case in cases] == ["test_complete_restore_and_restart"]
+          assert not any(
+              child.tag in {"failure", "error", "skipped"}
+              for case in cases
+              for child in case
+          ), "Restore drill did not pass"
+          PY
 
   image-permissions:
     name: Backend / restrictive-umask image

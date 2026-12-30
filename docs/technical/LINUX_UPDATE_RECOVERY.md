@@ -183,6 +183,13 @@ python -m pytest -c backend/pyproject.toml -q \
   tests/integration/backend/test_application.py
 ```
 
+Die Backend-CI enthält dafür einen eigenen Job mit PostgreSQL 17 auf einem
+frischen Ubuntu-Runner. Er verwendet weder die Datenbank des normalen Backend-
+Tests noch einen Nutzerbestand. Python und PostgreSQL laufen für die Probe
+unprivilegiert. Ein übersprungener Restore-Test gilt nicht als bestanden.
+Der Job prüft außerdem nach dem wiederaufgenommenen Zielbetrieb, dass auch
+alle Zeilen der Sicherungsquelle weiterhin identisch sind.
+
 Der [PostgreSQL-Test](../../tests/deployment/test_postgres_restore.py)
 verwirft geerbte Datenbank- und Anwendungseinstellungen. Er erzeugt einen
 eigenen Cluster auf einer freien Loopback-Adresse mit zufälliger Rolle und
@@ -226,7 +233,10 @@ UUIDs und Zeitstempel ändern sich pro Durchlauf. Deshalb wird jeweils
 gegen die eigene Sicherung geprüft. Der lokale kombinierte Prüfstand
 enthielt die geplante Version 1.5.87. Daraus folgt keine Tag-, Container-
 oder PC-Freigabe. Prozesslokale Anbieterbudgets und Caches werden durch
-einen Datenbank-Reset oder Restore nicht rekonstruiert.
+einen Datenbank-Reset oder Restore nicht rekonstruiert. Für spätere Migrationen
+mit neuen Zustell- oder Reaktionsdaten genügt es nicht, leere Tabellen zu
+vergleichen: Die Probe muss die neuen Datensätze gezielt anlegen und ihr
+Verhalten nach dem Neustart nachweisen.
 
 ### Abbruchgrenzen im verwalteten Update
 
