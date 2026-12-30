@@ -136,9 +136,12 @@ Der gewünschte nächste Schritt ist die gemeinsame Abnahme mit P0 #432:
   normaler/verkürzter Schluss, Marktunterbrechung, Tagesimport ausstehend,
   Opt-out, Neustart, Zeitüberschreitung und bestätigte API-ID ohne Nutzerquittung.
 
-Der Schemaentwurf `20261230_0071` hängt in diesem eigenständigen PR am aktuell
-belegten Main `20261228_0069`. Vor einer gemeinsamen Freigabe mit Leeway und
-P0 müssen die Alembic-Vorgänger und die erwarteten Head-Prüfungen auf einen
-einzigen tatsächlichen Releasepfad abgeglichen werden. Eine Rückmigration
-entfernt keine vorhandenen Statusversand-Nachweise. Es ist kein Release und
-kein Live- oder Testversand erfolgt.
+Die eigenständige Migration `20261230_0071` hängt am veröffentlichten
+Vorgänger `20261228_0069` (v1.5.92). Die separate, noch nicht veröffentlichte
+Nummer 0070 anderer Entwürfe gehört nicht zu diesem Release. Der Release hat
+genau einen Head; kein zusätzliches Schema und keine Leeway-Abhängigkeit.
+P0 und etwaige weitere Provider-Entwürfe sind erst danach auf den tatsächlichen
+veröffentlichten Head umzubinden. Vor einer Rückmigration mit bereits
+gespeicherten Statusversand-Nachweisen zuerst den Tagesstatus deaktivieren,
+die Nachweise erhalten und einen Wiederherstellungspfad separat prüfen: Die
+Migration verweigert das Löschen vorhandener Versandhistorie.
