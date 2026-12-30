@@ -5,7 +5,7 @@ from datetime import datetime
 from decimal import Decimal
 from uuid import UUID
 
-from app.features.alert.domain.models import AlertSeverity, AlertStatus, AlertType
+from app.features.alert.domain.models import AlertReaction, AlertSeverity, AlertStatus, AlertType
 from app.features.notification.domain.models import (
     DeliveryStatus,
     NotificationChannel,
@@ -52,3 +52,5 @@ class AlertView:
     price_context: dict[str, str | None] | None = None
     invalidated_at: datetime | None = None
     invalidation_reason: str | None = None
+    reactions: tuple[AlertReaction, ...] | None = None
+    can_react: bool = False

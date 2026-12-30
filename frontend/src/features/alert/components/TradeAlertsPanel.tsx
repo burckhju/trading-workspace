@@ -9,6 +9,7 @@ import { riskPercent } from '../services/riskLabels';
 import { alertTypeLabel } from '../services/alertLabels';
 import { alertApiClient } from '../services/client';
 import type {
+  AlertReaction,
   AlertResponse,
   NotificationResponse,
   PositionMonitoringHealthResponse,
@@ -132,6 +133,65 @@ function invalidationExplanation(reason: string | null | undefined): string {
     return 'Die bisherige Risikokonfiguration oder Identität wurde abgelöst; deshalb ist diese Meldung ungültig.';
   }
   return 'Diese Meldung ist ungültig. Ein näherer Invalidierungsgrund ist nicht belegt.';
+}
+
+function ReactionControls({ alert }: { alert: AlertResponse }) {
+  const [receipts, setReceipts] = useState<AlertReaction[]>([]);
+  const [pending, setPending] = useState(false);
+  const [failed, setFailed] = useState(false);
+  const history = Array.from(
+    new Map([...receipts, ...(alert.reactions ?? [])].map((item) => [item.kind, item])).values(),
+  );
+  const canReact = alert.can_react === true && alert.status === 'OPEN';
+  if (!canReact && history.length === 0) return null;
+
+  async function record(kind: AlertReaction['kind']) {
+    setPending(true);
+    setFailed(false);
+    try {
+      const receipt = await alertApiClient.react(alert.trade_id, alert.id, kind);
+      setReceipts((previous) => [...previous, receipt]);
+    } catch {
+      setFailed(true);
+    } finally {
+      setPending(false);
+    }
+  }
+
+  return (
+    <div className="mt-3 space-y-2 text-sm" aria-live="polite">
+      {history.map((item) => (
+        <p key={item.kind} className="text-slate-300">
+          {item.kind === 'SEEN' ? 'Gesehen' : 'Hinweis abgelehnt'} ·{' '}
+          {formatDateTime(item.recorded_at)}
+        </p>
+      ))}
+      {canReact && (
+        <div className="flex flex-wrap gap-2">
+          {(['SEEN', 'DECLINED'] as const).map((kind) =>
+            history.some((item) => item.kind === kind) ? null : (
+              <button
+                key={kind}
+                type="button"
+                disabled={pending}
+                className="rounded-md border border-slate-600 px-3 py-1.5 hover:bg-slate-800 disabled:opacity-50"
+                onClick={() => void record(kind)}
+              >
+                {kind === 'SEEN' ? 'Als gesehen markieren' : 'Hinweis ablehnen'}
+              </button>
+            ),
+          )}
+        </div>
+      )}
+      <p className="text-xs text-slate-400">
+        Deine Rückmeldung ändert weder die Regelprüfung noch den Versand und löst keinen Verkauf
+        aus.
+      </p>
+      {failed && (
+        <p role="alert">Rückmeldung nicht bestätigt. Bitte neu laden oder erneut versuchen.</p>
+      )}
+    </div>
+  );
 }
 
 export function TradeAlertsPanel({
@@ -321,6 +381,12 @@ export function TradeAlertsPanel({
           </p>
         )}
 
+        {!loading && !error && alerts.some((item) => item.reactions === null) && (
+          <p className="mt-4 text-sm text-amber-300">
+            Die Hinweise bleiben lesbar. Persönliche Rückmeldungen sind auf diesem Datenbankstand
+            nicht verfügbar.
+          </p>
+        )}
         {!loading && !error && alerts.length > 0 && (
           <ol className="mt-4 space-y-3">
             {alerts.map((alert) => (
@@ -336,6 +402,7 @@ export function TradeAlertsPanel({
                   </span>
                 </div>
 
+                <ReactionControls alert={alert} />
                 {alert.status === 'INVALIDATED' && (
                   <div className="mt-2 text-sm text-amber-300">
                     <p>

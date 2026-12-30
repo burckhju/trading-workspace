@@ -33,7 +33,14 @@ export interface NotificationResponse {
   last_delivery: DeliveryAttemptResponse | null;
 }
 
+export interface AlertReaction {
+  kind: 'SEEN' | 'DECLINED';
+  recorded_at: string;
+}
+
 export interface AlertResponse {
+  can_react?: boolean;
+  reactions?: AlertReaction[] | null;
   price_context?: Record<string, string | null> | null;
   invalidated_at?: string | null;
   invalidation_reason?: string | null;

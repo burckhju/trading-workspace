@@ -406,6 +406,7 @@ def test_published_onboarding_upgrade_preserves_drafts_receipts_bookings_and_leg
     # The new reference-price lane must start empty, preserving all prior rows.
     expected_state["sparcero_poll_slots"] = []
     expected_state["sparcero_trade_observations"] = []
+    expected_state["alert_reactions"] = []
     expected_state["trade_plan_versions"] = [
         dict(row, stop_price_binding=None) for row in before["trade_plan_versions"]
     ]
