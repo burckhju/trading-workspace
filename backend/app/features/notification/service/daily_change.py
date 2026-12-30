@@ -71,11 +71,7 @@ def gettex_windows(as_of: datetime) -> DayWindows | None:
     local_day = as_of.astimezone(BERLIN).date()
     close = gettex_closing_file_end(as_of)
     previous = gettex_closing_file_end(datetime.combine(local_day, time.min, BERLIN))
-    if (
-        close is None
-        or previous is None
-        or close.astimezone(BERLIN).date() != local_day
-    ):
+    if close is None or previous is None or close.astimezone(BERLIN).date() != local_day:
         return None
     margin = timedelta(seconds=GETTEX_FILE_SECONDS)
     return DayWindows(
@@ -107,9 +103,7 @@ def _day_window(day: date) -> PriceWindow:
     )
 
 
-def xstu_windows(
-    as_of: datetime, days: tuple[ReviewDay, ...], *, kind: str
-) -> DayWindows | None:
+def xstu_windows(as_of: datetime, days: tuple[ReviewDay, ...], *, kind: str) -> DayWindows | None:
     if as_of.utcoffset() is None:
         return None
     today = as_of.astimezone(BERLIN).date()
@@ -159,8 +153,7 @@ def _gettex_final_file_point(
         and window.end + timedelta(seconds=GETTEX_FILE_SECONDS) <= point.retrieved_at
         and point.captured_at is not None
         and point.retrieved_at <= point.captured_at
-        and point.captured_at.astimezone(BERLIN).date()
-        == window.end.astimezone(BERLIN).date()
+        and point.captured_at.astimezone(BERLIN).date() == window.end.astimezone(BERLIN).date()
     )
 
 
@@ -240,20 +233,12 @@ def compare_daily_prices(
                 and p.quote_time_basis == "ORIGINAL_TRADE_TIME"
             ):
                 points.append(p)
-        newest = _single_latest(
-            [p for p in points if windows.current.includes(p.observed_at)]
-        )
-        if (
-            newest is not None
-            and newest.observed_at == observed
-            and newest.price == current
-        ):
+        newest = _single_latest([p for p in points if windows.current.includes(p.observed_at)])
+        if newest is not None and newest.observed_at == observed and newest.price == current:
             matching.append(
                 (
                     newest,
-                    _single_latest(
-                        [p for p in points if windows.previous.includes(p.observed_at)]
-                    ),
+                    _single_latest([p for p in points if windows.previous.includes(p.observed_at)]),
                 )
             )
     # Ambiguous history may contain multiple exact-current mappings. Don't select
@@ -325,9 +310,7 @@ async def read_daily_changes(
                         )
                     except (ValueError, TypeError, KeyError):
                         calendars[year] = None
-            days = tuple(
-                day for yearly in calendars.values() if yearly for day in yearly
-            )
+            days = tuple(day for yearly in calendars.values() if yearly for day in yearly)
             windows = xstu_windows(now, days, kind=value.reference_price_type)
         if windows is None:
             continue

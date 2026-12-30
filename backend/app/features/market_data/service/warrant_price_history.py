@@ -141,11 +141,7 @@ def _sample(row: WarrantQuoteSampleModel) -> _Observation:
         row.identity_key,
         row.warrant_listing_id,
         row.isin,
-        (
-            QUOTE.validate_python(row.payload["quote"])
-            if row.payload.get("quote")
-            else None
-        ),
+        (QUOTE.validate_python(row.payload["quote"]) if row.payload.get("quote") else None),
         _receipt(row.payload.get("retrieved_at")),
         utc(row.captured_at),
         "REQUEST_FAILED" if row.reason else row.status,
@@ -157,10 +153,7 @@ def _sample(row: WarrantQuoteSampleModel) -> _Observation:
 def _retained(row: WarrantQuoteObservationModel) -> _Observation:
     result = RESULT.validate_python(row.payload)
     quote = result.data
-    if (
-        result.provider.value != row.provider
-        or result.quality_status != QualityStatus.VALID
-    ):
+    if result.provider.value != row.provider or result.quality_status != QualityStatus.VALID:
         raise ValueError("Retained quote is not validated")
     return _Observation(
         f"retained:{row.warrant_listing_id}:{row.provider}",
@@ -231,11 +224,7 @@ def _series(
             excluded[reason] += 1
             continue
         q = item.quote
-        assert (
-            q is not None
-            and q.observed_at is not None
-            and item.retrieved_at is not None
-        )
+        assert q is not None and q.observed_at is not None and item.retrieved_at is not None
         prices: list[tuple[PriceKind, Decimal | None]] = [
             ("BID", q.bid),
             ("ASK", q.ask),
@@ -302,9 +291,7 @@ def _series(
             provider_exchange_code=key[7],
             venue_mic=key[8],
         )
-        for key, points in sorted(
-            groups.items(), key=lambda pair: tuple(map(str, pair[0]))
-        )
+        for key, points in sorted(groups.items(), key=lambda pair: tuple(map(str, pair[0])))
     )
 
 
@@ -348,8 +335,7 @@ async def read_price_series(
             select(WarrantQuoteObservationModel)
             .join(
                 WarrantListingModel,
-                WarrantListingModel.id
-                == WarrantQuoteObservationModel.warrant_listing_id,
+                WarrantListingModel.id == WarrantQuoteObservationModel.warrant_listing_id,
             )
             .where(
                 WarrantQuoteObservationModel.workspace_id == workspace_id,
@@ -375,9 +361,7 @@ async def read_price_series(
             observations.append(_retained(last))
         except (ValueError, TypeError, KeyError):
             excluded["INVALID_OBSERVATION"] += 1
-    series = _series(
-        observations, isin=warrant.isin, start=start, now=now, excluded=excluded
-    )
+    series = _series(observations, isin=warrant.isin, start=start, now=now, excluded=excluded)
     return WarrantPriceHistory(
         warrant_id,
         warrant.isin,

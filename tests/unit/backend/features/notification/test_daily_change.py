@@ -52,9 +52,7 @@ ISIN = "XX0000000001"
 LISTING = uuid4()
 
 
-def point(
-    at, price, *, storage="SAMPLE", status="TWO_SIDED_WITHIN_AGE_LIMIT", basis=None
-):
+def point(at, price, *, storage="SAMPLE", status="TWO_SIDED_WITHIN_AGE_LIMIT", basis=None):
     close = (
         TODAY.replace(minute=0) + timedelta(hours=1)
         if at == TODAY
@@ -150,9 +148,7 @@ def test_exact_early_close_pairs_positive_negative_and_zero(price, percent, delt
     assert result is not None
     assert result.percent == Decimal(percent) and result.difference == Decimal(delta)
     assert result.previous_at == PRIOR and result.current_at == TODAY
-    position = row(
-        position_id=v.position_id, product_name="SYNTHETIC", product_wkn="SYN001"
-    )
+    position = row(position_id=v.position_id, product_name="SYNTHETIC", product_wkn="SYN001")
     body = format_status_preview(
         OperationalPositionsResponse(generated_at=NOW, positions=[position]),
         {position.position_id: result},
@@ -177,22 +173,15 @@ def test_never_mix_route_kind_currency_or_listing(changes):
     windows = gettex_windows(NOW)
     assert windows is not None
     assert (
-        compare_daily_prices(
-            value(), history(replace(series(), **changes)), windows, NOW
-        )
-        is None
+        compare_daily_prices(value(), history(replace(series(), **changes)), windows, NOW) is None
     )
 
 
-@pytest.mark.parametrize(
-    "prior_at", [PRIOR - timedelta(days=1), PRIOR - timedelta(hours=2), TODAY]
-)
+@pytest.mark.parametrize("prior_at", [PRIOR - timedelta(days=1), PRIOR - timedelta(hours=2), TODAY])
 def test_no_stale_prior_day_or_wrong_close_window(prior_at):
     windows = gettex_windows(NOW)
     assert windows is not None
-    incomplete = replace(
-        series(), points=(point(prior_at, "1.00"), point(TODAY, "1.25"))
-    )
+    incomplete = replace(series(), points=(point(prior_at, "1.00"), point(TODAY, "1.25")))
     assert compare_daily_prices(value(), history(incomplete), windows, NOW) is None
 
 
@@ -223,9 +212,7 @@ def test_retained_only_old_or_ambiguous_evidence_is_not_new_price():
         is None
     )
     assert (
-        compare_daily_prices(
-            value(), replace(history(series()), truncated=True), windows, NOW
-        )
+        compare_daily_prices(value(), replace(history(series()), truncated=True), windows, NOW)
         is None
     )
 
@@ -263,24 +250,17 @@ def test_xstu_trade_pair_needs_both_session_dates_and_same_kind_and_original_tim
     result = compare_daily_prices(v, history(s), wins, NOW)
     assert result is not None and result.label == "letzter gespeicherter Umsatz"
     assert (
-        compare_daily_prices(
-            v, history(replace(s, price_kind="PREVIOUS_CLOSE")), wins, NOW
-        )
-        is None
+        compare_daily_prices(v, history(replace(s, price_kind="PREVIOUS_CLOSE")), wins, NOW) is None
     )
     assert xstu_windows(NOW, days[1:], kind="LAST_TRADE") is None
     assert (
-        xstu_windows(
-            NOW, (ReviewDay(date(2026, 12, 29), "UNKNOWN"), days[1]), kind="LAST_TRADE"
-        )
+        xstu_windows(NOW, (ReviewDay(date(2026, 12, 29), "UNKNOWN"), days[1]), kind="LAST_TRADE")
         is None
     )
 
 
 def test_chunking_has_utf16_boundaries_and_no_missing_position_rows():
-    text = "\n".join(
-        f"{i}. " + "🚀" * 45 + " Tagesänderung nicht belegbar" for i in range(120)
-    )
+    text = "\n".join(f"{i}. " + "🚀" * 45 + " Tagesänderung nicht belegbar" for i in range(120))
     parts = telegram_chunks(text)
     assert len(parts) > 1
     assert all(len(part.encode("utf-16-le")) // 2 <= 4096 for part in parts)
@@ -337,9 +317,7 @@ async def test_real_native_final_file_to_sample_and_end_of_day_digest(monkeypatc
             settings=GettexDelayedSettings(enabled=True, private_use_confirmed=True),
             client=client,
         )
-        monkeypatch.setattr(
-            adapter, "_resolve_identity", AsyncMock(return_value=identity)
-        )
+        monkeypatch.setattr(adapter, "_resolve_identity", AsyncMock(return_value=identity))
         monkeypatch.setattr(adapter, "_tracked_isins", AsyncMock(return_value={ISIN}))
         for close in closes:
             clock[0] = close + timedelta(minutes=15)
@@ -399,9 +377,7 @@ async def test_real_native_final_file_to_sample_and_end_of_day_digest(monkeypatc
     assert change is not None and change.percent == Decimal("25.00")
     assert change.current_at == closes[1] - timedelta(seconds=1)
     assert change.previous_at == closes[0] - timedelta(seconds=1)
-    position = row(
-        position_id=v.position_id, product_name="SYNTHETIC", product_wkn="SYN001"
-    )
+    position = row(position_id=v.position_id, product_name="SYNTHETIC", product_wkn="SYN001")
     status = OperationalPositionsResponse(generated_at=NOW, positions=[position])
     assert "25,00" in format_status_preview(status, {position.position_id: change})
     # Losing genuine persisted proof must fail closed even when quote, original
@@ -434,9 +410,7 @@ def test_stale_final_sample_requires_exact_positive_two_sided_file_proof(defect)
     elif defect == "no_file":
         current = replace(current, source_file_evidence=None)
     else:
-        current = replace(
-            current, retrieved_at=current.retrieved_at + timedelta(seconds=1)
-        )
+        current = replace(current, retrieved_at=current.retrieved_at + timedelta(seconds=1))
     windows = gettex_windows(NOW)
     assert windows is not None
     assert (

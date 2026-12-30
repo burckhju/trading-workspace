@@ -52,9 +52,7 @@ from app.tools.confirm_warrant_rules import apply_plan
 depot = seed_data.depot
 
 
-@pytest.mark.parametrize(
-    "observed,kind", [(".10", "STOP_REACHED"), ("3.00", "TARGET_REACHED")]
-)
+@pytest.mark.parametrize("observed,kind", [(".10", "STOP_REACHED"), ("3.00", "TARGET_REACHED")])
 async def test_warrant_names_survive_persistence_retry_and_do_not_mix_products(
     depot, observed, kind
 ):
@@ -83,9 +81,7 @@ async def test_warrant_names_survive_persistence_retry_and_do_not_mix_products(
             session, for_rule_evaluation=True, workspace_id=depot.workspace
         )
         subjects = [r.subject for r in await reader.list_resolutions()]
-        assert (
-            len(subjects) == 2
-        )  # Neither the foreign workspace nor the closed position.
+        assert len(subjects) == 2  # Neither the foreign workspace nor the closed position.
         for index, subject in enumerate(subjects):
             await session.execute(
                 update(WarrantModel)
@@ -145,9 +141,7 @@ async def test_warrant_names_survive_persistence_retry_and_do_not_mix_products(
         notifications = list(
             await session.scalars(
                 select(NotificationModel).where(
-                    NotificationModel.alert_id.in_(
-                        [c.alert.id for c in result.created_alerts]
-                    )
+                    NotificationModel.alert_id.in_([c.alert.id for c in result.created_alerts])
                 )
             )
         )
@@ -172,15 +166,11 @@ async def test_warrant_names_survive_persistence_retry_and_do_not_mix_products(
         assert "parse_mode" not in payload
         if len(sent) == 1:
             return httpx.Response(503)
-        return httpx.Response(
-            200, json={"ok": True, "result": {"message_id": len(sent)}}
-        )
+        return httpx.Response(200, json={"ok": True, "result": {"message_id": len(sent)}})
 
     async with httpx.AsyncClient(transport=httpx.MockTransport(handler)) as client:
         adapter = TelegramDeliveryAdapter(
-            config=TelegramDeliveryConfig(
-                bot_token=SecretStr("synthetic-token"), chat_id="test"
-            ),
+            config=TelegramDeliveryConfig(bot_token=SecretStr("synthetic-token"), chat_id="test"),
             client=client,
         )
         delivery = DurableNotificationDeliveryService(
@@ -192,17 +182,11 @@ async def test_warrant_names_survive_persistence_retry_and_do_not_mix_products(
         first = result.created_alerts[0]
         notification_id = by_alert[first.alert.id].id
         assert (await delivery.deliver(notification_id)).status is DeliveryStatus.FAILED
-        await runtime._create_notification(
-            replace(first, warrant_name="SYNTHETIC Renamed")
-        )
-        assert (
-            await delivery.deliver(notification_id)
-        ).status is DeliveryStatus.DELIVERED
+        await runtime._create_notification(replace(first, warrant_name="SYNTHETIC Renamed"))
+        assert (await delivery.deliver(notification_id)).status is DeliveryStatus.DELIVERED
         assert sent[0] == sent[1] == by_alert[first.alert.id].body
         assert "Renamed" not in sent[1]
-        assert (
-            await delivery.deliver(notification_id)
-        ).status is DeliveryStatus.DELIVERED
+        assert (await delivery.deliver(notification_id)).status is DeliveryStatus.DELIVERED
         assert len(sent) == 2  # Delivered outbox item is not sent again.
         other = result.created_alerts[1]
         assert (
