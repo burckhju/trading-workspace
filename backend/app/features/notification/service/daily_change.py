@@ -23,11 +23,15 @@ from app.features.market_data.service.warrant_price_history import (
     include_sparcero_history,
     read_price_series,
 )
-from app.features.position_monitoring.service.product_valuation import ProductPositionValuation
+from app.features.position_monitoring.service.product_valuation import (
+    ProductPositionValuation,
+)
 
 if TYPE_CHECKING:
     from app.features.operational_workspace.api.dtos import OperationalPositionsResponse
-    from app.features.position_monitoring.service.rule_prices import CycleProductValuations
+    from app.features.position_monitoring.service.rule_prices import (
+        CycleProductValuations,
+    )
 
 BERLIN = ZoneInfo("Europe/Berlin")
 
@@ -67,7 +71,11 @@ def gettex_windows(as_of: datetime) -> DayWindows | None:
     local_day = as_of.astimezone(BERLIN).date()
     close = gettex_closing_file_end(as_of)
     previous = gettex_closing_file_end(datetime.combine(local_day, time.min, BERLIN))
-    if close is None or previous is None or close.astimezone(BERLIN).date() != local_day:
+    if (
+        close is None
+        or previous is None
+        or close.astimezone(BERLIN).date() != local_day
+    ):
         return None
     margin = timedelta(seconds=GETTEX_FILE_SECONDS)
     return DayWindows(
@@ -99,7 +107,9 @@ def _day_window(day: date) -> PriceWindow:
     )
 
 
-def xstu_windows(as_of: datetime, days: tuple[ReviewDay, ...], *, kind: str) -> DayWindows | None:
+def xstu_windows(
+    as_of: datetime, days: tuple[ReviewDay, ...], *, kind: str
+) -> DayWindows | None:
     if as_of.utcoffset() is None:
         return None
     today = as_of.astimezone(BERLIN).date()
@@ -121,6 +131,37 @@ def _single_latest(points: list[HistoricalPricePoint]) -> HistoricalPricePoint |
     latest = max(p.observed_at for p in points)
     candidates = [p for p in points if p.observed_at == latest]
     return candidates[0] if len({p.price for p in candidates}) == 1 else None
+
+
+def _gettex_final_file_point(
+    point: HistoricalPricePoint,
+    window: PriceWindow,
+    *,
+    venue_mic: str,
+    wkn: str | None,
+) -> bool:
+    evidence = point.source_file_evidence
+    # The closing file arrives after the delayed window; the last quote may
+    # correctly be STALE for Stop/Ziel (e.g. 901s). Only this retrospective
+    # comparison can use the checked final-file evidence.
+    expected_name = f"pretrade.{window.end:%Y%m%d.%H.%M}.{venue_mic.lower()}.csv.gz"
+    return (
+        point.status in {"TWO_SIDED_WITHIN_AGE_LIMIT", "STALE"}
+        and point.verified_two_sided
+        and point.quote_wkn == wkn
+        and window.includes(point.observed_at)
+        and evidence is not None
+        and evidence.file_name == expected_name
+        and evidence.window_start == window.start
+        and evidence.window_end == window.end
+        and evidence.instrument_result == "QUOTE_FOUND"
+        and evidence.scan_completed_at == point.retrieved_at
+        and window.end + timedelta(seconds=GETTEX_FILE_SECONDS) <= point.retrieved_at
+        and point.captured_at is not None
+        and point.retrieved_at <= point.captured_at
+        and point.captured_at.astimezone(BERLIN).date()
+        == window.end.astimezone(BERLIN).date()
+    )
 
 
 def compare_daily_prices(
@@ -181,7 +222,16 @@ def compare_daily_prices(
                 series.provider == "GETTEX_DELAYED"
                 and series.price_kind == "BID"
                 and series.venue_mic in {"MUND", "MUNC"}
-                and p.status == "TWO_SIDED_WITHIN_AGE_LIMIT"
+                and series.source_mode == "OFFICIAL_DELAYED_PRETRADE"
+                and series.provider_exchange_code == series.venue_mic
+                and (
+                    _gettex_final_file_point(
+                        p, windows.current, venue_mic=series.venue_mic, wkn=value.wkn
+                    )
+                    or _gettex_final_file_point(
+                        p, windows.previous, venue_mic=series.venue_mic, wkn=value.wkn
+                    )
+                )
             ) or (
                 series.provider == "SPARCERO"
                 and series.venue_mic == "XSTU"
@@ -190,12 +240,20 @@ def compare_daily_prices(
                 and p.quote_time_basis == "ORIGINAL_TRADE_TIME"
             ):
                 points.append(p)
-        newest = _single_latest([p for p in points if windows.current.includes(p.observed_at)])
-        if newest is not None and newest.observed_at == observed and newest.price == current:
+        newest = _single_latest(
+            [p for p in points if windows.current.includes(p.observed_at)]
+        )
+        if (
+            newest is not None
+            and newest.observed_at == observed
+            and newest.price == current
+        ):
             matching.append(
                 (
                     newest,
-                    _single_latest([p for p in points if windows.previous.includes(p.observed_at)]),
+                    _single_latest(
+                        [p for p in points if windows.previous.includes(p.observed_at)]
+                    ),
                 )
             )
     # Ambiguous history may contain multiple exact-current mappings. Don't select
@@ -267,7 +325,9 @@ async def read_daily_changes(
                         )
                     except (ValueError, TypeError, KeyError):
                         calendars[year] = None
-            days = tuple(day for yearly in calendars.values() if yearly for day in yearly)
+            days = tuple(
+                day for yearly in calendars.values() if yearly for day in yearly
+            )
             windows = xstu_windows(now, days, kind=value.reference_price_type)
         if windows is None:
             continue

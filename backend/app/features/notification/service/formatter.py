@@ -116,8 +116,13 @@ def format_position_alert(
         lines.append(f"Handelstag: {_display_text(context.get('trading_date'))}")
     # This is the timestamp supplied in the saved observation, not detected_at or
     # retrieved_at. Do not call a shared quote clock an independent original BID.
+    lines.append(f"Kurszeit (Quelle): {_display_text(context.get('observed_at'))}")
+    if context.get("quote_time_text") and not context.get("observed_at"):
+        lines.append(
+            "Originale Zeitangabe (nicht qualifiziert): "
+            f"{_display_text(context.get('quote_time_text'))}"
+        )
     lines += [
-        f"Kurszeit (Quelle): {_display_text(context.get('observed_at'))}",
         _delay_text(context),
         f"Festgestellt: {alert.detected_at.isoformat()}",
         "Aktuellen Kurs in der Bank-App prüfen. Keine Orderfreigabe.",

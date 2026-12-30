@@ -68,7 +68,9 @@ def database():
 def forbid_external_calls(monkeypatch):
     async_transport = AsyncMock(side_effect=AssertionError("External HTTP forbidden"))
     sync_transport = Mock(side_effect=AssertionError("External HTTP forbidden"))
-    monkeypatch.setattr(httpx.AsyncHTTPTransport, "handle_async_request", async_transport)
+    monkeypatch.setattr(
+        httpx.AsyncHTTPTransport, "handle_async_request", async_transport
+    )
     monkeypatch.setattr(httpx.HTTPTransport, "handle_request", sync_transport)
     yield
     async_transport.assert_not_awaited()
@@ -89,7 +91,9 @@ async def make_plan(client, product, *, approved=True):
             "origin_type": "MANUAL",
             "underlying_id": product["underlying_id"],
             "warrant_id": product["id"],
-            **content("Synthetic bound purchase", Decimal("100.11"), product["underlying_id"]),
+            **content(
+                "Synthetic bound purchase", Decimal("100.11"), product["underlying_id"]
+            ),
         },
     )
     if approved:
@@ -114,14 +118,20 @@ def plan_payload(plan, product, *, currency="EUR", price="2.35"):
     return body
 
 
-def test_two_bound_warrants_capture_actual_price_currency_provenance_and_replay(database):
+def test_two_bound_warrants_capture_actual_price_currency_provenance_and_replay(
+    database,
+):
     _migrate(database, "head")
 
     async def exercise():
         async with _client(database) as (client, manager):
             product_template = await _product_payload(client)
-            venues = (await client.get("/api/v1/market-reference-data/trading-venues")).json()
-            venue_id = next(item["id"] for item in venues["items"] if item["mic"] == "XETR")
+            venues = (
+                await client.get("/api/v1/market-reference-data/trading-venues")
+            ).json()
+            venue_id = next(
+                item["id"] for item in venues["items"] if item["mic"] == "XETR"
+            )
             products, plans, payloads, captures = [], [], [], []
             for name, isin, currency, price in (
                 ("A", "DE000SYN0013", "EUR", "2.35"),
@@ -143,11 +153,15 @@ def test_two_bound_warrants_capture_actual_price_currency_provenance_and_replay(
                 plan = await make_plan(client, product)
                 products.append(product)
                 plans.append(plan)
-                payloads.append(plan_payload(plan, product, currency=currency, price=price))
+                payloads.append(
+                    plan_payload(plan, product, currency=currency, price=price)
+                )
 
                 # Persist the real quote result format, with a deliberately different
                 # market price (7.77), plan (100.11) and execution (2.35 / 3.45).
-                listing = (await client.get(f"/api/v1/warrants/{product['id']}/listings")).json()[0]
+                listing = (
+                    await client.get(f"/api/v1/warrants/{product['id']}/listings")
+                ).json()[0]
                 at = datetime.now(UTC)
                 market_quote = MarketDataResult(
                     data=WarrantQuoteSnapshot(
@@ -186,7 +200,8 @@ def test_two_bound_warrants_capture_actual_price_currency_provenance_and_replay(
             # The server rejects a different warrant even on the same underlying.
             wrong = await client.post(
                 BASE + "/purchases/from-plan",
-                json=payloads[0] | {"product_id": products[1]["id"], "request_id": str(uuid4())},
+                json=payloads[0]
+                | {"product_id": products[1]["id"], "request_id": str(uuid4())},
             )
             assert wrong.status_code == 409, wrong.text
             assert wrong.json()["code"] == "TRADE_PLAN_PRODUCT_MISMATCH"
@@ -203,7 +218,10 @@ def test_two_bound_warrants_capture_actual_price_currency_provenance_and_replay(
             assert before_capture["trades"] == before_capture["execution_records"] == []
             for plan, product, body in zip(plans, products, payloads, strict=True):
                 replies = await asyncio.gather(
-                    *[client.post(BASE + "/purchases/from-plan", json=body) for _ in range(3)]
+                    *[
+                        client.post(BASE + "/purchases/from-plan", json=body)
+                        for _ in range(3)
+                    ]
                 )
                 assert [reply.status_code for reply in replies] == [201, 201, 201], [
                     r.text for r in replies
@@ -220,10 +238,19 @@ def test_two_bound_warrants_capture_actual_price_currency_provenance_and_replay(
                 assert trade["origin"] == "WORKSPACE_PLAN"
                 assert trade["trade_plan_id"] == plan["plan"]["id"]
                 assert trade["trade_plan_version_id"] == plan["latest_version"]["id"]
-                assert trade["product_selection_id"] is trade["product_evaluation_id"] is None
+                assert (
+                    trade["product_selection_id"]
+                    is trade["product_evaluation_id"]
+                    is None
+                )
                 assert trade["product_id"] == execution["product_id"] == product["id"]
-                assert Decimal(execution["price_per_unit"]) == Decimal(body["price_per_unit"])
-                assert Decimal(position["cost_basis"]) == Decimal(body["price_per_unit"]) * 10
+                assert Decimal(execution["price_per_unit"]) == Decimal(
+                    body["price_per_unit"]
+                )
+                assert (
+                    Decimal(position["cost_basis"])
+                    == Decimal(body["price_per_unit"]) * 10
+                )
                 assert execution["executed_on"] == body["executed_on"]
                 assert (
                     execution["currency_resolution"]["currency_code"]
@@ -234,10 +261,18 @@ def test_two_bound_warrants_capture_actual_price_currency_provenance_and_replay(
 
             before_reads = await _state(manager.engine)
             assert (
-                before_reads["product_selection_runs"] == before_reads["product_selections"] == []
+                before_reads["product_selection_runs"]
+                == before_reads["product_selections"]
+                == []
             )
-            assert len(before_reads["trades"]) == len(before_reads["execution_records"]) == 2
-            assert {row["price_per_unit"] for row in before_reads["execution_records"]} == {
+            assert (
+                len(before_reads["trades"])
+                == len(before_reads["execution_records"])
+                == 2
+            )
+            assert {
+                row["price_per_unit"] for row in before_reads["execution_records"]
+            } == {
                 Decimal("2.35"),
                 Decimal("3.45"),
             }
@@ -251,25 +286,41 @@ def test_two_bound_warrants_capture_actual_price_currency_provenance_and_replay(
             )
             overview = (await client.get(PLANS)).json()
             for plan, captured in zip(plans, captures, strict=True):
-                row = next(item for item in overview if item["id"] == plan["plan"]["id"])
+                row = next(
+                    item for item in overview if item["id"] == plan["plan"]["id"]
+                )
                 assert row["execution"]["status"] == "OPEN"
-                assert row["execution"]["trades"][0]["trade_id"] == captured["trade"]["id"]
-                source = await client.get(BASE + f"/trades/{captured['trade']['id']}/sources/plan")
-                assert source.status_code == 200, source.text
-                assert source.json()["data"]["version"]["id"] == plan["latest_version"]["id"]
                 assert (
-                    source.json()["data"]["plan"]["warrant_id"] == captured["trade"]["product_id"]
+                    row["execution"]["trades"][0]["trade_id"] == captured["trade"]["id"]
+                )
+                source = await client.get(
+                    BASE + f"/trades/{captured['trade']['id']}/sources/plan"
+                )
+                assert source.status_code == 200, source.text
+                assert (
+                    source.json()["data"]["version"]["id"]
+                    == plan["latest_version"]["id"]
+                )
+                assert (
+                    source.json()["data"]["plan"]["warrant_id"]
+                    == captured["trade"]["product_id"]
                 )
             assert await _state(manager.engine) == before_reads
 
             trade_id = captures[0]["trade"]["id"]
             follow = {
                 key: value
-                for key, value in purchase(products[0]["id"], day="2026-08-18", quantity=2).items()
+                for key, value in purchase(
+                    products[0]["id"], day="2026-08-18", quantity=2
+                ).items()
                 if key != "product_id"
             }
-            additional = await post(client, BASE + f"/trades/{trade_id}/purchases", follow)
-            assert additional["execution"]["currency_resolution"]["source"] == "PRIOR_BUYS"
+            additional = await post(
+                client, BASE + f"/trades/{trade_id}/purchases", follow
+            )
+            assert (
+                additional["execution"]["currency_resolution"]["source"] == "PRIOR_BUYS"
+            )
             assert additional["execution"]["currency_confirmation"] is None
             sell = await post(
                 client,
@@ -289,8 +340,13 @@ def test_two_bound_warrants_capture_actual_price_currency_provenance_and_replay(
                 + f"/trades/{trade_id}/executions/{captures[0]['execution']['id']}/corrections",
                 correction | {"price_per_unit": "2.40", "side": "BUY"},
             )
-            assert corrected["execution"]["currency_resolution"]["source"] == "REPLACED_EXECUTION"
-            assert corrected["execution"]["currency_resolution"]["currency_code"] == "EUR"
+            assert (
+                corrected["execution"]["currency_resolution"]["source"]
+                == "REPLACED_EXECUTION"
+            )
+            assert (
+                corrected["execution"]["currency_resolution"]["currency_code"] == "EUR"
+            )
             after = await _state(manager.engine)
             assert len(after["execution_currency_confirmations"]) == 2
             first = next(
@@ -310,7 +366,9 @@ def test_two_bound_warrants_capture_actual_price_currency_provenance_and_replay(
         _migrate(database, PUBLISHED_REVISION, action="downgrade")
 
 
-def test_published_onboarding_upgrade_preserves_drafts_receipts_bookings_and_legacy_plan(database):
+def test_published_onboarding_upgrade_preserves_drafts_receipts_bookings_and_legacy_plan(
+    database,
+):
     _migrate(database, PUBLISHED_REVISION)
 
     async def seed():
@@ -326,14 +384,21 @@ def test_published_onboarding_upgrade_preserves_drafts_receipts_bookings_and_leg
                     proposal.proposal_id,
                     expected_fingerprint=proposal.fingerprint,
                 )
-                assert confirmed.outcome == "CONFIRMED" and confirmed.product_id is not None
+                assert (
+                    confirmed.outcome == "CONFIRMED"
+                    and confirmed.product_id is not None
+                )
             response = await client.get(f"/api/v1/warrants/{confirmed.product_id}")
             assert response.status_code == 200, response.text
             product = response.json()
             # Preserve a separate legacy holding; the confirmed onboarding product
             # must remain free for its later first purchase under the existing guard.
-            legacy_product = await post(client, "/api/v1/warrants", await _product_payload(client))
-            old = await post(client, BASE + "/purchases/external", purchase(legacy_product["id"]))
+            legacy_product = await post(
+                client, "/api/v1/warrants", await _product_payload(client)
+            )
+            old = await post(
+                client, BASE + "/purchases/external", purchase(legacy_product["id"])
+            )
             assert old["trade"]["product_id"] == legacy_product["id"] != product["id"]
             plan_id, version_id = uuid4(), uuid4()
             params = {
@@ -402,10 +467,14 @@ def test_published_onboarding_upgrade_preserves_drafts_receipts_bookings_and_leg
     assert len(rows) == 2
     assert sum(row["confirmed_at"] is not None for row in rows) == 1
     assert {row["product_id"] for row in rows} == {None, UUID(product["id"])}
-    expected_state = {key: value for key, value in before.items() if key != "alembic_version"}
+    expected_state = {
+        key: value for key, value in before.items() if key != "alembic_version"
+    }
     # The new reference-price lane must start empty, preserving all prior rows.
     expected_state["sparcero_poll_slots"] = []
     expected_state["sparcero_trade_observations"] = []
+    # The independent daily status ledger also starts empty.
+    expected_state["daily_telegram_status"] = []
     expected_state["trade_plan_versions"] = [
         dict(row, stop_price_binding=None) for row in before["trade_plan_versions"]
     ]
@@ -417,7 +486,9 @@ def test_published_onboarding_upgrade_preserves_drafts_receipts_bookings_and_leg
     async def verify():
         async with _client(database) as (client, manager):
             after = await _state(manager.engine)
-            assert {k: v for k, v in after.items() if k != "alembic_version"} == expected_state
+            assert {
+                k: v for k, v in after.items() if k != "alembic_version"
+            } == expected_state
             blocked = await client.post(
                 BASE + "/purchases/from-plan", json=plan_payload(plan, legacy_product)
             )
@@ -427,10 +498,14 @@ def test_published_onboarding_upgrade_preserves_drafts_receipts_bookings_and_leg
             assert (
                 await client.get(BASE + f"/trades/{old['trade']['id']}/timeline")
             ).status_code == 200
-            sources = Mock(collect=AsyncMock(side_effect=AssertionError("Unexpected acquisition")))
+            sources = Mock(
+                collect=AsyncMock(side_effect=AssertionError("Unexpected acquisition"))
+            )
             async with manager.session_context() as session:
                 service = WarrantOnboardingService(session, sources)
-                assert await service.get(UUID(WORKSPACE), pending.proposal_id) == pending
+                assert (
+                    await service.get(UUID(WORKSPACE), pending.proposal_id) == pending
+                )
                 replay = await service.confirm(
                     UUID(WORKSPACE),
                     proposal.proposal_id,
@@ -447,7 +522,9 @@ def test_published_onboarding_upgrade_preserves_drafts_receipts_bookings_and_leg
     async def verify_round_trip_and_onboarding_handoff():
         async with _client(database) as (client, manager):
             after = await _state(manager.engine)
-            assert {k: v for k, v in after.items() if k != "alembic_version"} == expected_state
+            assert {
+                k: v for k, v in after.items() if k != "alembic_version"
+            } == expected_state
             # Reuse the confirmed product ID, without another ISIN or product form.
             bound_plan = await make_plan(client, product)
             captured = await post(
@@ -459,10 +536,19 @@ def test_published_onboarding_upgrade_preserves_drafts_receipts_bookings_and_leg
             assert captured["trade"]["product_id"] == product["id"]
             assert captured["trade"]["trade_plan_id"] == bound_plan["plan"]["id"]
             assert Decimal(captured["execution"]["price_per_unit"]) == Decimal("2.35")
-            assert captured["execution"]["currency_resolution"]["currency_code"] == "USD"
-            assert captured["execution"]["currency_resolution"]["source"] == "USER_CONFIRMED"
-            listings = (await client.get(f"/api/v1/warrants/{product['id']}/listings")).json()
-            assert len(listings) == 1 and listings[0]["quotation_currency_code"] == "EUR"
+            assert (
+                captured["execution"]["currency_resolution"]["currency_code"] == "USD"
+            )
+            assert (
+                captured["execution"]["currency_resolution"]["source"]
+                == "USER_CONFIRMED"
+            )
+            listings = (
+                await client.get(f"/api/v1/warrants/{product['id']}/listings")
+            ).json()
+            assert (
+                len(listings) == 1 and listings[0]["quotation_currency_code"] == "EUR"
+            )
 
     asyncio.run(verify_round_trip_and_onboarding_handoff())
 
@@ -472,7 +558,9 @@ def test_late_exact_purchase_keeps_its_version_and_rechecks_a_corrected_time(dat
 
     async def exercise():
         async with _client(database) as (client, _):
-            product = await post(client, "/api/v1/warrants", await _product_payload(client))
+            product = await post(
+                client, "/api/v1/warrants", await _product_payload(client)
+            )
             before = datetime.now(UTC)
             plan = await make_plan(client, product)
             plan_id = plan["plan"]["id"]
@@ -482,7 +570,10 @@ def test_late_exact_purchase_keeps_its_version_and_rechecks_a_corrected_time(dat
             amendment = await post(
                 client,
                 f"{path}/{original}/amendments",
-                {**content("Revision", 12, product["underlying_id"]), "change_reason": "Update"},
+                {
+                    **content("Revision", 12, product["underlying_id"]),
+                    "change_reason": "Update",
+                },
             )
             for action in ("submit-review", "approve"):
                 await post(client, f"{path}/{amendment['id']}/{action}")
@@ -499,7 +590,9 @@ def test_late_exact_purchase_keeps_its_version_and_rechecks_a_corrected_time(dat
             ] == "VALID_AT_EXECUTION"
 
             async def review():
-                response = await client.get(f"/api/v1/post-trade/trades/{trade}/review-context")
+                response = await client.get(
+                    f"/api/v1/post-trade/trades/{trade}/review-context"
+                )
                 assert response.status_code == 200, response.text
                 return response.json()
 
@@ -538,11 +631,16 @@ def test_late_exact_purchase_keeps_its_version_and_rechecks_a_corrected_time(dat
             failed = await client.post(
                 BASE + "/purchases/from-plan",
                 json=body
-                | {"request_id": str(uuid4()), "executed_at": datetime.now(UTC).isoformat()},
+                | {
+                    "request_id": str(uuid4()),
+                    "executed_at": datetime.now(UTC).isoformat(),
+                },
             )
             assert failed.status_code == 409
             assert failed.json()["code"] == "TRADE_PLAN_PURCHASE_NOT_APPROVED"
-            external = await post(client, BASE + "/purchases/external", purchase(product["id"]))
+            external = await post(
+                client, BASE + "/purchases/external", purchase(product["id"])
+            )
             assert external["trade"]["trade_plan_id"] is None
             assert external["trade"]["trade_plan_version_id"] is None
             assert len((await client.get(PLANS)).json()[0]["execution"]["trades"]) == 1

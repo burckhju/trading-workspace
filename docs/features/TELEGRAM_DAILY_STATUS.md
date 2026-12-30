@@ -30,8 +30,14 @@
    prozentwert und bei EUR die absolute Preisänderung **je Stück** beruhen auf
    zwei tatsächlich gespeicherten Beobachtungen des identischen Produkts,
    Preisart, Währung, Quellen-/Listingidentität und Quellzeit. Bei gettex BID
-   werden die belegten letzten 15 Minuten der aktuellen und vorigen Sitzung
-   verglichen. Bei Sparcero/XSTU sind nur dieselbe Preisart (letzter gespeicherter
+   werden ausschließlich die zwei tatsächlich gespeicherten, erfolgreich
+   gescannten Schlussdateien der aktuellen und vorigen Sitzung verglichen
+   (exakte Dateinamen, MIC, SHA-256, UTC-Fenster, beidseitige Quote, WKN/ISIN
+   und Listing-/Mappingidentität). Eine bei Schluss+900 Sekunden folgerichtig
+   veraltete Quote (STALE, z.B. 901 Sekunden seit Original-BID) kann in diesem
+   isolierten historischen Vergleich indikativ nutzbar sein; Stop/Ziel bleiben
+   gesperrt. Fehlt einer Datei der gespeicherte Originalnachweis, ist der
+   Tagesvergleich nicht belegbar. Es wird keine Schlussdatei zusätzlich abgerufen. Bei Sparcero/XSTU sind nur dieselbe Preisart (letzter gespeicherter
    Umsatz oder historischer Schluss-Referenzkurs), derselbe MIC und die mit den
    vorhandenen importierten XSTU-Originalkalendern belegten Sitzungstage
    zulässig. Keine Mischung aus BID/Umsatz, neue Währung, Ersatznotierung,
