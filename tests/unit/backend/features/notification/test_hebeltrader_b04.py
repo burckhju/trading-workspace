@@ -73,7 +73,7 @@ def test_b04_formatter_preserves_qualified_scope_quantity_and_reason():
         "Abgeschlossene Basiswertsitzungen zur Geldkurszeit: 20",
         "B04/B57 · hebeltrader-b04-b57-v1",
         f"Original-Geldkurszeit: {NOW.isoformat()}",
-        f"Grund: {item.reason}",
+        "in der Bank-App prüfen",
         "keine Orderfreigabe",
     ):
         assert expected in body

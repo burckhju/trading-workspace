@@ -31,7 +31,14 @@ from app.features.market_data.service.refresh import MarketDataRefreshRuntime
 from app.features.market_data.service.refresh_runner import run_refresh_forever
 from app.features.market_data.service.sparcero_refresh import run_sparcero_forever
 from app.features.model.api import router as model_governance_router
+from app.features.notification.providers.telegram import (
+    TelegramDeliveryAdapter,
+    TelegramDeliveryConfig,
+)
+from app.features.notification.service.daily_status import run_daily_status_forever
+from app.features.notification.service.status_formatter import TelegramStatusInput
 from app.features.operational_workspace.api import router as operational_workspace_router
+from app.features.operational_workspace.api.router import WORKSPACE_ID, read_telegram_status_input
 from app.features.performance.api.router import router as performance_router
 from app.features.position_monitoring.api import router as position_monitoring_router
 from app.features.position_monitoring.bootstrap import build_position_monitoring_runtime
@@ -73,6 +80,7 @@ def create_application(
         monitoring_task: asyncio.Task[None] | None = None
         refresh_task: asyncio.Task[None] | None = None
         sparcero_task: asyncio.Task[None] | None = None
+        daily_status_task: asyncio.Task[None] | None = None
         try:
             if verify_startup_schema:
                 # The Compose smoke test starts a completely empty development
@@ -118,12 +126,41 @@ def create_application(
                     name="position-monitoring",
                 )
                 logger.info("position_monitoring_started")
+            telegram = resolved_settings.notification.telegram
+            if telegram.enabled and telegram.bot_token is not None and telegram.chat_id is not None:
+                status_adapter = TelegramDeliveryAdapter(
+                    config=TelegramDeliveryConfig(
+                        telegram.bot_token,
+                        telegram.chat_id,
+                        telegram.base_url,
+                        telegram.timeout_seconds,
+                    ),
+                )
+
+                async def read_status_snapshot() -> TelegramStatusInput:
+                    async with container.database.session_context() as session:
+                        return await read_telegram_status_input(session, container, runner)
+
+                daily_status_task = asyncio.create_task(
+                    run_daily_status_forever(
+                        database=container.database,
+                        workspace_id=WORKSPACE_ID,
+                        settings=telegram,
+                        adapter=status_adapter,
+                        read_snapshot=read_status_snapshot,
+                    ),
+                    name="daily-telegram-status",
+                )
             logger.info(
                 "application_started",
                 extra={"environment": resolved_settings.environment.value},
             )
             yield
         finally:
+            if daily_status_task is not None:
+                daily_status_task.cancel()
+                with suppress(asyncio.CancelledError):
+                    await daily_status_task
             if sparcero_task is not None:
                 sparcero_task.cancel()
                 with suppress(asyncio.CancelledError):

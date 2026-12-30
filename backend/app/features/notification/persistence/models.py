@@ -1,10 +1,13 @@
 from __future__ import annotations
 
-from datetime import datetime
+from datetime import date, datetime
 from uuid import UUID
 
 from sqlalchemy import (
+    JSON,
     Boolean,
+    CheckConstraint,
+    Date,
     DateTime,
     ForeignKeyConstraint,
     Index,
@@ -66,3 +69,34 @@ class NotificationDeliveryAttemptModel(Base):
     provider_message_id: Mapped[str | None] = mapped_column(String(200), nullable=True)
     error_code: Mapped[str | None] = mapped_column(String(100), nullable=True)
     error_message: Mapped[str | None] = mapped_column(String(1000), nullable=True)
+
+
+class DailyTelegramStatusModel(Base):
+    """Independent status dispatch fact; not a trading alert or acknowledgement."""
+
+    __tablename__ = "daily_telegram_status"
+    __table_args__ = (
+        ForeignKeyConstraint(
+            ["workspace_id"],
+            ["workspaces.id"],
+            ondelete="RESTRICT",
+            name="fk_daily_telegram_status_workspace",
+        ),
+        CheckConstraint(
+            "status IN ('CLAIMED', 'ACCEPTED', 'REJECTED', 'UNCONFIRMED', 'CANCELLED', 'PARTIAL')",
+            name="daily_telegram_status_valid",
+        ),
+    )
+
+    workspace_id: Mapped[UUID] = mapped_column(Uuid(), primary_key=True)
+    local_date: Mapped[date] = mapped_column(Date(), primary_key=True)
+    destination_key: Mapped[str] = mapped_column(String(100), primary_key=True)
+    cutoff_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), nullable=False)
+    snapshot_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), nullable=False)
+    claimed_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), nullable=False)
+    completed_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
+    body: Mapped[str] = mapped_column(Text(), nullable=False)
+    chunks: Mapped[list[dict[str, str | None]]] = mapped_column(JSON, nullable=False)
+    status: Mapped[str] = mapped_column(String(20), nullable=False)
+    provider_message_id: Mapped[str | None] = mapped_column(String(200), nullable=True)
+    error_code: Mapped[str | None] = mapped_column(String(100), nullable=True)
