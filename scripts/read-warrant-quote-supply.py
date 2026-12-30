@@ -1123,6 +1123,14 @@ def rule_bid_check(position: JsonObject, assessment: JsonObject) -> tuple[bool |
             return None, "RULE_QUOTE_SNAPSHOT_MISMATCH"
     except InvalidOperation:
         return None, "RULE_QUOTE_SNAPSHOT_MISMATCH"
+    status = position.get("trading_status")
+    if status != "OPEN":
+        reason = (
+            f"WARRANT_TRADING_{status}"
+            if status in ("CLOSED", "SUSPENDED", "HALTED", "EXPIRED")
+            else "WARRANT_TRADING_STATUS_UNCONFIRMED"
+        )
+        return False, reason
     return True, None
 
 
@@ -1392,9 +1400,7 @@ def collect(
     }
 
 
-def wait_for_first_pass(
-    read: ReadJson, seconds: int, expected: UUID | None
-) -> tuple[UUID, str]:
+def wait_for_first_pass(read: ReadJson, seconds: int, expected: UUID | None) -> tuple[UUID, str]:
     """Wait for a new scan and held jobs only. Never wake the scheduler or an adapter."""
     deadline = time.monotonic() + seconds
     initial = None
@@ -1619,8 +1625,10 @@ def brief_report(report: JsonObject) -> str:
         if "held_eodhd_enabled" in eod:
             fields_to_print.append(f"HeldEODHD={eod['held_eodhd_enabled']}")
         jobs = cast(list[JsonObject], eod.get("refresh_jobs") or [])
-        if basis and eod.get("reason") == "NO_ACTIVE_MAPPING" and not any(
-            str(job["job"]).startswith("EODHD_MAPPING:") for job in jobs
+        if (
+            basis
+            and eod.get("reason") == "NO_ACTIVE_MAPPING"
+            and not any(str(job["job"]).startswith("EODHD_MAPPING:") for job in jobs)
         ):
             fields_to_print.append("EODHD_MAPPING ABSENT")
         for job in jobs:

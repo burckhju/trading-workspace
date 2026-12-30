@@ -6,11 +6,18 @@ from typing import Annotated
 from uuid import UUID
 
 from fastapi import APIRouter, Depends, Request
+from fastapi.responses import PlainTextResponse
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.core.di import ApplicationContainer, get_container
 from app.database.dependencies import get_database_session
 from app.features.market_data.service.saved_daily_prices import SavedDailyPriceReader
+from app.features.notification.service.daily_change import DailyPriceChange, read_daily_changes
+from app.features.notification.service.daily_status import DailyStatusDelivery, latest_daily_status
+from app.features.notification.service.status_formatter import (
+    TelegramStatusInput,
+    format_status_preview,
+)
 from app.features.operational_workspace.api.dtos import (
     OperationalActionResponse,
     OperationalPositionResponse,
@@ -30,6 +37,7 @@ from app.features.position_monitoring.service.product_valuation import (
 )
 from app.features.position_monitoring.service.quote_runtime import build_warrant_quote_resolver
 from app.features.position_monitoring.service.rule_prices import CycleProductValuations
+from app.features.position_monitoring.service.runner import PositionMonitoringRunner
 from app.features.position_monitoring.service.sparcero_valuation import DisplayProductValuations
 
 router = APIRouter(prefix="/api/v1/operational-workspace", tags=["operational-workspace"])
@@ -100,6 +108,19 @@ async def list_operational_positions(
     session: Annotated[AsyncSession, Depends(get_database_session)],
     container: Annotated[ApplicationContainer, Depends(get_container)],
 ) -> OperationalPositionsResponse:
+    return await read_operational_positions(
+        session, container, getattr(request.app.state, "position_monitoring_runner", None)
+    )
+
+
+async def read_operational_positions(
+    session: AsyncSession,
+    container: ApplicationContainer,
+    runner: PositionMonitoringRunner | None,
+    *,
+    daily_changes: dict[UUID, DailyPriceChange] | None = None,
+) -> OperationalPositionsResponse:
+    """The same passive workspace view consumed by HTTP and the optional status worker."""
     valuations = CycleProductValuations(_valuation_service(container))
     service = OperationalPositionSnapshotService(
         session,
@@ -113,7 +134,7 @@ async def list_operational_positions(
         session,
         WORKSPACE_ID,
         container,
-        getattr(request.app.state, "position_monitoring_runner", None),
+        runner,
         valuations,
     )
     positions = [
@@ -121,7 +142,41 @@ async def list_operational_positions(
         for item in snapshots
     ]
     await add_product_dates(session, positions, workspace_id=WORKSPACE_ID)
-    return OperationalPositionsResponse(
-        generated_at=datetime.now(UTC),
-        positions=positions,
+    snapshot = OperationalPositionsResponse(generated_at=datetime.now(UTC), positions=positions)
+    if daily_changes is not None:
+        daily_changes.update(await read_daily_changes(session, WORKSPACE_ID, snapshot, valuations))
+    return snapshot
+
+
+async def read_telegram_status_input(
+    session: AsyncSession,
+    container: ApplicationContainer,
+    runner: PositionMonitoringRunner | None,
+) -> TelegramStatusInput:
+    changes: dict[UUID, DailyPriceChange] = {}
+    snapshot = await read_operational_positions(session, container, runner, daily_changes=changes)
+    return TelegramStatusInput(snapshot, changes)
+
+
+@router.get("/telegram-status-preview", response_class=PlainTextResponse)
+async def get_telegram_status_preview(
+    request: Request,
+    session: Annotated[AsyncSession, Depends(get_database_session)],
+    container: Annotated[ApplicationContainer, Depends(get_container)],
+) -> PlainTextResponse:
+    """Preview the private aggregate status over the passive depot read; never send."""
+    data = await read_telegram_status_input(
+        session, container, getattr(request.app.state, "position_monitoring_runner", None)
     )
+    return PlainTextResponse(format_status_preview(data.snapshot, data.changes))
+
+
+@router.get("/telegram-status-delivery")
+async def get_telegram_status_delivery(
+    container: Annotated[ApplicationContainer, Depends(get_container)],
+) -> dict[str, bool | DailyStatusDelivery | None]:
+    """Read the opted-in daily lane separately from business alerts; no external send."""
+    return {
+        "enabled": container.settings.notification.telegram.daily_status_opted_in,
+        "last": await latest_daily_status(container.database, WORKSPACE_ID),
+    }

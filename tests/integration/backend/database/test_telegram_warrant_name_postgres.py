@@ -14,7 +14,9 @@ import pytest
 from pydantic import SecretStr
 from sqlalchemy import select, update
 from sqlalchemy.ext.asyncio import AsyncSession
-from tests.integration.backend.database import test_bulk_rule_confirmation_postgres as seed_data
+from tests.integration.backend.database import (
+    test_bulk_rule_confirmation_postgres as seed_data,
+)
 
 from app.features.notification.domain.models import DeliveryStatus
 from app.features.notification.persistence.durable_delivery import (
@@ -25,16 +27,27 @@ from app.features.notification.providers.telegram import (
     TelegramDeliveryAdapter,
     TelegramDeliveryConfig,
 )
-from app.features.notification.service.durable_delivery import DurableNotificationDeliveryService
-from app.features.position_monitoring.service.cycle import PositionMonitoringCycleService
-from app.features.position_monitoring.service.processor import SqlAlchemyMonitoringRuleProcessor
+from app.features.notification.service.durable_delivery import (
+    DurableNotificationDeliveryService,
+)
+from app.features.position_monitoring.service.cycle import (
+    PositionMonitoringCycleService,
+)
+from app.features.position_monitoring.service.processor import (
+    SqlAlchemyMonitoringRuleProcessor,
+)
 from app.features.position_monitoring.service.product_valuation import (
     ProductPositionValuation,
     ProductValuationStatus,
 )
-from app.features.position_monitoring.service.runtime import PositionMonitoringRuntimeService
-from app.features.position_monitoring.service.subjects import SqlAlchemyMonitoringSubjectReader
+from app.features.position_monitoring.service.runtime import (
+    PositionMonitoringRuntimeService,
+)
+from app.features.position_monitoring.service.subjects import (
+    SqlAlchemyMonitoringSubjectReader,
+)
 from app.features.product.persistence.models import WarrantModel
+from app.features.trade_position.persistence.models import ExecutionRecordModel, PositionModel
 from app.tools.confirm_warrant_rules import apply_plan
 
 depot = seed_data.depot
@@ -57,7 +70,9 @@ async def test_warrant_names_survive_persistence_retry_and_do_not_mix_products(
     @asynccontextmanager
     async def session_context():
         async with AsyncSession(
-            bind=depot.connection, expire_on_commit=False, join_transaction_mode="create_savepoint"
+            bind=depot.connection,
+            expire_on_commit=False,
+            join_transaction_mode="create_savepoint",
         ) as session:
             yield session
 
@@ -69,6 +84,22 @@ async def test_warrant_names_survive_persistence_retry_and_do_not_mix_products(
         subjects = [r.subject for r in await reader.list_resolutions()]
         assert len(subjects) == 2  # Neither the foreign workspace nor the closed position.
         for index, subject in enumerate(subjects):
+            # The bulk-rule fixture seeds only projections. Dispatch replays actual executions.
+            position = await session.get(PositionModel, subject.position_id)
+            assert position is not None
+            session.add(
+                ExecutionRecordModel(
+                    id=uuid4(),
+                    trade_id=subject.trade_id,
+                    product_id=subject.warrant_id,
+                    side="BUY",
+                    quantity=position.open_quantity,
+                    price_per_unit=position.average_entry_price,
+                    executed_at=position.opened_at,
+                    recorded_at=position.opened_at,
+                    recorded_by=depot.actor,
+                )
+            )
             await session.execute(
                 update(WarrantModel)
                 .where(WarrantModel.id == subject.warrant_id)
@@ -92,6 +123,7 @@ async def test_warrant_names_survive_persistence_retry_and_do_not_mix_products(
                 isin=s.warrant_isin,
                 currency="EUR",
                 monitoring_usable=True,
+                trading_status="OPEN",
                 bid=Decimal(observed),
                 max_quote_age_seconds=300,
                 reference_price=Decimal(observed),
@@ -137,7 +169,10 @@ async def test_warrant_names_survive_persistence_retry_and_do_not_mix_products(
             body = by_alert[created.alert.id].body
             assert f"Optionsschein: {subject.warrant_name}\n" in body
             assert f"WKN: {subject.warrant_wkn} | ISIN: {subject.warrant_isin}" in body
-            assert "Kursbezug: WARRANT" in body and "Keine Orderfreigabe." in body
+            assert (
+                "Kursbezug: Optionsschein · Geldkurs (BID)" in body
+                and "Keine Orderfreigabe." in body
+            )
             other = next(s for s in subjects if s.trade_id != subject.trade_id)
             assert other.warrant_name not in body
 

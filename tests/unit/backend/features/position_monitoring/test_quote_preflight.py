@@ -492,3 +492,34 @@ async def test_unbound_other_rule_does_not_block_a_confirmed_warrant_rule(contex
         result, result.routes[0], result_for(context.state.saved), NOW
     )
     assert not qualified.eligible and qualified.bid is None
+
+
+@pytest.mark.asyncio
+async def test_invalid_purchase_window_cannot_authorize_quote_acquisition(context):
+    original = context.state.rules[0]
+    blocked = replace(original, binding_issue="PLAN_PURCHASE_BEFORE_APPROVAL")
+    context.state.rules = (blocked,)
+    result = await read(context, QuotePurpose.INDICATIVE_RULE)
+    assert result.routes == ()
+    assert result.prerequisite_reasons == ("PLAN_PURCHASE_BEFORE_APPROVAL",)
+
+    # A second independently confirmed rule still gets its own routes.
+    context.state.rules += (
+        MonitoringRule(
+            "CURRENT_STOP", MonitoringRuleType.STOP_REACHED, Decimal("1"), original.price_binding
+        ),
+    )
+    qualified = await read(context, QuotePurpose.INDICATIVE_RULE)
+    assert qualified.routes and not qualified.prerequisite_reasons
+    context.inputs.assert_not_awaited()
+
+    # An unblocked USD side does not authorize the blocked side's EUR quote.
+    context.state.rules = (
+        blocked,
+        replace(
+            context.state.rules[1], price_binding=replace(original.price_binding, currency="USD")
+        ),
+    )
+    other = await read(context, QuotePurpose.INDICATIVE_RULE)
+    assert not other.routes
+    assert other.prerequisite_reasons == ("WARRANT_QUOTE_IDENTITY_OR_CURRENCY_MISMATCH",)

@@ -80,8 +80,10 @@ async def rule_price(
             or value.isin != subject.warrant_isin
             or value.currency != binding.currency
             or value.quote_listing_id is None
-            or not value.provider_identity
+            or not subject.warrant_isin
+            or value.provider_identity != subject.warrant_isin
             or not value.selected_source
+            or value.selected_source in {"SPARCERO", "EODHD"}
         ):
             return RulePriceResult("BLOCKED", "WARRANT_QUOTE_IDENTITY_OR_CURRENCY_MISMATCH")
         # A network fetch may finish after cycle start. Validate against the clock after it.
@@ -93,7 +95,13 @@ async def rule_price(
             return RulePriceResult("BLOCKED", f"WARRANT_TRADING_{value.trading_status}")
         if value.quote_retained or value.quote_refresh_error:
             return RulePriceResult("MISSING", "WARRANT_RULE_QUOTE_NOT_REFRESHED")
-        if value.reference_price_type != "BID" or value.bid != value.reference_price:
+        if (
+            value.reference_price_type != "BID"
+            or value.bid is None
+            or not value.bid.is_finite()
+            or value.bid <= 0
+            or value.bid != value.reference_price
+        ):
             return RulePriceResult("MISSING", "WARRANT_RULE_BID_REQUIRED")
         if observed_at is None:
             return RulePriceResult("MISSING", "WARRANT_RULE_SOURCE_TIME_REQUIRED")
@@ -128,6 +136,12 @@ async def rule_price(
             return RulePriceResult("STALE", "WARRANT_QUOTE_STALE")
         if value.status is not ProductValuationStatus.AVAILABLE:
             return RulePriceResult("MISSING", "WARRANT_RULE_QUOTE_NOT_QUALIFIED")
+        if value.trading_status == "CLOSED":
+            return RulePriceResult("DEFERRED", "WARRANT_TRADING_CLOSED")
+        if value.trading_status != "OPEN":
+            return RulePriceResult("BLOCKED", "WARRANT_TRADING_STATUS_UNCONFIRMED")
+        if value.analysis_warning or value.quote_acquisition_usable is False:
+            return RulePriceResult("BLOCKED", "WARRANT_RULE_QUOTE_NOT_QUALIFIED")
         warning = value.analysis_warning
         context = {
             "price_type": value.reference_price_type,
@@ -155,7 +169,7 @@ async def rule_price(
             "ordering_time_basis": "SOURCE_TIMESTAMP",
         }
         return RulePriceResult(
-            "INDICATIVE" if warning else "AVAILABLE",
+            "AVAILABLE",
             "WARRANT_BID_CHECKED",
             PriceObservation(
                 value.reference_price,

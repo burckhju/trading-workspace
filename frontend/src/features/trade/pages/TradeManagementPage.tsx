@@ -44,6 +44,7 @@ import {
   executionCurrencyDeclaration,
 } from '../services/executionCurrency';
 import { captureRequest, executionTime, finishCapture, localToday } from '../services/capture';
+import { readPurchaseDraftToken, consumePurchaseDraft } from '../services/purchaseDraftHandoff';
 import type { PositionResponse, TradeManagementStateResponse, TradeResponse } from '../types/api';
 
 function formatDateTime(value: string | null): string {
@@ -100,7 +101,9 @@ export function TradeManagementPage() {
 
 function TradeManagementContext({ tradeId }: { tradeId: string }) {
   const navigate = useNavigate();
-  const { search, hash } = useLocation();
+  const location = useLocation();
+  const { search, hash } = location;
+  const purchaseDraftToken = readPurchaseDraftToken(location.state);
   const area = tradeManagementArea(hash);
   const [searchParams, setSearchParams] = useSearchParams();
   const [lookupId, setLookupId] = useState(tradeId);
@@ -159,6 +162,10 @@ function TradeManagementContext({ tradeId }: { tradeId: string }) {
   const [message, setMessage] = useState<string | null>(null);
   const [pageBusy, setBusy] = useState(false);
   const [bookingBlocked, setBookingBlocked] = useState(false);
+  useEffect(() => {
+    if (purchaseDraftToken && (trade?.cancelled_at || position?.is_closed))
+      consumePurchaseDraft(purchaseDraftToken);
+  }, [purchaseDraftToken, trade?.cancelled_at, position?.is_closed]);
   const monitoringParticipant = useRef<PositionMonitoringPending | null>(null);
   const { notify: notifyMonitoring, isBusyExceptSelf: isOtherOwnerBusy } = useTradePendingChanges(
     'position-monitoring',
@@ -665,6 +672,15 @@ function TradeManagementContext({ tradeId }: { tradeId: string }) {
               {trade.cancelled_at ? 'Storniert' : position.is_closed ? 'Geschlossen' : 'Offen'}
             </h3>
           </div>
+          {purchaseDraftToken && (trade.cancelled_at || position.is_closed) && (
+            <p
+              role="status"
+              className="mt-3 rounded border border-amber-800 p-3 text-sm text-amber-300"
+            >
+              Der Trade ist nicht mehr offen. Prüfe bereits gespeicherte Käufe im Buchungsverlauf.
+              Eine noch ungebuchte Eingabe kann hier nicht übernommen werden.
+            </p>
+          )}
           {positionRead.status !== 'ready' && (
             <p className="mt-4 rounded-lg border border-amber-800 p-3 text-sm text-amber-200">
               {positionRead.status === 'error'
@@ -878,6 +894,8 @@ function TradeManagementContext({ tradeId }: { tradeId: string }) {
               <AdditionalPurchasePanel
                 key={trade.id}
                 tradeId={tradeId}
+                productId={trade.product_id}
+                purchaseDraftToken={hash === '#additional-purchase' ? purchaseDraftToken : null}
                 reloadToken={historyReloadToken}
                 isWriteBlocked={isBookingWriteBlocked}
                 onChanged={() => refresh(tradeId)}

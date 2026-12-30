@@ -52,6 +52,7 @@ from app.features.market_data.domain.enums import (
 from app.features.market_data.domain.models import WarrantQuoteSnapshot
 from app.features.market_data.persistence.models import WarrantQuoteObservationModel
 from app.features.market_data.service.types import MarketDataResult
+from app.features.position_monitoring.service.subjects import SqlAlchemyMonitoringSubjectReader
 from app.features.product.service.onboarding import WarrantOnboardingService
 
 PLANS = "/api/v1/trade-plans"
@@ -253,6 +254,7 @@ def test_two_bound_warrants_capture_actual_price_currency_provenance_and_replay(
             for plan, captured in zip(plans, captures, strict=True):
                 row = next(item for item in overview if item["id"] == plan["plan"]["id"])
                 assert row["execution"]["status"] == "OPEN"
+                assert row["execution"]["trades"][0]["opening_plan_timing"] == "BEFORE_APPROVAL"
                 assert row["execution"]["trades"][0]["trade_id"] == captured["trade"]["id"]
                 source = await client.get(BASE + f"/trades/{captured['trade']['id']}/sources/plan")
                 assert source.status_code == 200, source.text
@@ -260,6 +262,16 @@ def test_two_bound_warrants_capture_actual_price_currency_provenance_and_replay(
                 assert (
                     source.json()["data"]["plan"]["warrant_id"] == captured["trade"]["product_id"]
                 )
+            async with manager.session_context() as session:
+                resolutions = await SqlAlchemyMonitoringSubjectReader(
+                    session, for_rule_evaluation=True
+                ).list_resolutions()
+            assert len(resolutions) == 2
+            for result in resolutions:
+                assert len(result.subject.rules) == 2
+                assert {r.binding_issue for r in result.subject.rules} == {
+                    "PLAN_PURCHASE_BEFORE_APPROVAL"
+                }
             assert await _state(manager.engine) == before_reads
 
             trade_id = captures[0]["trade"]["id"]
@@ -406,6 +418,8 @@ def test_published_onboarding_upgrade_preserves_drafts_receipts_bookings_and_leg
     # The new reference-price lane must start empty, preserving all prior rows.
     expected_state["sparcero_poll_slots"] = []
     expected_state["sparcero_trade_observations"] = []
+    expected_state["alert_reactions"] = []
+    expected_state["daily_telegram_status"] = []
     expected_state["trade_plan_versions"] = [
         dict(row, stop_price_binding=None) for row in before["trade_plan_versions"]
     ]
@@ -471,7 +485,15 @@ def test_late_exact_purchase_keeps_its_version_and_rechecks_a_corrected_time(dat
     _migrate(database, "head")
 
     async def exercise():
-        async with _client(database) as (client, _):
+        async with _client(database) as (client, manager):
+
+            async def monitor():
+                async with manager.session_context() as session:
+                    (row,) = await SqlAlchemyMonitoringSubjectReader(
+                        session, for_rule_evaluation=True
+                    ).list_resolutions()
+                    return row.subject.rules
+
             product = await post(client, "/api/v1/warrants", await _product_payload(client))
             before = datetime.now(UTC)
             plan = await make_plan(client, product)
@@ -506,6 +528,9 @@ def test_late_exact_purchase_keeps_its_version_and_rechecks_a_corrected_time(dat
             assert (await review())["planning"]["purchase_timings"] == {
                 initial: "VALID_AT_EXECUTION"
             }
+            active = await monitor()
+            assert len(active) == 2
+            assert {r.plan_purchase_timing for r in active} == {"VALID_AT_EXECUTION"}
             corrected = await post(
                 client,
                 f"{BASE}/trades/{trade}/executions/{initial}/corrections",
@@ -523,6 +548,11 @@ def test_late_exact_purchase_keeps_its_version_and_rechecks_a_corrected_time(dat
             }
             assert not view["levels"]
             assert len(view["executions"]) == 2
+            blocked = await monitor()
+            assert {r.binding_issue for r in blocked} == {"PLAN_PURCHASE_BEFORE_APPROVAL"}
+            assert [(r.rule_key, r.threshold, r.price_binding) for r in blocked] == [
+                (r.rule_key, r.threshold, r.price_binding) for r in active
+            ]
             assert (await client.get(PLANS)).json()[0]["execution"]["trades"][0][
                 "opening_plan_timing"
             ] == "BEFORE_APPROVAL"

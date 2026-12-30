@@ -19,6 +19,7 @@ import pytest
 from alembic.config import Config
 from alembic.script import ScriptDirectory
 from fastapi.testclient import TestClient
+from pydantic import SecretStr
 from tests.integration.backend.database import test_product_deadline_review_postgres as deadline
 from tests.integration.backend.test_bound_plan_purchase_postgres import (
     PLANS,
@@ -33,6 +34,7 @@ from tests.integration.backend.test_usd_chf_currency_references import _migrate,
 from tests.unit.backend import test_legacy_issuer_migration_script as migration
 
 from app.core.config import Environment, Settings
+from app.core.config.settings import TelegramSettings
 from app.features.market_data.domain.enums import MarketDataProvider
 from app.features.market_data.service.retained_quotes import RetainedWarrantQuoteProvider
 from app.features.market_data.service.sparcero_refresh import run_due_sparcero_refresh
@@ -41,7 +43,10 @@ from app.features.notification.domain.models import DeliveryResult, DeliveryStat
 from app.features.notification.persistence.durable_delivery import (
     SqlAlchemyDurableNotificationDeliveryStore,
 )
+from app.features.notification.service.daily_status import run_due_daily_status
 from app.features.notification.service.durable_delivery import DurableNotificationDeliveryService
+from app.features.notification.service.status_formatter import TelegramStatusInput
+from app.features.operational_workspace.api.dtos import OperationalPositionsResponse
 from app.features.product.persistence.review_evidence import ProductReviewAcquisitionModel
 from app.features.product.service.review_acquisition import ProductReviewReadiness
 from app.main import create_application
@@ -52,6 +57,12 @@ SOURCE = "tw_currency_ref_test_restore_source"
 TARGET = "tw_currency_ref_test_restore_target"
 PROVIDER = MarketDataProvider.BOERSE_STUTTGART_DELAYED
 POLL_TIME = datetime(2026, 12, 21, 12, tzinfo=UTC)
+DAILY_DISPATCHES = (
+    (datetime(2026, 12, 28, 21, 45, tzinfo=UTC), "ACCEPTED"),
+    (datetime(2026, 12, 29, 21, 45, tzinfo=UTC), "UNCONFIRMED"),
+    (datetime(2026, 12, 30, 21, 45, tzinfo=UTC), "CLAIMED"),
+)
+DAILY_STATUS_TABLE = "daily_telegram_status"
 forbid_outbound_http = deadline.forbid_outbound_http
 migration_checkout = migration.migration_checkout
 
@@ -235,8 +246,114 @@ async def prepare(url):
         return scope, payload, request, result, before
 
 
+async def run_daily_dispatch(database, now, adapter, reader):
+    # Same application entry point and fake transport pattern as the dedicated
+    # PostgreSQL daily-status test. The credentials are deliberately synthetic.
+    await run_due_daily_status(
+        database=database,
+        workspace_id=UUID(WORKSPACE),
+        settings=TelegramSettings(
+            enabled=True,
+            bot_token=SecretStr("synthetic"),
+            chat_id="synthetic",
+            daily_status_enabled=True,
+        ),
+        adapter=adapter,
+        read_snapshot=reader,
+        now=lambda: now,
+    )
+
+
+async def prepare_daily_dispatches(url, before):
+    expected_bodies = {}
+    async with _client(url) as (_, database):
+        assert await _state(database.engine) == before
+        for now, expected in DAILY_DISPATCHES:
+            reader = AsyncMock(
+                return_value=TelegramStatusInput(
+                    OperationalPositionsResponse(generated_at=now, positions=[]), {}
+                )
+            )
+            adapter = AsyncMock()
+            if expected == "ACCEPTED":
+                adapter.deliver.return_value = DeliveryResult(
+                    DeliveryStatus.DELIVERED, False, provider_message_id="123"
+                )
+            elif expected == "UNCONFIRMED":
+                adapter.deliver.return_value = DeliveryResult(
+                    DeliveryStatus.FAILED, True, error_code="TELEGRAM_TRANSPORT_ERROR"
+                )
+            else:
+                adapter.deliver.side_effect = asyncio.CancelledError()
+            if expected == "CLAIMED":
+                with pytest.raises(asyncio.CancelledError):
+                    await run_daily_dispatch(database, now, adapter, reader)
+            else:
+                await run_daily_dispatch(database, now, adapter, reader)
+            adapter.deliver.assert_awaited_once()
+            reader.assert_awaited_once()
+            expected_bodies[now.date()] = adapter.deliver.await_args.kwargs["body"]
+
+        after = await _state(database.engine)
+        assert {table for table in before if before[table] != after[table]} == {DAILY_STATUS_TABLE}
+        dispatches = {row["local_date"]: row for row in after[DAILY_STATUS_TABLE]}
+        assert len(dispatches) == len(after[DAILY_STATUS_TABLE]) == len(DAILY_DISPATCHES)
+        for now, expected in DAILY_DISPATCHES:
+            row = dispatches[now.date()]
+            assert row["workspace_id"] == UUID(WORKSPACE)
+            assert row["destination_key"] == "telegram_default"
+            assert row["cutoff_at"] == row["snapshot_at"] == row["claimed_at"] == now
+            assert row["status"] == expected
+            assert row["body"] == expected_bodies[now.date()]
+            provider_message_id = "123" if expected == "ACCEPTED" else None
+            error_code = "TELEGRAM_TRANSPORT_ERROR" if expected == "UNCONFIRMED" else None
+            completed_at = None if expected == "CLAIMED" else now
+            assert row["provider_message_id"] == provider_message_id
+            assert row["error_code"] == error_code
+            assert row["completed_at"] == completed_at
+            (chunk,) = row["chunks"]
+            assert chunk["status"] == expected and chunk["body"] == row["body"]
+            assert chunk["claimed_at"] == now.isoformat()
+            assert chunk.get("provider_message_id") == provider_message_id
+            assert chunk.get("error_code") == error_code
+            assert chunk.get("completed_at") == (completed_at.isoformat() if completed_at else None)
+        return after
+
+
+async def assert_daily_dispatches_not_replayed(database):
+    adapter = AsyncMock()
+    adapter.deliver.side_effect = AssertionError("A restored day may not be sent again")
+    reader = AsyncMock(side_effect=AssertionError("A restored day needs no new snapshot"))
+    for now, _ in DAILY_DISPATCHES:
+        await run_daily_dispatch(database, now, adapter, reader)
+    adapter.deliver.assert_not_awaited()
+    reader.assert_not_awaited()
+
+
+def reaction_endpoint(before):
+    (alert,) = before["alerts"]
+    return f"/api/v1/alerts/trades/{alert['trade_id']}/{alert['id']}/reactions"
+
+
+async def prepare_reactions(url, before):
+    async with _client(url) as (client, database):
+        assert await _state(database.engine) == before
+        for kind in ("SEEN", "DECLINED"):
+            response = await client.post(reaction_endpoint(before), json={"kind": kind})
+            assert response.status_code == 200, response.text
+        after = await _state(database.engine)
+        assert {table for table in before if before[table] != after[table]} == {"alert_reactions"}
+        assert {row["kind"] for row in after["alert_reactions"]} == {"SEEN", "DECLINED"}
+        return after
+
+
 async def resume(url, scope, payload, request, quote, before):
     async with _client(url) as (client, database):
+        assert await _state(database.engine) == before
+        await assert_daily_dispatches_not_replayed(database)
+        for kind in ("SEEN", "DECLINED"):
+            response = await client.post(reaction_endpoint(before), json={"kind": kind})
+            assert response.status_code == 200, response.text
         assert await _state(database.engine) == before
         await post(client, BASE + "/purchases/from-plan", payload)
         await ProductReviewReadiness(database).prepare_for_review(
@@ -275,6 +392,12 @@ async def resume(url, scope, payload, request, quote, before):
         ] == [(1, "FAILED"), (2, "DELIVERED")]
         changed = {table for table in before if before[table] != after[table]}
         assert changed == {"notifications", "notification_delivery_attempts"}
+
+
+async def assert_source_unchanged(url, before):
+    # A target restore and resumed work must not change the backup source.
+    async with _client(url) as (_, database):
+        assert await _state(database.engine) == before
 
 
 def backup(checkout):
@@ -347,6 +470,21 @@ def test_complete_restore_and_restart(cluster, migration_checkout, tmp_path):
     sql(SOURCE, "DROP TABLE sparcero_poll_slots")
     _migrate(source, "head")
     facts = asyncio.run(prepare(source))
+    # Prove the existing Sparcero downgrade guard independently, before the
+    # new nonempty daily-status guard can intercept it. Transactional DDL
+    # must restore the empty 0071/0072 tables and head when 0069 rejects the downgrade.
+    with pytest.raises(
+        AssertionError, match="Cannot downgrade while recorded Sparcero evidence exists"
+    ):
+        _migrate(source, "20261228_0068", action="downgrade")
+    assert sql(SOURCE, "SELECT version_num FROM alembic_version") == "20261230_0072"
+    facts = (*facts[:-1], asyncio.run(prepare_daily_dispatches(source, facts[-1])))
+    with pytest.raises(
+        AssertionError, match="Cannot downgrade while recorded Telegram status dispatches exist"
+    ):
+        _migrate(source, "20261228_0069", action="downgrade")
+    assert sql(SOURCE, "SELECT version_num FROM alembic_version") == "20261230_0072"
+    facts = (*facts[:-1], asyncio.run(prepare_reactions(source, facts[-1])))
     archive, partial = backup(migration_checkout)
     assert run("pg_restore", "--list", archive)
     snapshot = identify(archive)
@@ -369,12 +507,16 @@ def test_complete_restore_and_restart(cluster, migration_checkout, tmp_path):
     assert sql(TARGET, "SELECT to_regclass('alembic_version') IS NULL") == "t"
     restore(archive, snapshot)
     with pytest.raises(
-        AssertionError, match="Cannot downgrade while recorded Sparcero evidence exists"
+        AssertionError, match="Cannot downgrade while recorded alert reactions exist"
     ):
-        _migrate(target, "20261228_0068", action="downgrade")
+        _migrate(target, "20261230_0071", action="downgrade")
+    assert sql(TARGET, "SELECT version_num FROM alembic_version") == "20261230_0072"
+    assert sql(TARGET, "SELECT count(*) FROM daily_telegram_status") == "3"
+    assert sql(TARGET, "SELECT count(*) FROM alert_reactions") == "2"
     run("pg_ctl", "-w", "-m", "fast", "-l", tmp_path / "server.log", "restart")
     startup(target)
     asyncio.run(resume(target, *facts))
+    asyncio.run(assert_source_unchanged(source, facts[-1]))
     sql(TARGET, "INSERT INTO alembic_version VALUES ('synthetic_mixed_revision')")
     with pytest.raises(RuntimeError, match="Database schema mismatch"):
         startup(target)

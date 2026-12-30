@@ -150,7 +150,8 @@ async def test_persisted_quote_outage_and_real_recovery_are_visible_without_poll
         advance(clock)
         failed = await refresh(value, c)
         check = source(failed)
-        assert failed["status"] == "AVAILABLE"
+        assert failed["status"] == "MISSING"
+        assert failed["last_success_at"] == initial["last_success_at"]
         assert check["retained_quote"] is True
         assert check["qualified_success"] is False
         assert check["last_success_at"] == NOW

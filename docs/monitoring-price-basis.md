@@ -1,20 +1,40 @@
-# Instrumentbezug der Stop-/Zielprüfung
+# Instrumentbezug der Stop- und Zielprüfung
 
-## Ursache und Entscheidung
+## Welcher Wert gilt?
 
-Der bisherige Resolver übernahm Zahlen aus FT-010 oder dem historischen FT-007-Plan und verglich sie durchgehend mit dem Tief/Hoch des Basiswerts. FT-010 speicherte keinen Instrument- oder Währungsbezug. Damit konnte ein Optionsschein-Ziel von 2,50 fälschlich durch einen Basiswertkurs von 337 ausgelöst werden.
+Für jede offene Position werden Stop und Ziel getrennt bestimmt. Der Schlüssel besteht aus Position und Regel (`CURRENT_STOP` oder `CURRENT_TARGET`). Der letzte wirksame FT-010-Eintrag der jeweiligen Seite liefert den Wert **und seinen eigenen Bezug**. Fehlt bei diesem Eintrag die Bindung, bleibt diese Seite mit `RULE_PRICE_BASIS_UNCONFIRMED` offen. Eine ältere oder für die andere Seite gespeicherte Bindung ergänzt sie nicht. Die Schwellen bleiben unverändert.
 
-Jeder automatisch geprüfte Stop und jedes Ziel benötigt jetzt eine ausdrücklich bestätigte `price_binding`: `basis` (`WARRANT` oder `UNDERLYING`), `instrument_id` und `currency`. Die Bestätigung wird als neuer immutable FT-010-Managementeintrag gespeichert. Produkt- und Basiswertidentität müssen zum Trade gehören. Auch ein unveränderter Zahlenwert kann mit seinem Bezug erneut gespeichert werden. Es gibt keine Interpretation anhand der Größenordnung und keine automatische Währungsumrechnung.
+Ohne wirksame Änderung der betreffenden Seite ist die festgehaltene FT-007-Planversion maßgeblich. Deren ausdrückliche Bindung setzt eine belegte Gültigkeit beim wirksamen Eröffnungskauf voraus. Bei einer Korrektur zählt die berichtigte Ausführungszeit. Ein bloßes Datum genügt nur dann, wenn der gesamte mögliche Tag in der belegten Zeitzone eindeutig im Freigabefenster liegt. Bei ungeklärtem Zeitbezug nennt die Prüfung den Grund mit dem Präfix `PLAN_PURCHASE_`. Ein eigenständig belegter Managementwert bleibt prüfbar.
 
-Vorhandene ungebundene Managementwerte und die historische Plan-Rückfallquelle bleiben sichtbar, sind aber für die automatische Regelprüfung `RULE_PRICE_BASIS_UNCONFIRMED`. FT-007 bleibt produktneutral; sein numerischer Plan wird nicht nachträglich umgedeutet. Für eine automatische Basiswert-Regel muss der entsprechende Wert in FT-010 ausdrücklich als Basiswertpreis bestätigt werden.
+Der letzte reguläre Lauf führt pro Regel die wirksame Schwelle, Basis, Instrument-ID und Währung, Status und Begründung. Soweit vorhanden kommen die ursprüngliche Planversion, deren Bindung mit Präfix `plan_`, die zeitliche Einordnung des Kaufs sowie die ID des wirksamen Managementereignisses hinzu. In der Oberfläche stehen diese Angaben unter **Herkunft und Prüfgrund**. Sie unterscheiden fehlende Erfassung von abweichenden späteren Angaben. Aus einem fehlenden Beleg lässt sich keine frühere Nutzerentscheidung rekonstruieren.
 
-## Auswertung
+## Welcher Kurs darf die Regel prüfen?
 
-- `WARRANT`: bestehende `ProductPositionValuationService` und bestehender Quote-Resolver. Verifizierter Bid oder ausdrücklich ausgewiesener Last-/Close-Referenzpreis. Fehlende Basiswert-Mappings blockieren diese Prüfung nicht. Fehlende Produktprovenienz oder unpassende Instrument-/Währungsidentität bleiben gesperrt.
-- `UNDERLYING`: aktives primäres Listing, bestehendes Mapping und abgeschlossene Tagesdaten. Stop gegen Tagestief, Ziel gegen Tageshoch. Listing, Währung, Qualität und Handelstag werden geprüft. Aktuelle, noch nicht abgeschlossene Handelstage sind ausgeschlossen. Die bisherige maximale Tagesdatenalter-Grenze bleibt bestehen.
-- Veraltete/indikative Produktkurse dürfen gemäß vorhandener Bewertungsrichtlinie Hinweise erzeugen; Quelle, Kursart, Originalzeitpunkt, Abrufzeitpunkt und Warnung werden gespeichert. Es entsteht keine Orderfreigabe.
-- Der Bezug gehört zur Identität des gespeicherten Regelzustands. Ein Wechsel des Instruments oder der Währung übernimmt keinen ausgelösten Zustand einer anders bezogenen Regel. Ältere Beobachtungen können einen neueren Regelzustand nicht überschreiben.
-- Datenabruf und Regelprüfung behalten ihre konfigurierten Intervalle. Es werden keine zusätzlichen kostenpflichtigen Provider oder Abonnements eingerichtet. Die Prüfung nutzt die vorhandenen Provider und deren Zugangs-/Rate-Limit-Regeln.
+- **Optionsschein**. Der eigene positive BID muss zum Produkt, Trade, zur Position, zum Listing und zur Währung passen. Originalzeit, Kursalter, Quellenentscheidung und Handelsstatus müssen die Prüfung erlauben. Die Geldseitenzeit hat Vorrang. Ein gültiger Abruf allein verjüngt den Kurs nicht. ASK, Umsatz, Schlusskurs, Sparcero-Referenz und beibehaltene Kurse nach einem Fehler reichen nicht. Ein gekaufter PUT und ein gekaufter CALL verwenden beim **eigenen Preis** dieselben Vergleiche. Stop bei kleiner oder gleich, Ziel bei größer oder gleich.
+- **Basiswert**. Das bestehende Tagesmodell für einen eindeutig belegten CALL verwendet das Tief für den Stop und das Hoch für das Ziel. Es braucht ein aktives primäres Listing, passendes Mapping, dieselbe Währung und gültige abgeschlossene Tagesdaten innerhalb der Altersgrenze. Ein PUT, unbekannte Richtung oder widersprüchliche Richtungen sind für diesen Tagesvergleich gesperrt. Der bestehende Fachvertrag gibt dafür keinen umgekehrten Vergleich frei. Bei zwei Treffern am selben Handelstag bleibt die Reihenfolge offen (`STOP_AND_TARGET_ORDER_UNKNOWN`).
+- **Pausen**. Die gewöhnliche Prüfung eines Produktgeldkurses verlangt `OPEN`. Ein geschlossener Markt oder die nachgewiesene gettex-Pause ergibt bei sonst passenden Belegen `DEFERRED`. Ein unbekannter Status außerhalb dieser Pause, eine Unterbrechung oder ein Widerspruch verhindert die Prüfung. Keine dieser Situationen ist eine Entwarnung. Den gesonderten strengeren Verlustpfad qualifiziert diese Prüfung ebenfalls nicht.
+- **Diagnose**. Ein abrufbarer Kurs, eine erfolgreiche Hintergrundaufgabe und eine tatsächlich geprüfte Regel sind getrennte Befunde. Die Quellenmatrix zählt einen BID ohne bestätigtes `OPEN` nicht als geeignet. Ob die Regel mit diesem Kurs tatsächlich geprüft wurde, zeigt allein der nach Position und Trade abgeglichene letzte Zyklus. Es entsteht keine Order.
+
+## Tabellarische Regression
+
+Synthetische Daten aus `test_rule_origin_and_direction.py`, `test_rule_price_binding.py` und `test_read_warrant_quote_supply.py`. Alle Schwellen und Preise sind Testwerte. Die zweite Seite ist in den Mischfällen ein unabhängig gebundenes Produktziel von 2,50 EUR mit BID 0,24 EUR.
+
+| Richtung | Bezug und Regel | Schwelle | Kurs und Status | Erwartet | Im Test beobachtet |
+|---|---|---:|---|---|---|
+| CALL | Basiswert, Stop | 1,10 | Tagestief 23 900, abgeschlossen | geprüft, kein Treffer | beide Seiten geprüft |
+| PUT | Basiswert, Stop | 1,10 | kein zulässiger Vergleich | nur Stop gesperrt | BLOCKED, Ziel AVAILABLE |
+| fehlt oder widersprüchlich | Basiswert, Stop | 1,10 | kein zulässiger Vergleich | nur Stop gesperrt | BLOCKED, Ziel AVAILABLE |
+| PUT oder unbekannt | Produkt, Stop | 1,10 | BID 0,24, OPEN | Stop erreicht | eine Stopmeldung |
+| unabhängig | Produkt, Ziel | 2,50 | BID 0,24, OPEN | unter Ziel | geprüft, keine Zielmeldung |
+| CALL | Bindung fehlt, falsche ID oder Währung beim Stop | 1,10 | Produktziel separat versorgt | Stop gesperrt, Ziel prüfbar | BLOCKED, Ziel AVAILABLE |
+| unabhängig | Produkt, Ziel | 2,50 | BID 0,24, CLOSED | zurückgestellt | DEFERRED |
+| unabhängig | Produkt, Ziel | 2,50 | BID 0,24, UNKNOWN, fehlend, HALTED oder SUSPENDED | kein Vergleich | BLOCKED |
+| unabhängig | Produkt, beide | je 2,50 | gettex, letzter Sitzungs-BID, Sonntag | keine Auswertung oder Erholung | zweimal DEFERRED, keine Zustandsänderung |
+| steigender Basiswert | Tagesvergleich, beide | 23 900 / 24 200 | Tief 23 900, Hoch 24 200 | zwei Treffer, Reihenfolge offen | zwei Meldungen, bei Wiederholung zwei dedupliziert |
+
+## Bestehenden Lauf passiv prüfen
+
+Im installierten Arbeitsverzeichnis liest `python3 scripts/read-warrant-quote-supply.py --matrix` die lokale API. Die Ausgabe enthält private Bestandsdaten und bleibt lokal. In `monitoring_runtime.last_rule_checks` sind nur Prüfungen des letzten abgeschlossenen Laufs mit passender aktueller Zuordnung enthalten. Ein fehlender Lauf ist kein Nachweis erfolgreicher Prüfungen. Die folgenden älteren Betriebsanleitungen beschreiben gesonderte Eingriffe und gehören **nicht** zur passiven Prüfung.
 
 ## Alte Meldungen
 

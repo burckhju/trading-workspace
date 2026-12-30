@@ -150,6 +150,20 @@ async def test_durable_round_trip_and_audited_correction_invalidates_old_quote(
                 )
                 assert held.data.retained and held.data.bid == Decimal("0.24")
                 assert held.retrieved_at == now and held.data.observed_at == now
+                # A cache miss with a new receipt and the same original
+                # quote must keep the outage marker, including after restart.
+                later = datetime.now(UTC)
+                provider.get_warrant_listing_quote.side_effect = None
+                provider.get_warrant_listing_quote.return_value = replace(
+                    original, retrieved_at=later, data=replace(original.data, assessed_at=later)
+                )
+                replay_reader = RetainedWarrantQuoteProvider(
+                    database, provider, original.provider, capture_clock=lambda: later
+                )
+                replay = await replay_reader.get_warrant_listing_quote(request)
+                assert replay.data.retained and replay.data.refresh_error == "TimeoutError"
+                assert replay.data.observed_at == now and replay.retrieved_at == now
+                assert (await replay_reader.read_saved(request)).data.retained
                 # Qualify the new immutable journal against actual migrated PostgreSQL.
                 journal = (
                     await connection.execute(

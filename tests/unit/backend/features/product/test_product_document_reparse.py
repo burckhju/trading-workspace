@@ -31,6 +31,7 @@ from tests.unit.backend.providers.product_review_document_fixture import (
     synthetic_kid_pdf,
 )
 
+from app.features.market.persistence.models import IssuerModel
 from app.features.product.domain.price_scale_evidence import ProductPriceScaleBinding
 from app.features.product.persistence.models import WarrantTermsVersionModel
 from app.features.product.persistence.review_evidence import (
@@ -364,6 +365,7 @@ async def test_active_readiness_upgrades_before_network_backoff_without_changing
         ("v4", "www.example.invalid", UNDERLYING_ISIN),
         ("v5", "www.example.invalid", UNDERLYING_ISIN),
         ("v6", "www.example.invalid", UNDERLYING_ISIN),
+        ("v7", "www.example.invalid", UNDERLYING_ISIN),
     ],
     ids=[
         "v3-was-ambiguous",
@@ -371,6 +373,7 @@ async def test_active_readiness_upgrades_before_network_backoff_without_changing
         "v4-www-remains-correct",
         "v5-remains-readable",
         "v6-remains-readable",
+        "v7-remains-readable",
     ],
 )
 async def test_readiness_reparses_bnp_original_before_the_network_budget_opens(
@@ -392,7 +395,9 @@ async def test_readiness_reparses_bnp_original_before_the_network_budget_opens(
         **old.facts,
         "underlying_isin": previous_underlying,
         "current_terms_date_role": "PAYMENT",
-        "issues": ["PRODUCT_DOCUMENT_UNDERLYING_AMBIGUOUS"] if previous_underlying is None else [],
+        "issues": (
+            ["PRODUCT_DOCUMENT_UNDERLYING_AMBIGUOUS"] if previous_underlying is None else []
+        ),
     }
     context.sql.commit()
     budget = attempt(context)
@@ -405,7 +410,7 @@ async def test_readiness_reparses_bnp_original_before_the_network_budget_opens(
     report = await read(context)
     assert report.status == "AVAILABLE" and report.revision_id != old.id
     row = context.sql.get(ProductReviewDocumentModel, report.revision_id)
-    assert row.parser_version == PARSER_VERSION == "current-product-document-v7"
+    assert row.parser_version == PARSER_VERSION == "current-product-document-v8"
     assert row.facts["underlying_isin"] == UNDERLYING_ISIN
     assert (row.document, row.document_sha256, row.retrieved_at, row.binding) == (
         old.document,
@@ -510,3 +515,72 @@ async def test_due_network_work_cannot_downgrade_a_future_parser(context, monkey
     with pytest.raises(ValueError, match="PRODUCT_DOCUMENT_PARSER_UNSUPPORTED"):
         await record(context, document())
     assert context.sql.scalar(select(func.count()).select_from(ProductReviewDocumentModel)) == 1
+
+
+@pytest.mark.asyncio
+async def test_unicredit_v7_ambiguity_reparse_preserves_bytes_and_independent_terms(
+    context, monkeypatch
+):
+    from tests.unit.backend.providers.stock_call_fixture import SWISS, UNICREDIT_STOCK
+
+    from app.providers.product_review_documents import kid_url
+
+    context.sql.get(IssuerModel, ISSUER).legal_name = "UniCredit Bank GmbH"
+    context.underlying.isin = SWISS
+    context.sql.commit()
+    old = legacy(context)
+    old.parser_version = "current-product-document-v7"
+    old.source_reference = kid_url("UniCredit", ISIN)
+    old.document = synthetic_kid_pdf(UNICREDIT_STOCK)
+    old.document_sha256 = hashlib.sha256(old.document).hexdigest()
+    old.facts = {
+        **old.facts,
+        "underlying_isin": None,
+        "unit": None,
+        "reference_venue_mic": None,
+        "product_end_on": END.isoformat(),
+        "product_end_basis": "FINAL_VALUATION_DAY",
+        "payment_on": PAYMENT.isoformat(),
+        "payment_basis": "FINAL_PAYMENT_DAY",
+        "payment_qualifier": "DOCUMENTED_DATE",
+        "current_terms_date_role": "PAYMENT",
+        "issues": ["PRODUCT_DOCUMENT_UNDERLYING_AMBIGUOUS"],
+    }
+    context.sql.commit()
+    old_facts = deepcopy(old.facts)
+    budget = attempt(context)
+    fetch = AsyncMock(side_effect=AssertionError("Existing original must be reused"))
+    monkeypatch.setattr(acquisition, "fetch_original", fetch)
+    await context.readiness.prepare_for_review(
+        workspace_id=WORKSPACE, trade_id=TRADE, position_id=POSITION
+    )
+    report = await read(context)
+    row = context.sql.get(ProductReviewDocumentModel, report.revision_id)
+    assert row.id != old.id and row.parser_version == PARSER_VERSION
+    assert row.facts["underlying_isin"] == SWISS
+    assert report.reference_venue_mic == "XSWX"
+    assert report.status == "MISSING" and report.reasons == ("PRODUCT_REVIEW_UNIT_UNPROVEN",)
+    assert report.product_end_on == END and report.payment_on == PAYMENT
+    assert report.current_terms_date_role == "PAYMENT"
+    assert (
+        row.document,
+        row.document_sha256,
+        row.source_reference,
+        row.retrieved_at,
+        row.binding,
+    ) == (
+        old.document,
+        old.document_sha256,
+        old.source_reference,
+        old.retrieved_at,
+        old.binding,
+    )
+    assert old.facts == old_facts
+    assert context.terms.maturity_date == PAYMENT and context.terms.version_no == 1
+    assert context.sql.get(IssuerModel, ISSUER).legal_name == "UniCredit Bank GmbH"
+    await context.readiness.prepare_for_review(
+        workspace_id=WORKSPACE, trade_id=TRADE, position_id=POSITION
+    )
+    fetch.assert_not_awaited()
+    assert context.sql.scalar(select(func.count()).select_from(ProductReviewDocumentModel)) == 2
+    assert budget.next_attempt_at == NOW + timedelta(hours=24)

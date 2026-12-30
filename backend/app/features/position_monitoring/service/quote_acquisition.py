@@ -166,7 +166,28 @@ class PositionQuoteAcquisitionService:
                 selection_status=preflight.selection_status,
                 selection_reason=preflight.selection_reason,
             )
+            previous = self._latest.get(key)
+            last = previous[1] if previous is not None and previous[0] == routes else None
+            live_attempts = (
+                tuple(
+                    item
+                    for item in last.attempts
+                    if item.phase == "FETCH"
+                    and item.status != "USABLE"
+                    and item.reasons != ("WARRANT_QUOTE_RETRY_PENDING",)
+                )
+                if last is not None
+                else ()
+            )
             if fetch:
+                # A suppressed call is not a new provider attempt. Keep the
+                # causal failure for passive diagnostics on this exact route.
+                if (
+                    result.reason == "WARRANT_QUOTE_RETRY_PENDING"
+                    and result.attempted_route_count == 0
+                    and live_attempts
+                ):
+                    return result
                 self._latest[key] = (routes, result)
                 self._latest.move_to_end(key)
                 while len(self._latest) > 1024:
@@ -197,11 +218,9 @@ class PositionQuoteAcquisitionService:
                     status="PROVIDER_ERROR",
                     reason="WARRANT_QUOTE_RETRY_PENDING",
                     next_retry_at=min(pending),
+                    attempts=(*result.attempts, *live_attempts),
                 )
-            previous = self._latest.get(key)
-            if previous is not None and previous[0] == routes:
-                last = previous[1]
-                live_attempts = tuple(item for item in last.attempts if item.phase == "FETCH")
+            if last is not None:
                 if last.status == "PROVIDER_ERROR" and last.reason != "WARRANT_QUOTE_RETRY_PENDING":
                     return replace(
                         result,

@@ -58,4 +58,4 @@ async def test_alert_creates_exactly_one_telegram_notification() -> None:
 
     assert first.id == second.id
     assert len(repo.values) == 1
-    assert "Target erreicht" in first.body
+    assert "Gespeicherter Regelhinweis (Kursbezug nicht belegt)" in first.body

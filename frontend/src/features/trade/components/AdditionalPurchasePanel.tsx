@@ -4,11 +4,15 @@ import { ActionFeedback } from '../../../shared/notices/ActionFeedback';
 import { useEffect, useRef, useState } from 'react';
 
 import { captureRequest, executionTime, finishCapture, localToday } from '../services/capture';
+import {
+  consumePurchaseDraft,
+  peekPurchaseDraft,
+  type PurchaseDraft,
+} from '../services/purchaseDraftHandoff';
 import { tradeManagementApiClient } from '../services/client';
 import {
   emptyExecutionCurrency,
   executionCurrencyDeclaration,
-  type ExecutionCurrencyDraft,
 } from '../services/executionCurrency';
 import { ExecutionCurrencyPreview } from './ExecutionCurrencyPreview';
 import { ExecutionDateInput } from './ExecutionDateInput';
@@ -19,27 +23,37 @@ interface Props {
   onChanged: () => Promise<void>;
   isWriteBlocked?: () => boolean;
   reloadToken?: number;
-}
-interface Draft {
-  quantity: string;
-  price: string;
-  date: string;
-  time: string;
-  currency: ExecutionCurrencyDraft;
+  productId?: string;
+  purchaseDraftToken?: string | null;
 }
 
 export function AdditionalPurchasePanel(props: Props) {
   return <AdditionalPurchaseContext key={props.tradeId} {...props} />;
 }
 
-function AdditionalPurchaseContext({ tradeId, onChanged, isWriteBlocked, reloadToken }: Props) {
-  const [draft, setDraft] = useState<Draft>(() => ({
-    quantity: '',
-    price: '',
-    date: localToday(),
-    time: '',
-    currency: emptyExecutionCurrency(),
-  }));
+function AdditionalPurchaseContext({
+  tradeId,
+  onChanged,
+  isWriteBlocked,
+  reloadToken,
+  productId,
+  purchaseDraftToken,
+}: Props) {
+  const [handoff] = useState(() => peekPurchaseDraft(purchaseDraftToken, tradeId, productId));
+  const [showHandoff, setShowHandoff] = useState(Boolean(handoff));
+  const [draft, setDraft] = useState<PurchaseDraft>(
+    () =>
+      handoff ?? {
+        quantity: '',
+        price: '',
+        date: localToday(),
+        time: '',
+        currency: emptyExecutionCurrency(),
+      },
+  );
+  useEffect(() => {
+    consumePurchaseDraft(purchaseDraftToken);
+  }, [purchaseDraftToken]);
   const draftRef = useRef(draft);
   const initialDate = useRef(draft.date);
   const { quantity, price, date, time, currency } = draft;
@@ -71,13 +85,14 @@ function AdditionalPurchaseContext({ tradeId, onChanged, isWriteBlocked, reloadT
     };
   }, []);
 
-  function changeDraft(value: Partial<Draft>) {
+  function changeDraft(value: Partial<PurchaseDraft>) {
     if (lock.current) return;
     draftRef.current = { ...draftRef.current, ...value };
     setDraft(draftRef.current);
     notify();
   }
   function resetDraft() {
+    setShowHandoff(false);
     draftRef.current = {
       quantity: '',
       price: '',
@@ -154,6 +169,19 @@ function AdditionalPurchaseContext({ tradeId, onChanged, isWriteBlocked, reloadT
         Ein tatsächlicher weiterer Kauf wird diesem offenen Trade zugeordnet. Kein zweiter Trade und
         keine Broker-Order.
       </p>
+      {showHandoff && (
+        <p role="status" className="mt-3 rounded border border-sky-800 p-3 text-sm text-sky-200">
+          Eingaben übernommen, noch nicht gebucht. Bitte mit den vorhandenen Buchungen und dem
+          Ausführungsbeleg vergleichen. „Nachkauf speichern“ bestätigt den tatsächlichen weiteren
+          Kauf.
+        </p>
+      )}
+      {purchaseDraftToken && !handoff && (
+        <p role="status" className="mt-3 text-sm text-amber-300">
+          Die einmalige Eingabeübergabe ist nicht verfügbar. Bereits gespeicherte Käufe findest du
+          im Buchungsverlauf.
+        </p>
+      )}
       <fieldset disabled={busy} className="mt-4 grid min-w-0 gap-3 sm:grid-cols-3">
         <label>
           Nachkaufmenge

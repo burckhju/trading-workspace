@@ -48,17 +48,29 @@ _REASONS.update(
         "REVIEW_TRADE_MISSING": "Wirtschaftlicher Trade fehlt; Prüfzustellung unterdrückt.",
     }
 )
-POSITION_SUPPRESSION_CODES = (*B04_SUPPRESSION_CODES, *REVIEW_SUPPRESSION_CODES)
+PRICE_RULE_ALERT_TYPES = (AlertType.STOP_REACHED.value, AlertType.TARGET_REACHED.value)
+PRICE_RULE_REASONS = {
+    "RULE_ALERT_RESOLVED": "Stop- oder Zielbedingung beendet. Zustellung unterdrückt.",
+    "RULE_POSITION_CLOSED": "Vollverkauf belegt. Stop- oder Zielzustellung unterdrückt.",
+    "RULE_TRADE_MISSING": "Wirtschaftlicher Trade fehlt. Regelzustellung unterdrückt.",
+}
+_REASONS.update(PRICE_RULE_REASONS)
+POSITION_SUPPRESSION_CODES = (
+    *B04_SUPPRESSION_CODES,
+    *REVIEW_SUPPRESSION_CODES,
+    *PRICE_RULE_REASONS,
+)
 POSITION_REVIEW_ALERT_TYPES = (
     AlertType.INDICATIVE_ENTRY_LOSS.value,
     AlertType.POSITION_REVIEW_DUE.value,
     AlertType.POSITION_DATA_UNAVAILABLE.value,
     AlertType.PRODUCT_DEADLINE_REVIEW.value,
 )
-POSITION_GUARDED_ALERT_TYPES = (
+LOSS_AND_REVIEW_ALERT_TYPES = (
     AlertType.HEBELTRADER_B04_LOSS.value,
     *POSITION_REVIEW_ALERT_TYPES,
 )
+POSITION_GUARDED_ALERT_TYPES = (*LOSS_AND_REVIEW_ALERT_TYPES, *PRICE_RULE_ALERT_TYPES)
 
 
 async def suppress_b04_notification(

@@ -5,7 +5,9 @@ import { alertApiClient } from '../services/client';
 import type { MonitoringRuntimeStatusResponse } from '../types/api';
 import { MonitoringRuntimePanel } from './MonitoringRuntimePanel';
 
-vi.mock('../services/client', () => ({ alertApiClient: { monitoringRuntime: vi.fn() } }));
+vi.mock('../services/client', () => ({
+  alertApiClient: { monitoringRuntime: vi.fn() },
+}));
 
 const value: MonitoringRuntimeStatusResponse = {
   enabled: true,
@@ -36,6 +38,41 @@ describe('MonitoringRuntimePanel', () => {
   afterEach(() => {
     cleanup();
     vi.useRealTimers();
+  });
+
+  it('keeps an unconfirmed override separate from plan evidence and closed trading', async () => {
+    vi.mocked(alertApiClient.monitoringRuntime).mockResolvedValue({
+      ...value,
+      last_rule_checks: [
+        {
+          trade_id: 'x',
+          rule_key: 'CURRENT_STOP',
+          status: 'BLOCKED',
+          reason: 'RULE_PRICE_BASIS_UNCONFIRMED',
+          threshold: '2',
+          plan_version_id: 'plan-a',
+          plan_basis: 'WARRANT',
+          plan_currency: 'EUR',
+          management_event_id: 'change-b',
+        },
+        {
+          trade_id: 'x',
+          rule_key: 'CURRENT_TARGET',
+          status: 'DEFERRED',
+          reason: 'WARRANT_TRADING_CLOSED',
+          threshold: '4',
+          currency: 'EUR',
+          basis: 'WARRANT',
+        },
+      ],
+    });
+    render(<MonitoringRuntimePanel tradeId="x" />);
+    expect(await screen.findByText(/fehlt die Bestätigung/)).toBeVisible();
+    expect(screen.getByText(/Ziel-Prüfung · Optionsschein/)).toBeVisible();
+    expect(screen.getByText(/Nicht geprüft · Handel geschlossen/)).toBeVisible();
+    expect(screen.getByText(/Wirksame Änderung · change-b/)).toBeInTheDocument();
+    expect(screen.getByText(/Planversion · plan-a/)).toBeInTheDocument();
+    expect(screen.queryByText(/Geprüft · Beobachtet/)).toBeNull();
   });
 
   it('distinguishes an unevaluated rule from a checked price', async () => {
@@ -319,12 +356,19 @@ describe('MonitoringRuntimePanel', () => {
     ],
     [
       'position error',
-      { last_result: { ...reviewValue.last_result, review_position_errors: 1 } },
+      {
+        last_result: { ...reviewValue.last_result, review_position_errors: 1 },
+      },
       'Teilumfang eingeschaltet · Daten- oder Auswertungsprobleme',
     ],
     [
       'no positions',
-      { last_result: { ...reviewValue.last_result, review_positions_evaluated: 0 } },
+      {
+        last_result: {
+          ...reviewValue.last_result,
+          review_positions_evaluated: 0,
+        },
+      },
       'Teilumfang eingeschaltet · keine Position ausgewertet',
     ],
   ])(

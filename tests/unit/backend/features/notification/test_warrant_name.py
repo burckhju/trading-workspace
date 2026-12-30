@@ -41,7 +41,8 @@ def alert(kind: AlertType = AlertType.TARGET_REACHED) -> Alert:
         price_context={
             "basis": "UNDERLYING",
             "currency": "USD",
-            "price_type": "DAILY_HIGH",
+            "price_type": "DAILY_LOW" if kind is AlertType.STOP_REACHED else "DAILY_HIGH",
+            "trading_date": "2026-09-13",
             "provider": "SYNTHETIC",
             "provider_identity": "EXAMPLE.US",
             "observed_at": NOW.isoformat(),
@@ -57,23 +58,23 @@ def test_product_name_does_not_replace_price_basis_or_warning(kind: AlertType) -
         value, symbol="EXAMPLE", warrant_name=NAME, warrant_isin=ISIN, warrant_wkn=WKN
     )
     assert body.splitlines()[:3] == [
-        "Position Alert",
+        ("🔴 Stop erreicht" if kind is AlertType.STOP_REACHED else "🔔 Ziel erreicht")
+        + " (indikativ)",
         f"Optionsschein: {NAME}",
         f"WKN: {WKN} | ISIN: {ISIN}",
     ]
     assert "EXAMPLE\n" in body
-    assert ("Stop erreicht" if kind is AlertType.STOP_REACHED else "Target erreicht") in body
+    assert ("Stop erreicht" if kind is AlertType.STOP_REACHED else "Ziel erreicht") in body
     for text in (
-        "Kursbezug: UNDERLYING",
-        "Währung: USD",
-        "Kursart: DAILY_HIGH",
+        "Kursbezug: Basiswert · "
+        + ("Tagestief" if kind is AlertType.STOP_REACHED else "Tageshoch"),
         "Quelle: SYNTHETIC",
-        "Provider-ID: EXAMPLE.US",
-        f"Kurszeitpunkt: {NOW.isoformat()}",
-        "Hinweis: INDICATIVE_REFERENCE_PRICE",
+        "Handelstag: 2026-09-13",
+        f"Kurszeit (Quelle): {NOW.isoformat()}",
+        "indikativ",
         "Keine Orderfreigabe.",
-        "Kurs: 121",
-        "Schwelle: 120",
+        "Preis: 121 USD | Schwelle: 120 USD",
+        "Aktuellen Kurs in der Bank-App prüfen.",
     ):
         assert text in body
     assert value.price_context["basis"] == "UNDERLYING"
@@ -179,7 +180,54 @@ def test_risk_message_names_metric_fraction_version_and_no_execution(kind):
     )
     body = format_position_alert(value, symbol="TEST", warrant_name=NAME)
     assert "Messwert: 42.00%" in body
-    assert "Regel: POSITION_RISK_V1 / Revision 2" in body
+    assert "POSITION_RISK_V1" not in body
     assert "Handelstag: 2026-09-23" in body and "Quelle: SYNTHETIC" in body
     assert "Keine Orderfreigabe" in body and NAME in body
-    assert "Target erreicht" not in body and "Kurs: " not in body
+    assert "Ziel erreicht" not in body and "Kurs: " not in body
+
+
+def test_delayed_warrant_message_does_not_replace_missing_source_clock_with_receipt():
+    from dataclasses import replace
+
+    item = replace(
+        alert(AlertType.STOP_REACHED),
+        observed_value=Decimal("0.42"),
+        threshold_value=Decimal("0.45"),
+        price_context={
+            "basis": "WARRANT",
+            "currency": "EUR",
+            "price_type": "BID",
+            "provider": "GETTEX_DELAYED",
+            "delay_seconds": "900",
+            "observed_at": None,
+            "retrieved_at": NOW.isoformat(),
+        },
+    )
+    body = format_position_alert(item, symbol="SYNTHETIC", warrant_name=NAME)
+    assert "Optionsschein · Geldkurs (BID)" in body
+    assert "Preis: 0.42 EUR | Schwelle: 0.45 EUR" in body
+    assert "Verzögerung laut Quelle: 15 Min." in body
+    assert "Kurszeit (Quelle): —" in body
+    assert "Original-Geldkurszeit:" not in body
+    assert "Bank-App prüfen" in body
+    assert "Festgestellt: " + NOW.isoformat() in body
+
+
+def test_issuer_indication_keeps_warning_even_if_delay_is_missing():
+    from dataclasses import replace
+
+    item = replace(
+        alert(),
+        price_context={
+            "basis": "WARRANT",
+            "currency": "EUR",
+            "price_type": "BID",
+            "provider": "SYNTHETIC",
+            "evaluation_mode": "INDICATIVE_ISSUER",
+            "observed_at": None,
+        },
+    )
+    body = format_position_alert(item, symbol="SYNTHETIC")
+    assert "Ziel erreicht (indikativ)" in body
+    assert "Verzögerung nicht belegt" in body
+    assert "Kurszeit (Quelle): —" in body

@@ -28,7 +28,11 @@ def format_review_alert(
             venue = context.get("exit_venue_mic")
         last_trading = context.get("last_trading_on") if venue else None
         lines = [
-            "Produktfrist prüfen",
+            (
+                "🟠 Datenlücke · Produktfrist"
+                if alert.alert_type is AlertType.POSITION_DATA_UNAVAILABLE
+                else "🔔 Produktfrist prüfen"
+            ),
             f"Optionsschein: {label(warrant_name)}",
             f"WKN: {label(warrant_wkn)} | ISIN: {label(warrant_isin)}",
             label(symbol),
@@ -61,8 +65,8 @@ def format_review_alert(
             f"Regelversion: {label(context.get('rule_version'))}",
             f"Tatsächlich festgestellt: {alert.detected_at.isoformat()}",
             f"Grund: {label(alert.reason)}",
-            "Im Trading Workspace prüfen. Keine Order und keine automatische "
-            "Stop- oder Zieländerung.",
+            "Produktbeleg und Termin im Trading Workspace prüfen. "
+            "Keine Order und keine automatische Stop- oder Zieländerung.",
         ]
         return "\n".join(lines)
     titles = {
@@ -71,7 +75,15 @@ def format_review_alert(
         AlertType.POSITION_DATA_UNAVAILABLE: "Daten für die Positionsprüfung fehlen",
     }
     lines = [
-        "Positionsprüfung",
+        (
+            "🟠 Datenlücke · Positionsprüfung"
+            if alert.alert_type is AlertType.POSITION_DATA_UNAVAILABLE
+            else (
+                "🟠 Preisindikation · Positionsprüfung"
+                if alert.alert_type is AlertType.INDICATIVE_ENTRY_LOSS
+                else "🔔 Positionsprüfung fällig"
+            )
+        ),
         f"Optionsschein: {label(warrant_name)}",
         f"WKN: {label(warrant_wkn)} | ISIN: {label(warrant_isin)}",
         label(symbol),
