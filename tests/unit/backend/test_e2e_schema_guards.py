@@ -13,7 +13,7 @@ from alembic.script import ScriptDirectory
 ROOT = Path(__file__).resolve().parents[3]
 RUN = "00000000-0000-4000-8000-000000000123"
 WORKSPACE = "00000000-0000-4000-8000-000000000001"
-CURRENT = "20261228_0069"
+CURRENT = "20261230_0070"
 
 
 @pytest.fixture(params=["realized_gross", "journal", "candidate_governance"])

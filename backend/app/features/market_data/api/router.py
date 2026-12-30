@@ -23,6 +23,7 @@ from app.features.market_data.api.dtos import (
     VenueReconciliationResponse,
 )
 from app.features.market_data.api.errors import translate_market_data_error
+from app.features.market_data.api.leeway_close import router as leeway_router
 from app.features.market_data.api.quote_coverage import router as quote_coverage_router
 from app.features.market_data.api.quote_history import router as quote_history_router
 from app.features.market_data.api.session_evidence import router as session_evidence_router
@@ -45,6 +46,7 @@ router.include_router(quote_coverage_router)
 router.include_router(quote_history_router)
 router.include_router(session_evidence_router)
 router.include_router(sparcero_router)
+router.include_router(leeway_router)
 WORKSPACE_ID = UUID("00000000-0000-4000-8000-000000000001")
 
 

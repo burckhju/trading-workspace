@@ -458,3 +458,48 @@ class SparceroPollSlotModel(Base):
     instruments_observed: Mapped[int] = mapped_column(Integer, nullable=False, default=0)
     recent_observed: Mapped[int] = mapped_column(Integer, nullable=False, default=0)
     historical_observed: Mapped[int] = mapped_column(Integer, nullable=False, default=0)
+
+
+class LeewayClosePollModel(Base):
+    """One durable free-only batch claim per reviewed gettex session."""
+
+    __tablename__ = "leeway_close_polls"
+    trading_date: Mapped[date] = mapped_column(Date, primary_key=True)
+    claimed_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), nullable=False)
+    session_close: Mapped[datetime] = mapped_column(DateTime(timezone=True), nullable=False)
+    completed_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
+    status: Mapped[str] = mapped_column(String(40), nullable=False)
+    requested: Mapped[int] = mapped_column(Integer, nullable=False)
+    attempted: Mapped[int] = mapped_column(Integer, nullable=False)
+    observed: Mapped[int] = mapped_column(Integer, nullable=False)
+
+
+class LeewayCloseReferenceModel(Base):
+    """Separate last-provider-price reference, never a quote mapping or BID observation."""
+
+    __tablename__ = "leeway_close_references"
+    __table_args__ = (
+        CheckConstraint("price > 0", name="leeway_close_price_positive"),
+        CheckConstraint("observed_at <= retrieved_at", name="leeway_close_time_order"),
+        CheckConstraint("delayed", name="leeway_close_delayed"),
+        Index("ix_leeway_close_warrant_day", "workspace_id", "warrant_id", "trading_date"),
+    )
+    workspace_id: Mapped[UUID] = mapped_column(
+        ForeignKey("workspaces.id", ondelete="RESTRICT"), primary_key=True
+    )
+    warrant_id: Mapped[UUID] = mapped_column(
+        ForeignKey("warrants.id", ondelete="RESTRICT"), primary_key=True
+    )
+    isin: Mapped[str] = mapped_column(String(12), primary_key=True)
+    trading_date: Mapped[date] = mapped_column(
+        Date,
+        ForeignKey("leeway_close_polls.trading_date", ondelete="RESTRICT"),
+        primary_key=True,
+    )
+    mic: Mapped[str] = mapped_column(String(4), nullable=False)
+    currency: Mapped[str] = mapped_column(String(3), nullable=False)
+    price: Mapped[Decimal] = mapped_column(Numeric(24, 10), nullable=False)
+    observed_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), nullable=False)
+    retrieved_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), nullable=False)
+    delayed: Mapped[bool] = mapped_column(nullable=False)
+    stale: Mapped[bool | None] = mapped_column()

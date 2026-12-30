@@ -307,10 +307,59 @@ class SparceroSettings(BaseModel):
         return self.resolve_key() is not None
 
 
+class LeewayCloseSettings(BaseModel):
+    """Free delayed reference opt-in, using an owner-only private JSON file."""
+
+    authorization_file: str = "/var/lib/trading-workspace/xstu/.leeway-close.json"
+    timeout_seconds: Annotated[float, Field(gt=0, le=60)] = 15.0
+
+    def resolve_key(self) -> SecretStr | None:
+        import json
+        import os
+        import stat
+
+        try:
+            fd = os.open(self.authorization_file, os.O_RDONLY | os.O_NOFOLLOW | os.O_NONBLOCK)
+            with os.fdopen(fd, "rb") as handle:
+                info = os.fstat(handle.fileno())
+                if (
+                    not stat.S_ISREG(info.st_mode)
+                    or info.st_mode & 0o077
+                    or info.st_uid != os.geteuid()
+                    or info.st_size > 2048
+                ):
+                    return None
+                data = json.loads(handle.read(2049).decode("utf-8"))
+                if not isinstance(data, dict) or not all(
+                    data.get(key) is True
+                    for key in (
+                        "free_derivatives_confirmed",
+                        "private_automated_use_and_retention_confirmed",
+                        "dedicated_no_paid_entitlement_or_credit_confirmed",
+                    )
+                ):
+                    return None
+                key = data.get("api_key")
+                if (
+                    not isinstance(key, str)
+                    or not 1 <= len(key) <= 1024
+                    or any(c.isspace() for c in key)
+                ):
+                    return None
+                return SecretStr(key)
+        except (OSError, UnicodeError, ValueError):
+            return None
+
+    @property
+    def configured(self) -> bool:
+        return self.resolve_key() is not None
+
+
 class MarketDataSettings(BaseModel):
     """Settings for market-data infrastructure and providers."""
 
     sparcero: SparceroSettings = Field(default_factory=SparceroSettings)
+    leeway_close: LeewayCloseSettings = Field(default_factory=LeewayCloseSettings)
     eodhd: EodhdSettings = Field(default_factory=EodhdSettings)
     vontobel_markets: VontobelMarketsSettings = Field(default_factory=VontobelMarketsSettings)
     jpmorgan: JPMorganSettings = Field(default_factory=JPMorganSettings)

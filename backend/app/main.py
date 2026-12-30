@@ -26,6 +26,7 @@ from app.features.market.api.reference_market_data_router import (
 )
 from app.features.market.api.top_down_router import router as top_down_reference_router
 from app.features.market_data.api import router as market_data_router
+from app.features.market_data.service.leeway_close import run_leeway_close_forever
 from app.features.market_data.service.quote_suitability import QuotePurpose
 from app.features.market_data.service.refresh import MarketDataRefreshRuntime
 from app.features.market_data.service.refresh_runner import run_refresh_forever
@@ -73,6 +74,7 @@ def create_application(
         monitoring_task: asyncio.Task[None] | None = None
         refresh_task: asyncio.Task[None] | None = None
         sparcero_task: asyncio.Task[None] | None = None
+        leeway_task: asyncio.Task[None] | None = None
         try:
             if verify_startup_schema:
                 # The Compose smoke test starts a completely empty development
@@ -83,6 +85,7 @@ def create_application(
                         and not resolved_settings.market_data.refresh.enabled
                         and not resolved_settings.position_monitoring.enabled
                         and not resolved_settings.market_data.sparcero.configured
+                        and not resolved_settings.market_data.leeway_close.configured
                     )
                 )
                 if not ready:
@@ -94,6 +97,12 @@ def create_application(
             sparcero_task = asyncio.create_task(
                 run_sparcero_forever(container.database, resolved_settings.market_data.sparcero),
                 name="sparcero-reference-refresh",
+            )
+            leeway_task = asyncio.create_task(
+                run_leeway_close_forever(
+                    container.database, resolved_settings.market_data.leeway_close
+                ),
+                name="leeway-close-reference-refresh",
             )
             if resolved_settings.market_data.refresh.enabled:
                 refresh_task = asyncio.create_task(
@@ -124,6 +133,10 @@ def create_application(
             )
             yield
         finally:
+            if leeway_task is not None:
+                leeway_task.cancel()
+                with suppress(asyncio.CancelledError):
+                    await leeway_task
             if sparcero_task is not None:
                 sparcero_task.cancel()
                 with suppress(asyncio.CancelledError):
