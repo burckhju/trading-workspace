@@ -16,6 +16,7 @@ from app.features.market_data.domain.enums import (
     MarketDataCapability,
     MarketDataProvider,
 )
+from app.features.market_data.domain.gettex_sessions import gettex_closing_file_end
 from app.features.market_data.persistence.quote_identity import QuoteIdentity
 from app.features.market_data.service.errors import (
     MarketDataAuthenticationError,
@@ -24,7 +25,12 @@ from app.features.market_data.service.errors import (
     MarketDataRateLimitError,
     MarketDataUnavailableError,
 )
+from app.features.market_data.service.quote_suitability import assess_indicative_rule_quote
 from app.features.market_data.service.types import WarrantQuoteRequest
+from app.features.position_monitoring.service.quote_freshness import (
+    QuoteFreshness,
+    TradingSessionFreshnessPolicy,
+)
 from app.providers.gettex_delayed import adapter as gettex_module
 from app.providers.gettex_delayed.adapter import GettexDelayedWarrantQuoteAdapter
 
@@ -174,21 +180,21 @@ async def test_invalid_other_product_does_not_poison_shared_file_cache(
     monkeypatch: pytest.MonkeyPatch, bad_first: bool
 ) -> None:
     content = (
-        b"DE000UN37224,20:55:00.000001,EUR,1.23,100,1.24,100\n"
-        b"IE000HFBJ0U0,20:56:00.000001,EUR,19.128,600,0,600\n"
+        b"DE000UN37224,18:55:00.000001,EUR,1.23,100,1.24,100\n"
+        b"IE000HFBJ0U0,18:56:00.000001,EUR,19.128,600,0,600\n"
     )
     calls: list[httpx.Request] = []
 
     def handler(request: httpx.Request) -> httpx.Response:
         calls.append(request)
         payload = (
-            b"IE000HFBJ0U0,21:05:00.000001,EUR,19.128,600,19.682,600\n"
-            if str(request.url).endswith("pretrade.20260916.21.15.mund.csv.gz")
+            b"IE000HFBJ0U0,19:05:00.000001,EUR,19.128,600,19.682,600\n"
+            if str(request.url).endswith("pretrade.20260916.19.15.mund.csv.gz")
             else content
         )
         return httpx.Response(200, content=gzip.compress(payload))
 
-    good = WarrantQuoteRequest(uuid4(), uuid4(), uuid4(), datetime(2026, 9, 16, 21, tzinfo=UTC))
+    good = WarrantQuoteRequest(uuid4(), uuid4(), uuid4(), datetime(2026, 9, 16, 19, tzinfo=UTC))
     bad = replace(good, warrant_listing_id=uuid4())
     identities = {
         good.warrant_listing_id: QuoteIdentity("good", "DE000UN37224", None, "EUR", "MUND", "MUND"),
@@ -216,18 +222,18 @@ async def test_invalid_other_product_does_not_poison_shared_file_cache(
                 assert quote.data is not None
                 assert quote.data.bid == Decimal("1.23")
                 assert quote.data.ask == Decimal("1.24")
-                assert quote.data.observed_at == datetime(2026, 9, 16, 20, 55, 0, 1, tzinfo=UTC)
+                assert quote.data.observed_at == datetime(2026, 9, 16, 18, 55, 0, 1, tzinfo=UTC)
         cached = await adapter.get_warrant_listing_quote(good)
         assert cached.cache_status is CacheStatus.HIT
         assert cached.retrieved_at == quote.retrieved_at
         assert len(calls) == 1
         recovered = await adapter.get_warrant_listing_quote(
-            replace(bad, as_of=datetime(2026, 9, 16, 21, 15, tzinfo=UTC))
+            replace(bad, as_of=datetime(2026, 9, 16, 19, 15, tzinfo=UTC))
         )
         assert recovered.data is not None
         assert recovered.data.bid == Decimal("19.128")
         assert recovered.data.ask == Decimal("19.682")
-        assert recovered.data.observed_at == datetime(2026, 9, 16, 21, 5, 0, 1, tzinfo=UTC)
+        assert recovered.data.observed_at == datetime(2026, 9, 16, 19, 5, 0, 1, tzinfo=UTC)
         assert recovered.data.refresh_error is None
         assert recovered.data.retained is False
     assert len(calls) == 2
@@ -235,12 +241,12 @@ async def test_invalid_other_product_does_not_poison_shared_file_cache(
 
 _ISIN = "DE000UN37224"
 _ADDED_ISIN = "DE000AB00001"
-_FILE = "pretrade.20260916.21.00.mund.csv.gz"
-_AS_OF = datetime(2026, 9, 16, 21, tzinfo=UTC)
-# All prices and timestamps in these transport fixtures are synthetic.
+_FILE = "pretrade.20260916.19.00.mund.csv.gz"
+_AS_OF = datetime(2026, 9, 16, 19, tzinfo=UTC)
+# These synthetic transport fixtures span two quarters inside certificate hours.
 _PAYLOAD = gzip.compress(
-    b"DE000UN37224,20:55:00.000001,EUR,1.23,100,1.24,100\n"
-    b"DE000AB00001,20:56:00.000001,EUR,2.34,100,2.35,100\n"
+    b"DE000UN37224,18:55:00.000001,EUR,1.23,100,1.24,100\n"
+    b"DE000AB00001,18:56:00.000001,EUR,2.34,100,2.35,100\n"
 )
 
 
@@ -261,7 +267,7 @@ def _requests_and_identities(monkeypatch, adapter):
 
 @pytest.mark.asyncio
 async def test_source_file_evidence_is_target_only_and_survives_cache_hits(monkeypatch):
-    clock = [datetime(2026, 9, 16, 21, 6, tzinfo=UTC)]
+    clock = [datetime(2026, 9, 16, 19, 6, tzinfo=UTC)]
 
     class Clock(datetime):
         @classmethod
@@ -270,9 +276,9 @@ async def test_source_file_evidence_is_target_only_and_survives_cache_hits(monke
 
     monkeypatch.setattr(gettex_module, "datetime", Clock)
     payload = gzip.compress(
-        b"DE000UN37224,20:50:00.000001,EUR,1.20,100,1.21,100\n"
-        b"DE000UN37224,20:55:00.000001,EUR,1.23,100,1.24,100\n"
-        b"IE000HFBJ0U0,20:55:00.000001,EUR,3.34,100,3.35,100\n"
+        b"DE000UN37224,18:50:00.000001,EUR,1.20,100,1.21,100\n"
+        b"DE000UN37224,18:55:00.000001,EUR,1.23,100,1.24,100\n"
+        b"IE000HFBJ0U0,18:55:00.000001,EUR,3.34,100,3.35,100\n"
     )
     calls = []
 
@@ -297,11 +303,11 @@ async def test_source_file_evidence_is_target_only_and_survives_cache_hits(monke
     evidence = original.source_file_evidence
     assert evidence is not None
     assert evidence.file_name == _FILE
-    assert evidence.window_start == datetime(2026, 9, 16, 20, 45, tzinfo=UTC)
-    assert evidence.window_end == datetime(2026, 9, 16, 21, tzinfo=UTC)
+    assert evidence.window_start == datetime(2026, 9, 16, 18, 45, tzinfo=UTC)
+    assert evidence.window_end == datetime(2026, 9, 16, 19, tzinfo=UTC)
     assert evidence.sha256 == hashlib.sha256(payload).hexdigest()
     assert evidence.byte_count == len(payload)
-    assert evidence.scan_completed_at == datetime(2026, 9, 16, 21, 6, tzinfo=UTC)
+    assert evidence.scan_completed_at == datetime(2026, 9, 16, 19, 6, tzinfo=UTC)
     assert evidence.gzip_integrity_verified is evidence.requested_instrument_in_scan is True
     assert evidence.matching_candidate_rows == 2
     assert evidence.instrument_result == "QUOTE_FOUND"
@@ -327,7 +333,7 @@ async def test_unscanned_requested_instrument_has_no_invented_file_evidence(monk
 
 @pytest.mark.asyncio
 async def test_file_quote_found_does_not_promote_ask_only_to_a_bid(monkeypatch):
-    payload = gzip.compress(b"DE000UN37224,20:55:00.000001,EUR,,100,1.24,100\n")
+    payload = gzip.compress(b"DE000UN37224,18:55:00.000001,EUR,,100,1.24,100\n")
     async with httpx.AsyncClient(
         transport=httpx.MockTransport(lambda request: httpx.Response(200, content=payload))
     ) as client:
@@ -379,7 +385,7 @@ async def test_expanded_tracked_isins_rescan_once_then_reuse_for_unchanged_or_re
 
 
 @pytest.mark.asyncio
-@pytest.mark.parametrize("extra_row", [b"", b"DE000AB00001,20:56:00.000001,EUR,0,100,2.35,100\n"])
+@pytest.mark.parametrize("extra_row", [b"", b"DE000AB00001,18:56:00.000001,EUR,0,100,2.35,100\n"])
 async def test_scanned_missing_or_invalid_isin_does_not_trigger_repeat_downloads(
     monkeypatch, extra_row
 ) -> None:
@@ -387,7 +393,7 @@ async def test_scanned_missing_or_invalid_isin_does_not_trigger_repeat_downloads
 
     def handler(request):
         calls.append(request)
-        content = b"DE000UN37224,20:55:00.000001,EUR,1.23,100,1.24,100\n" + extra_row
+        content = b"DE000UN37224,18:55:00.000001,EUR,1.23,100,1.24,100\n" + extra_row
         return httpx.Response(200, content=gzip.compress(content))
 
     async with httpx.AsyncClient(transport=httpx.MockTransport(handler)) as client:
@@ -466,7 +472,7 @@ async def test_failed_expanded_scan_is_throttled_preserves_cache_and_recovers_at
         assert recovered.data.isin == _ADDED_ISIN
         assert recovered.data.bid == Decimal("2.34")
         assert recovered.data.ask == Decimal("2.35")
-        assert recovered.data.observed_at == datetime(2026, 9, 16, 20, 56, 0, 1, tzinfo=UTC)
+        assert recovered.data.observed_at == datetime(2026, 9, 16, 18, 56, 0, 1, tzinfo=UTC)
         assert recovered.data.currency == "EUR"
         assert recovered.data.refresh_error is None and recovered.data.retained is False
         cached = await adapter.get_warrant_listing_quote(added)
@@ -486,10 +492,10 @@ async def test_failed_file_backoff_does_not_block_another_mic_or_new_publication
         calls.append(request)
         if len(calls) == 1:
             return httpx.Response(200, content=_PAYLOAD[:-8])
-        if str(request.url).endswith("pretrade.20260916.21.15.mund.csv.gz"):
+        if str(request.url).endswith("pretrade.20260916.19.15.mund.csv.gz"):
             return httpx.Response(
                 200,
-                content=gzip.compress(b"DE000UN37224,21:05:00.000001,EUR,1.25,100,1.26,100\n"),
+                content=gzip.compress(b"DE000UN37224,19:05:00.000001,EUR,1.25,100,1.26,100\n"),
             )
         return httpx.Response(200, content=_PAYLOAD)
 
@@ -508,7 +514,7 @@ async def test_failed_file_backoff_does_not_block_another_mic_or_new_publication
         new_file, hit = await adapter._quotes_for(workspace, "MUND", _AS_OF + timedelta(minutes=15))
         assert hit is False
         assert new_file.batch.quotes[_ISIN].observed_at == datetime(
-            2026, 9, 16, 21, 5, 0, 1, tzinfo=UTC
+            2026, 9, 16, 19, 5, 0, 1, tzinfo=UTC
         )
         assert new_file.batch.quotes[_ISIN].bid == Decimal("1.25")
         assert len(calls) == 3
@@ -875,7 +881,7 @@ async def test_only_missing_file_allows_previous_window_with_original_quote_time
         if len(calls) == 1:
             return httpx.Response(404)
         return httpx.Response(
-            200, content=gzip.compress(b"DE000UN37224,20:40:00.000001,EUR,1.23,100,1.24,100\n")
+            200, content=gzip.compress(b"DE000UN37224,18:40:00.000001,EUR,1.23,100,1.24,100\n")
         )
 
     async with httpx.AsyncClient(transport=httpx.MockTransport(handler)) as client:
@@ -884,18 +890,18 @@ async def test_only_missing_file_allows_previous_window_with_original_quote_time
         monkeypatch.setattr(adapter, "_tracked_isins", AsyncMock(return_value={_ISIN}))
         result = await adapter.get_warrant_listing_quote(first)
         cached = await adapter.get_warrant_listing_quote(first)
-        assert result.data.observed_at == datetime(2026, 9, 16, 20, 40, 0, 1, tzinfo=UTC)
+        assert result.data.observed_at == datetime(2026, 9, 16, 18, 40, 0, 1, tzinfo=UTC)
         assert result.data.source_mode == "OFFICIAL_DELAYED_PRETRADE"
         assert result.data.feed_delay_seconds == 900 and result.data.trading_status == "UNKNOWN"
         assert cached.retrieved_at == result.retrieved_at and cached.cache_status is CacheStatus.HIT
         evidence = result.source_file_evidence
         assert evidence is not None
-        assert evidence.file_name == "pretrade.20260916.20.45.mund.csv.gz"
-        assert evidence.window_end == datetime(2026, 9, 16, 20, 45, tzinfo=UTC)
+        assert evidence.file_name == "pretrade.20260916.18.45.mund.csv.gz"
+        assert evidence.window_end == datetime(2026, 9, 16, 18, 45, tzinfo=UTC)
         assert evidence.scan_completed_at == result.retrieved_at
         assert cached.source_file_evidence == evidence
         assert len(calls) == 2
-        assert str(calls[1].url).endswith("pretrade.20260916.20.45.mund.csv.gz")
+        assert str(calls[1].url).endswith("pretrade.20260916.18.45.mund.csv.gz")
 
 
 @pytest.mark.asyncio
@@ -911,7 +917,7 @@ async def test_changed_or_truncated_payload_never_becomes_a_success(payload):
 @pytest.mark.asyncio
 @pytest.mark.parametrize("currency", ["", "USD"])
 async def test_missing_or_conflicting_feed_currency_is_not_replaced(monkeypatch, currency):
-    payload = gzip.compress(f"{_ISIN},20:55:00.000001,{currency},1.23,100,1.24,100\n".encode())
+    payload = gzip.compress(f"{_ISIN},18:55:00.000001,{currency},1.23,100,1.24,100\n".encode())
     async with httpx.AsyncClient(
         transport=httpx.MockTransport(lambda request: httpx.Response(200, content=payload))
     ) as client:
@@ -944,7 +950,7 @@ async def test_quote_first_includes_pending_isins_without_another_download(monke
 
     def handler(request):
         calls.append(request.url.path)
-        row = ",20:55:00.000001,EUR,1.20,10,1.22,10"
+        row = ",18:55:00.000001,EUR,1.20,10,1.22,10"
         data = _ISIN + row + "\n" + _ADDED_ISIN + row
         if ".munc." in request.url.path:
             data = "DE000BASF111" + row
@@ -979,9 +985,9 @@ async def test_discovery_shares_both_venue_scans_with_next_candidate_and_mapped_
     def handler(request):
         calls.append(request.url.path)
         rows = (
-            _ISIN + ",20:55:00.000001,EUR,1.20,10,1.22,10"
+            _ISIN + ",18:55:00.000001,EUR,1.20,10,1.22,10"
             if ".mund." in request.url.path
-            else _ADDED_ISIN + ",20:56:00.000001,USD,2.30,10,2.35,10"
+            else _ADDED_ISIN + ",18:56:00.000001,USD,2.30,10,2.35,10"
         )
         return httpx.Response(200, content=gzip.compress(rows.encode()))
 
@@ -1019,8 +1025,9 @@ async def test_discovery_shares_both_venue_scans_with_next_candidate_and_mapped_
         ("EUR,1,1,2,1", "EUR,1,1,2,1", "GETTEX_DISCOVERY_AMBIGUOUS_MIC"),
         ("EUR,1,1,2,1", "EUR,1,1,0,1", "GETTEX_ROW_ASK_NOT_POSITIVE"),
         ("EUR,,0,2,1", "", "GETTEX_DISCOVERY_MISSING_BID"),
+        ("EUR,1,1,,0", "", "GETTEX_DISCOVERY_MISSING_ASK"),
         (
-            "EUR,1,1,2,1\n" + _ISIN + ",20:56:00.000001,USD,1,1,2,1",
+            "EUR,1,1,2,1\n" + _ISIN + ",18:56:00.000001,USD,1,1,2,1",
             "",
             "GETTEX_ROW_CURRENCY_CONFLICT",
         ),
@@ -1034,9 +1041,9 @@ async def test_discovery_rejects_missing_ambiguous_and_invalid_evidence(
         suffix = mund if ".mund." in request.url.path else munc
         # A different ISIN in a fully scanned file never establishes a target route.
         row = (
-            _ISIN + ",20:55:00.000001," + suffix
+            _ISIN + ",18:55:00.000001," + suffix
             if suffix
-            else _ADDED_ISIN + ",20:55:00.000001,EUR,1,1,2,1"
+            else _ADDED_ISIN + ",18:55:00.000001,EUR,1,1,2,1"
         )
         return httpx.Response(200, content=gzip.compress(row.encode()))
 
@@ -1062,9 +1069,9 @@ async def test_discovery_recovers_when_second_mic_finishes_publishing(monkeypatc
         calls.append(name)
         if ".mund." in name:
             return httpx.Response(200, content=_PAYLOAD)
-        if ".21.00." in name and not published:
+        if ".19.00." in name and not published:
             return httpx.Response(404)
-        clock_field = "20:55:00.000001" if ".21.00." in name else "20:40:00.000001"
+        clock_field = "18:55:00.000001" if ".19.00." in name else "18:40:00.000001"
         row = f"{_ADDED_ISIN},{clock_field},EUR,1,1,2,1".encode()
         return httpx.Response(200, content=gzip.compress(row))
 
@@ -1089,7 +1096,7 @@ async def test_discovery_recovers_when_second_mic_finishes_publishing(monkeypatc
         clock += 1
         evidence = await discover()
         assert evidence.mic == "MUND" and evidence.file_name == _FILE
-        assert evidence.other_file_name == calls[-1] == "pretrade.20260916.21.00.munc.csv.gz"
+        assert evidence.other_file_name == calls[-1] == "pretrade.20260916.19.00.munc.csv.gz"
         assert len(calls) == 4
 
 
@@ -1098,7 +1105,7 @@ async def test_discovery_recovers_when_second_mic_finishes_publishing(monkeypatc
 async def test_unqualified_identity_on_other_venue_prevents_discovery(monkeypatch, field):
     def handler(request):
         prefix = _ISIN if ".mund." in request.url.path else field
-        row = f"{prefix},20:55:00.000001,EUR,1,1,2,1"
+        row = f"{prefix},18:55:00.000001,EUR,1,1,2,1"
         return httpx.Response(200, content=gzip.compress(row.encode()))
 
     async with httpx.AsyncClient(transport=httpx.MockTransport(handler)) as client:
@@ -1117,7 +1124,7 @@ async def test_unqualified_identity_on_other_venue_prevents_discovery(monkeypatc
         b"<html>File unavailable</html>",
         b"SERVICE ERROR,TRY LATER",
         b"DE000AB00001,wrong schema",
-        b"<Error/>\nDE000AB00001,20:55:00.000001,EUR,1,1,2,1",
+        b"<Error/>\nDE000AB00001,18:55:00.000001,EUR,1,1,2,1",
     ],
 )
 @pytest.mark.asyncio
@@ -1155,10 +1162,10 @@ async def test_mapped_recovery_does_not_expand_discovery_on_shared_file_cache(
     def handler(request):
         calls.append(request.url.path)
         rows = (
-            f"{_ADDED_ISIN},20:49:00.000001,EUR,1.20,100,0,0\n"
-            f"{_ADDED_ISIN},20:51:00.000001,EUR,1.21,100,1.23,100\n"
+            f"{_ADDED_ISIN},18:49:00.000001,EUR,1.20,100,0,0\n"
+            f"{_ADDED_ISIN},18:51:00.000001,EUR,1.21,100,1.23,100\n"
             if ".mund." in request.url.path
-            else f"{_ISIN},20:55:00.000001,EUR,1.20,10,1.22,10\n"
+            else f"{_ISIN},18:55:00.000001,EUR,1.20,10,1.22,10\n"
         )
         return httpx.Response(200, content=gzip.compress(rows.encode()))
 
@@ -1176,7 +1183,7 @@ async def test_mapped_recovery_does_not_expand_discovery_on_shared_file_cache(
             assert observed.data is not None
             assert observed.data.bid == Decimal("1.21")
             assert observed.data.ask == Decimal("1.23")
-            assert observed.data.observed_at == datetime(2026, 9, 16, 20, 51, 0, 1, tzinfo=UTC)
+            assert observed.data.observed_at == datetime(2026, 9, 16, 18, 51, 0, 1, tzinfo=UTC)
             assert observed.source_file_evidence.gzip_integrity_verified
             assert observed.source_file_evidence.matching_candidate_rows == 2
 
@@ -1255,3 +1262,85 @@ async def test_historical_file_recovery_preserves_original_price_clock_and_statu
     assert result.retrieved_at == cached.retrieved_at
     assert result.data.trading_status == "UNKNOWN"
     assert result.data.bid == Decimal("1.20")
+
+
+@pytest.mark.parametrize(
+    ("at", "end"),
+    [
+        ("2026-12-29T21:14:59.999999Z", None),
+        ("2026-12-29T21:15:00Z", "2026-12-29T21:00:00Z"),
+        ("2026-12-29T21:25:19Z", "2026-12-29T21:00:00Z"),
+        ("2026-12-30T06:59:59Z", "2026-12-29T21:00:00Z"),
+        ("2026-12-30T07:00:00Z", None),
+        ("2026-12-30T13:14:59Z", None),
+        ("2026-12-30T13:15:00Z", "2026-12-30T13:00:00Z"),
+        ("2026-12-30T21:25:19Z", "2026-12-30T13:00:00Z"),
+        ("2027-01-04T06:59:59Z", "2026-12-30T13:00:00Z"),
+        ("2027-01-04T07:00:00Z", None),
+        ("2027-06-10T20:25:19Z", "2027-06-10T20:00:00Z"),
+        ("2028-01-03T21:25:19Z", None),
+    ],
+)
+def test_certificate_closing_file_follows_reviewed_local_hours(at, end):
+    as_of = datetime.fromisoformat(at)
+    assert gettex_closing_file_end(as_of) == (datetime.fromisoformat(end) if end else None)
+    assert gettex_closing_file_end(as_of.replace(tzinfo=None)) is None
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize("hour", [13, 21])
+@pytest.mark.parametrize("mic", ["MUND", "MUNC"])
+async def test_closing_file_keeps_original_clock_for_valuation_only(monkeypatch, hour, mic):
+    close = datetime(2026, 12, 30 if hour == 13 else 29, hour, tzinfo=UTC)
+    observed = close - timedelta(microseconds=1)
+    clock = [close + timedelta(minutes=15)]
+    calls = []
+
+    class Clock(datetime):
+        @classmethod
+        def now(cls, tz=None):
+            return clock[0]
+
+    def reply(request):
+        calls.append(request.url.path)
+        row = f"{_ISIN},{observed:%H:%M:%S.%f},EUR,1.20,100,1.21,100\n"
+        return httpx.Response(200, content=gzip.compress(row.encode()))
+
+    monkeypatch.setattr(gettex_module, "datetime", Clock)
+    async with httpx.AsyncClient(transport=httpx.MockTransport(reply)) as client:
+        adapter = _adapter(client=client)
+        request = WarrantQuoteRequest(uuid4(), uuid4(), uuid4(), clock[0])
+        identity = QuoteIdentity(
+            "closing", _ISIN, None, "EUR", mic, mic, warrant_listing_id=request.warrant_listing_id
+        )
+        monkeypatch.setattr(adapter, "_resolve_identity", AsyncMock(return_value=identity))
+        monkeypatch.setattr(adapter, "_tracked_isins", AsyncMock(return_value={_ISIN}))
+        for minutes in (15, 25, 45):
+            clock[0] = close + timedelta(minutes=minutes)
+            result = await adapter.get_warrant_listing_quote(replace(request, as_of=clock[0]))
+            assert result.retrieved_at == request.as_of
+            assert result.cache_status == (CacheStatus.BYPASS if minutes == 15 else CacheStatus.HIT)
+            quote = result.data
+            assert quote.observed_at == observed and quote.trading_status == "UNKNOWN"
+            assert quote.max_quote_age_seconds == 900
+            assert result.source_file_evidence.window_end == close
+            assert (
+                TradingSessionFreshnessPolicy().classify(
+                    observed_at=observed,
+                    retrieved_at=clock[0],
+                    max_age_seconds=quote.max_quote_age_seconds,
+                    trading_status=quote.trading_status,
+                    gettex_delayed=True,
+                )
+                is QuoteFreshness.LAST_AVAILABLE
+            )
+            rule = assess_indicative_rule_quote(
+                result,
+                identity=identity,
+                provider=MarketDataProvider.GETTEX_DELAYED.value,
+                now=clock[0],
+                max_age_seconds=3600,
+            )
+            assert not rule.eligible and rule.reason == "WARRANT_QUOTE_STALE"
+        assert len(calls) == 1
+        assert calls[0].endswith(f"pretrade.{close:%Y%m%d.%H.%M}.{mic.lower()}.csv.gz")

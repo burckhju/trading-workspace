@@ -58,3 +58,71 @@ it('shows qualified coverage and missing-currency reasons in rows and details wi
   await userEvent.click(screen.getByRole('button', { name: 'Verlust' }));
   expect(screen.getByText(/Keine Position entspricht/)).toBeInTheDocument();
 });
+
+it('keeps 4/3 visible in the list and details without changing monetary values or totals', async () => {
+  const average = '1.333333333333333333333333333';
+  const p = position({
+    average_entry_price: average,
+    open_quantity: 3,
+    cost_basis: '4.00',
+    market_value: '6.00',
+    unrealized_gross_pnl: '2.00',
+    position_basis: {
+      basis_id: 'p1',
+      definition_version: 'position-unrealized-gross-v1',
+      position: {
+        id: 'position-1',
+        trade_id: 'trade-1',
+        product_id: 'product-1',
+        open_quantity: 3,
+        cost_basis: '4.00',
+        average_entry_price: average,
+        realized_gross_pnl: '0',
+        opened_at: '2026-09-08T08:00:00Z',
+        last_execution_at: '2026-09-08T09:00:00Z',
+        closed_at: null,
+      },
+      cost_basis_currency: 'EUR',
+      currency_status: 'KNOWN',
+      effective_execution_ids: ['first', 'additional'],
+      buy_currency_evidence: [],
+    },
+  });
+  const original = JSON.stringify(p);
+  render(
+    <MemoryRouter>
+      <OpenPositionsPanel positions={[p]} />
+      <PositionDetails position={p} />
+    </MemoryRouter>,
+  );
+  for (const view of [
+    screen.getByRole('row', { name: /Test Warrant/ }),
+    screen.getByRole('region', { name: 'Details Test Warrant' }),
+  ]) {
+    expect(within(view).getByText('≈ 1,3333 EUR')).toBeVisible();
+    expect(within(view).getByText('6,00 EUR')).toBeVisible();
+    expect(within(view).getByText('+2,00 EUR')).toBeVisible();
+  }
+  expect(screen.getByText('Ungerundeter Anzeigewert ' + average)).toBeVisible();
+  await userEvent.click(screen.getByText(/Bewertungssummen je Währung/));
+  expect(screen.getByText('Marktwert: 6,00 EUR · 1/1 bewertet')).toBeVisible();
+  expect(
+    screen.getByText('Nicht realisierter Brutto-G/V: +2,00 EUR · 1/1 verfügbar'),
+  ).toBeVisible();
+  expect(JSON.stringify(p)).toBe(original);
+});
+
+it('does not replace missing cost evidence with the quote currency', () => {
+  const p = position({
+    average_entry_price: '0E-10',
+    position_basis: null,
+    valuation_currency: 'CHF',
+  });
+  render(
+    <MemoryRouter>
+      <OpenPositionsPanel positions={[p]} />
+      <PositionDetails position={p} />
+    </MemoryRouter>,
+  );
+  expect(screen.getAllByText('0 · Währung offen')).toHaveLength(2);
+});

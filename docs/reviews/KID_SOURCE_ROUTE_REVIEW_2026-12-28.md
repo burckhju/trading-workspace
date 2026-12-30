@@ -42,3 +42,29 @@ Ein erfolgreicher Test belegt weder vollständige aktuelle Quellenabdeckung
 noch die Installation auf einem privaten PC. Andere Emittenten und die
 Live-Fehler der bestehenden Bestände bleiben bis zur jeweiligen
 Quellenqualifikation getrennte Restaufgaben.
+
+## Zwei zusätzliche öffentliche Indexbelege · Parser v7
+
+Am 28.12.2026 um 15:12:41 UTC wurden zwei bereits in der
+[öffentlichen Quellenprobe](ISSUER_AUTOMATED_SUPPLY_PROBES_2026-11-28.md)
+benannte deutsche KIDs einmalig direkt geladen. Beide Antworten waren
+PDFs mit drei Seiten (HTTP 200). Die vollständigen Bytes wurden mit
+`extract_kid` lokal gelesen. Es handelt sich um öffentliche Formatproben.
+Eine Zugehörigkeit zu einem privaten Depot ist nicht belegt.
+
+| Original und SHA-256 dieses Abrufs | Getrennt ausgelesene Felder | Grenze |
+|---|---|---|
+| [HSBC HS3LMS](https://kid.hsbc-zertifikate.de/DE/DE000HS3LMS8.pdf) · `0bb096d5c05af8fd2fa821a7bfbac2d44c6d0db5a3552e77a242a9681e204672` | KID vom 18.12.2026, Emittent HSBC Trinkaus & Burkhardt, WKN und Produkt-ISIN im Kopf, Basiswert-ISIN in der S&P-500-Tabelle, EUR pro Stück, USD als Basiswertwährung, 4.800 Punkte, Verhältnis 0,01. Letzter Börsenhandelstag 16.12.2027, Ausübung und dokumentiertes Laufzeitende 17.12.2027. | Mehrere Börsen, keine eindeutige MIC für die Frist. Die relative Zahlung ergibt keinen festen Zahltag. Punkte belegen keine Basispreiswährung. |
+| [J.P. Morgan JY0EHM](https://priips.jpmorgan.com/priips/document/DE000JY0EHM2/DE/pop) · `32248439d7e7f301fb65f6628bd7e292fe04ff20b52b6ecae420d3b6565fe678` | Erstellungsangabe 28.12.2026, 15:12 Uhr London. DAX-Performanceindex mit eigener ISIN und Bloomberg-Kennung, EUR pro Stück, Verhältnis 0,001, Ausübung und Bewertung am 18.06.2027. Rückzahlung voraussichtlich 25.06.2027. | Der Bewertungsstichtag trägt die Rolle FINAL_VALUATION_DAY. Der erwartete Rückzahlungstermin belegt keinen Zahlungseingang. EUREX als Referenzstelle liefert keine Aktiennotierung. Kein Basispreis aus dem Auszahlungsbeispiel. |
+
+Die URLs können künftig andere Revisionen liefern. Die Fingerabdrücke
+identifizieren die geprüften Antworten. Die synthetischen
+[Parserfälle](../../tests/unit/backend/providers/test_index_call_documents.py)
+prüfen zusätzlich vertauschte Kennungen, fremde Quelle, falschen Emittenten,
+abweichende WKN, doppelte Kennungen und widersprüchliche Daten. Die
+[PostgreSQL-Prüfung](../../tests/integration/backend/database/test_product_document_reparse_postgres.py)
+liest gespeicherte Originalbytes, Abrufzeit, Hash und Rollenvergleich zurück.
+Der Bestandspfad verwendet die lokal vorhandenen Revisionen v1 bis v6 vor dem
+Netzwerkzugriff. Die unbekannte Emittentensuche erhält keinen weiteren Host.
+Weitere JPMorgan-Formate und ein geeignetes UBS-Original bleiben einzeln zu
+belegen. Bei UBS wurde keine Bestätigung von Zugangsbedingungen abgegeben.

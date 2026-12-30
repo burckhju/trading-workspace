@@ -1,3 +1,4 @@
+import { AverageEntryPrice } from '../../trade/components/AverageEntryPrice';
 import { useEffect, useMemo, useRef, useState } from 'react';
 import { Link } from 'react-router-dom';
 import type { OperationalPosition } from '../types';
@@ -333,11 +334,8 @@ export function OpenPositionsPanel({
                     <span className="mt-1 block whitespace-nowrap text-xs text-slate-400">
                       Ø Einstand
                     </span>
-                    <span className="block whitespace-nowrap text-xs">
-                      {numberLabel(p.average_entry_price)}{' '}
-                      {p.position_basis?.currency_status === 'KNOWN'
-                        ? p.position_basis.cost_basis_currency
-                        : '· Währung offen'}
+                    <span className="block text-xs">
+                      <AverageEntryPrice value={p.average_entry_price} basis={p.position_basis} />
                     </span>
                   </td>
                   <td className="min-w-40 border-b border-slate-800 p-3">

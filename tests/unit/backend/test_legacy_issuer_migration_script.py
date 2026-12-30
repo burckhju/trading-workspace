@@ -390,6 +390,22 @@ def test_failure_never_crosses_the_next_gate(
     if failure != "application":
         assert not any("up" in args and args[-1] == "frontend" for args in commands)
     assert "synthetic-secret" not in result.stdout + result.stderr
+    # A fresh process must not truncate an existing backup or repeat a migration.
+    markers = {"apply-started"}
+    if failure in ("renderer", "migration", "application"):
+        markers.add("backups-verified")
+    if failure in ("migration", "application"):
+        markers.add("migration-started")
+    assert all((state / marker).is_file() for marker in markers)
+    evidence = {p.name: p.read_bytes() for p in state.iterdir() if p.name != "operation.log"}
+    del env["TEST_FAIL"]
+    start = len(calls(root))
+    retry = run(migration_checkout, "apply")
+    assert retry.returncode != 0 and "already started" in retry.stderr
+    assert all(args[0] == "run" or "config" in args for args in calls(root)[start:])
+    assert {
+        p.name: p.read_bytes() for p in state.iterdir() if p.name != "operation.log"
+    } == evidence
 
 
 @pytest.mark.parametrize(

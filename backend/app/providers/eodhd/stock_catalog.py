@@ -17,6 +17,7 @@ from app.features.market_data.service.errors import MarketDataInvalidResponseErr
 from app.features.market_data.service.types import ProviderInstrumentSearchItem
 from app.providers.eodhd.client import EodhdClient, QueryValue
 from app.providers.eodhd.dto import EodhdSearchResultDto
+from app.providers.eodhd.stock_identifiers import StockIdentifiers, parse_identifiers
 from app.providers.shared.budget import DailyCallBudget
 from app.providers.shared.cache import InMemoryTtlCache
 from app.providers.shared.clock import Clock
@@ -66,6 +67,8 @@ class StockCatalogIdentity:
 
     @property
     def source(self) -> str:
+        if self.search_endpoint and self.search_endpoint.startswith("/id-mapping?"):
+            return "EODHD_ID_MAPPING_AND_CATALOG"
         return (
             "EODHD_ISIN_SEARCH_AND_CATALOG"
             if self.search_endpoint is not None
@@ -94,6 +97,7 @@ class StockCatalogDiscovery:
     search_endpoint: str | None = None
     search_retrieved_at: datetime | None = None
     search_reason: str | None = None
+    id_mapping_reason: str | None = None
 
 
 @dataclass(frozen=True, slots=True)
@@ -125,6 +129,8 @@ class EodhdStockCatalog:
         self._tickers = InMemoryTtlCache[str, _Snapshot[_Ticker]](clock=clock)
         self._lock = asyncio.Lock()
         self._searches = InMemoryTtlCache[str, _Snapshot[EodhdSearchResultDto]](clock=clock)
+        self._ids = InMemoryTtlCache[str, tuple[StockIdentifiers, datetime]](clock=clock)
+        self._id_keys: OrderedDict[str, None] = OrderedDict()
         self._search_keys: OrderedDict[str, None] = OrderedDict()
 
     async def discover(self, *, isin: str, currency: str, mic: str) -> StockCatalogDiscovery:
@@ -145,6 +151,10 @@ class EodhdStockCatalog:
             return StockCatalogDiscovery("EODHD_VENUE_CATALOG_AMBIGUOUS")
         exchange = matches[0]
         code = exchange.code.upper()
+        # The catalog URL and price suffix use the code, so it must also
+        # resolve back to this single exchange row.
+        if sum(e.code.upper() == code for e in exchanges.rows) != 1:
+            return StockCatalogDiscovery("EODHD_VENUE_CATALOG_AMBIGUOUS")
         # Query the documented US sub-venue to avoid downloading OTC/fund rows.
         # Still require the row's Exchange to agree, and retain US as price suffix.
         if code == "US":
@@ -174,20 +184,21 @@ class EodhdStockCatalog:
         ]
         venue_rows = [r for r in stocks if r.exchange.upper() == label]
         # A conflicting duplicate is not resolved by choosing the nicer row.
-        symbols = {r.code.strip().upper() for r in venue_rows if r.code.strip()}
+        symbols = {r.code.strip().upper() for r in venue_rows}
+        symbol = next(iter(symbols)) if len(symbols) == 1 else None
         if not same_isin:
             reason = "EODHD_ISIN_NOT_FOUND_ON_VENUE"
         elif not same_currency:
             reason = "EODHD_LISTING_CURRENCY_MISMATCH"
         elif not stocks:
             reason = "EODHD_STOCK_TYPE_REQUIRED"
-        elif len(venue_rows) != len(stocks) or not symbols:
+        elif len(venue_rows) != len(stocks) or "" in symbols:
             reason = "EODHD_INSTRUMENT_VENUE_MISMATCH"
-        elif len(symbols) != 1:
+        elif symbol is None:
             reason = "EODHD_STOCK_IDENTITY_AMBIGUOUS"
-        elif not re.fullmatch(r"[A-Z0-9][A-Z0-9._-]{0,63}", next(iter(symbols))):
+        elif not re.fullmatch(r"[A-Z0-9][A-Z0-9._-]{0,63}", symbol):
             reason = "EODHD_PROVIDER_SYMBOL_UNSUPPORTED"
-        elif any(r.code.strip().upper() in symbols and r not in venue_rows for r in tickers.rows):
+        elif any(r.code.strip().upper() == symbol and r not in venue_rows for r in tickers.rows):
             reason = "EODHD_STOCK_IDENTITY_AMBIGUOUS"
         else:
             row = venue_rows[0]
@@ -196,7 +207,7 @@ class EodhdStockCatalog:
                 StockCatalogIdentity(
                     ProviderInstrumentSearchItem(
                         MarketDataProvider.EODHD,
-                        row.code,
+                        symbol,
                         code,
                         row.name,
                         row.instrument_type,
@@ -219,7 +230,13 @@ class EodhdStockCatalog:
         )
 
     async def discover_with_search(
-        self, *, isin: str, currency: str, mic: str, current_venue_only: bool = False
+        self,
+        *,
+        isin: str,
+        currency: str,
+        mic: str,
+        current_venue_only: bool = False,
+        allow_identifiers: bool = False,
     ) -> StockCatalogDiscovery:
         """Fill absent catalog ISINs using corroborated search, never override conflicts."""
         async with self._lock:
@@ -284,6 +301,16 @@ class EodhdStockCatalog:
                     alternatives=tuple(alternatives),
                     search_reason="EODHD_SEARCH_CANDIDATES_CHECKED",
                 )
+            if current_venue_only and not current:
+                reason = "EODHD_SEARCH_ISIN_NOT_FOUND"
+                if matches:
+                    reason = "EODHD_SEARCH_OTHER_VENUES_ONLY"
+                elif any(not row.isin for row in search.rows):
+                    reason = "EODHD_SEARCH_ISIN_MISSING"
+                result = replace(result, search_reason=reason)
+                if allow_identifiers:
+                    return await self._mapped(result, isin, mic, currency, search.rows)
+                return result
             if current_venue_only:
                 matches = current
             for row in [r for r in matches if r not in current][: 12 - len(current)]:
@@ -299,6 +326,152 @@ class EodhdStockCatalog:
                 alternatives=tuple(alternatives),
                 search_reason=search_reason,
             )
+
+    async def _identifiers(self, isin: str) -> tuple[StockIdentifiers, datetime]:
+        cached = await self._ids.get(isin)
+        if cached.hit and cached.value is not None:
+            return cached.value
+
+        async def operation() -> StockIdentifiers:
+            await self._limiter.acquire()
+            await self._budget.consume(self._call_cost, capability=_CAPABILITY)
+            payload = await self._client.get_json(
+                "/id-mapping",
+                capability=_CAPABILITY,
+                params={"filter[isin]": isin, "page[limit]": 1000, "page[offset]": 0},
+            )
+            return parse_identifiers(payload, isin)
+
+        outcome = await self._retry.execute(operation)
+        value = (outcome.value, self._clock.utcnow())
+        if outcome.value.issue is None:
+            if isin not in self._id_keys and len(self._id_keys) >= 256:
+                oldest, _ = self._id_keys.popitem(last=False)
+                await self._ids.delete(oldest)
+            self._id_keys[isin] = None
+            self._id_keys.move_to_end(isin)
+            await self._ids.set(isin, value, ttl=_TTL)
+        return value
+
+    async def _mapped(
+        self,
+        result: StockCatalogDiscovery,
+        isin: str,
+        mic: str,
+        currency: str,
+        search: tuple[EodhdSearchResultDto, ...] = (),
+    ) -> StockCatalogDiscovery:
+        """Only fill a sparse ISIN on the already selected exchange, never a conflict."""
+        code = result.provider_exchange_code
+        if code is None or result.reason != "EODHD_ISIN_NOT_FOUND_ON_VENUE":
+            return result
+        ids, stamp = await self._identifiers(isin)
+        symbol, issue = ids.symbol_at(code)
+        if symbol is None:
+            return replace(result, id_mapping_reason=issue)
+        label = _US_VENUES[mic] if code == "US" else code
+        path = f"/exchange-symbol-list/{label}"
+        venue = (await self._exchanges.get("/exchanges-list/")).value
+        tickers = (await self._tickers.get(path)).value
+        conflict = replace(result, id_mapping_reason="EODHD_ID_MAPPING_CATALOG_CONFLICT")
+        if venue is None or tickers is None:
+            return conflict
+        matches = [r for r in tickers.rows if r.code.strip().upper() == symbol]
+        if not matches or any(
+            row.exchange.upper() != label
+            or row.currency != currency
+            or row.isin not in {None, "", isin}
+            or (row.instrument_type or "").lower() not in {"stock", "common stock"}
+            for row in matches
+        ):
+            return conflict
+        if any(
+            row.exchange.upper() == code
+            and row.code.strip().upper() == symbol
+            and (
+                row.isin not in {None, "", isin}
+                or row.currency not in {None, currency}
+                or (row.type is not None and row.type.lower() not in {"stock", "common stock"})
+            )
+            for row in search
+        ):
+            return conflict
+        item = ProviderInstrumentSearchItem(
+            MarketDataProvider.EODHD,
+            symbol,
+            code,
+            matches[0].name,
+            matches[0].instrument_type,
+            currency,
+            isin,
+        )
+        proof = StockCatalogIdentity(
+            item,
+            mic,
+            path,
+            tickers.retrieved_at,
+            venue.retrieved_at,
+            f"/id-mapping?filter[isin]={isin}",
+            stamp,
+        )
+        return replace(
+            result,
+            identity=proof,
+            reason="EODHD_ID_MAPPING_VERIFIED",
+            id_mapping_reason="EODHD_ID_MAPPING_VERIFIED",
+        )
+
+    async def display_identity(self, isin: str) -> StockCatalogIdentity | None:
+        """Separate, unbound EOD reference. A country prefix only narrows the lookup."""
+        plan = {
+            "US": ("US", "USD", ("XNAS", "XNYS")),
+            "DE": ("XETRA", "EUR", ("XETR",)),
+            "CH": ("SW", "CHF", ("XSWX",)),
+        }.get(isin[:2])
+        if plan is None:
+            return None
+        code, currency, mics = plan
+        async with self._lock:
+            rows = []
+            for mic in mics:
+                result = await self._discover(isin=isin, currency=currency, mic=mic)
+                if result.provider_exchange_code != code or (
+                    result.identity is None and result.reason != "EODHD_ISIN_NOT_FOUND_ON_VENUE"
+                ):
+                    return None
+                rows.append((mic, result))
+            exact = [row.identity for _, row in rows if row.identity is not None]
+            if exact:
+                if len(exact) != 1:
+                    return None
+                candidate = exact[0]
+                # The .US price suffix is shared. Reject the same ticker on both sublists.
+                for mic, _ in rows:
+                    if mic != candidate.mic:
+                        path = f"/exchange-symbol-list/{_US_VENUES[mic]}"
+                        other = (await self._tickers.get(path)).value
+                        if other is None or any(
+                            r.code.strip().upper() == candidate.item.provider_symbol
+                            for r in other.rows
+                        ):
+                            return None
+                return candidate
+            ids, _stamp = await self._identifiers(isin)
+            symbol, _issue = ids.symbol_at(code)
+            if symbol is None:
+                return None
+            possible = []
+            for mic, row in rows:
+                path = f"/exchange-symbol-list/{_US_VENUES.get(mic, code)}"
+                tickers = (await self._tickers.get(path)).value
+                if tickers is None:
+                    return None
+                if any(r.code.strip().upper() == symbol for r in tickers.rows):
+                    possible.append((mic, row))
+            if len(possible) != 1:
+                return None
+            mic, row = possible[0]
+            return (await self._mapped(row, isin, mic, currency)).identity
 
     async def _verify_search_row(
         self, row: EodhdSearchResultDto, search: _Snapshot[EodhdSearchResultDto], endpoint: str
@@ -395,8 +568,8 @@ class EodhdStockCatalog:
             return cached.value
 
         async def operation() -> _Snapshot[T]:
-            await self._budget.consume(self._call_cost, capability=_CAPABILITY)
             await self._limiter.acquire()
+            await self._budget.consume(self._call_cost, capability=_CAPABILITY)
             payload = await self._client.get_json(path, capability=_CAPABILITY, params=params)
             try:
                 rows = parser.validate_python(payload)

@@ -268,3 +268,19 @@ def test_non_positive_target_count_is_rejected() -> None:
             full_exit_at=EXIT,
             target_count=0,
         )
+
+
+@pytest.mark.parametrize("quality", ["SUSPICIOUS", "INCOMPLETE", None, "UNKNOWN"])
+def test_invalid_day_does_not_complete_or_trigger_a_level(quality):
+    from dataclasses import replace
+
+    values = [_point(EXIT.date() + timedelta(days=index)) for index in range(1, 21)]
+    values[8] = replace(values[8], quality_status=quality, high=Decimal("999"))
+    evidence = build_observation_evidence(
+        values, full_exit_at=EXIT, target_count=20, targets=(Decimal("120"),)
+    )
+    assert not evidence.horizon_complete and evidence.available_observation_count == 19
+    assert evidence.highest_high.value == Decimal("110")
+    assert not evidence.target_crossings[0].crossed
+    values[8] = _point(values[8].trading_date)
+    assert build_observation_evidence(values, full_exit_at=EXIT, target_count=20).horizon_complete

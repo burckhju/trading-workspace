@@ -171,3 +171,41 @@ def test_missing_later_year_coverage_is_not_extended_from_previous_year():
 def test_naive_evaluation_clock_is_rejected():
     with pytest.raises(ValueError, match="aware"):
         evaluate(at=facts.NOW.replace(tzinfo=None))
+
+
+@pytest.mark.parametrize(
+    ("count", "expected"), [(19, "NOT_ASSESSABLE"), (20, "PARTIAL"), (21, "AVAILABLE")]
+)
+def test_xstu_annual_boundary_counts_only_known_sessions(count, expected):
+    from app.features.market_data.service.review_calendars import xstu_day_rows
+
+    terminal = date(2027, 1, 15)
+    all_days = [
+        ReviewDay(date.fromisoformat(row["session_date"]), row["status"])
+        for year in (2026, 2027)
+        for row in xstu_day_rows(year)
+        if row["session_date"] < terminal.isoformat()
+    ]
+    first = [day for day in all_days if day.status == "SESSION"][-count].session_date
+    days = tuple(day for day in all_days if day.session_date >= first)
+    end = terminal - timedelta(days=1)
+    read = replace(
+        calendar(),
+        days=days,
+        coverage_start=first,
+        valid_from=first,
+        coverage_end=end,
+        valid_through=end,
+    )
+    args = dict(maturity_on=date(2027, 1, 19), last_trading_on=terminal)
+    result = evaluate(read=read, **args)
+    assert result.status == expected
+    assert result.exit_session_date == (date(2026, 12, 14) if count >= 20 else None)
+    assert result.warning_session_date == (date(2026, 12, 11) if count == 21 else None)
+    assert result.rule_status == "B05_PARTIAL_B20_UNVERIFIED"
+    assert result.calendar_session_closes_at is None
+    gap = tuple(
+        replace(day, status="UNKNOWN") if day.session_date == date(2027, 1, 4) else day
+        for day in days
+    )
+    assert evaluate(read=replace(read, days=gap), **args).exit_session_date is None

@@ -1,5 +1,11 @@
 import { randomUUID } from "node:crypto";
-import { expect, test, type APIResponse, type Request } from "@playwright/test";
+import {
+  expect,
+  test,
+  type APIRequestContext,
+  type APIResponse,
+  type Request,
+} from "@playwright/test";
 import type { WarrantResponse } from "../../frontend/src/features/product/types/api";
 import type {
   InitialPurchaseResponse,
@@ -29,12 +35,11 @@ function exactDecimal(value: string) {
   return significant ? `${whole}.${significant}` : whole;
 }
 
-test("real PostgreSQL: bound plans keep their warrant, adopt a reviewed currency and save only the actual purchase price", async ({
-  page,
-  request,
-  baseURL,
-}) => {
-  test.setTimeout(120_000);
+async function approvedPlans(
+  request: APIRequestContext,
+  baseURL: string,
+  labels: string[],
+) {
   const api = process.env.TRADE_E2E_API_URL ?? "http://127.0.0.1:8000/api/v1";
   for (const address of [api, baseURL!]) {
     const url = new URL(address);
@@ -71,7 +76,7 @@ test("real PostgreSQL: bound plans keep their warrant, adopt a reviewed currency
   });
   const warrants: WarrantResponse[] = [];
   const plans: TradePlanDetailResponse[] = [];
-  for (const label of ["A", "B"]) {
+  for (const label of labels) {
     const warrant = await post<WarrantResponse>("/warrants", {
       issuer_id: issuer.id,
       underlying_id: underlying.id,
@@ -91,8 +96,25 @@ test("real PostgreSQL: bound plans keep their warrant, adopt a reviewed currency
       warrant_id: warrant.id,
       thesis: `Synthetic plan for ${warrant.display_name}`,
       entry: { type: "PRICE", currency: "USD", price: "100.11" },
-      invalidation: { stop_price: "90", price_binding: { basis: "UNDERLYING", instrument_id: underlying.id, currency: "EUR" } },
-      targets: [{ sequence: 1, price: "120", price_binding: { basis: "UNDERLYING", instrument_id: underlying.id, currency: "EUR" } }],
+      invalidation: {
+        stop_price: "90",
+        price_binding: {
+          basis: "UNDERLYING",
+          instrument_id: underlying.id,
+          currency: "EUR",
+        },
+      },
+      targets: [
+        {
+          sequence: 1,
+          price: "120",
+          price_binding: {
+            basis: "UNDERLYING",
+            instrument_id: underlying.id,
+            currency: "EUR",
+          },
+        },
+      ],
       risk_assumptions: { thesis_risk: "Synthetic acceptance fixture only" },
     });
     const versionPath = `/trade-plans/${plan.plan.id}/versions/${plan.latest_version.id}`;
@@ -112,6 +134,38 @@ test("real PostgreSQL: bound plans keep their warrant, adopt a reviewed currency
       trading_venue_id: venue.id,
       quotation_currency_code: "EUR",
     });
+  return {
+    api,
+    get,
+    post,
+    plans,
+    warrants,
+    listing,
+    venue,
+    venues,
+    issuer,
+    underlying,
+    token,
+  };
+}
+
+test("real PostgreSQL: bound plans keep their warrant, adopt a reviewed currency and save only the actual purchase price", async ({
+  page,
+  request,
+  baseURL,
+}) => {
+  test.setTimeout(120_000);
+  const {
+    get,
+    post,
+    plans,
+    warrants,
+    listing,
+    venue,
+    issuer,
+    underlying,
+    token,
+  } = await approvedPlans(request, baseURL!, ["A", "B"]);
   await listing(warrants[1].id);
 
   const writes: Request[] = [];
@@ -345,4 +399,244 @@ test("real PostgreSQL: bound plans keep their warrant, adopt a reviewed currency
     );
   }
   expect(unexpected).toEqual([]);
+});
+
+test("Jetzt prüfen → Kauf → Teilverkauf nach Antwortverlust → Belegkorrektur → Depot → Vollverkauf", async ({
+  page,
+  request,
+  baseURL,
+}) => {
+  test.setTimeout(120_000);
+  const {
+    get,
+    post,
+    plans: [plan],
+    warrants: [product],
+    venue,
+    venues,
+    listing,
+  } = await approvedPlans(request, baseURL!, ["C"]);
+  await listing(product.id);
+  const purchasePath = `/product-selection?trade_plan_id=${plan.plan.id}&trade_plan_version_id=${plan.latest_version.id}#purchase`;
+  await page.goto("/");
+  await page
+    .getByRole("region", { name: /Jetzt prüfen/ })
+    .locator(`a[href="${purchasePath}"]`)
+    .click();
+  await expect(
+    page.getByRole("region", { name: "Optionsschein für diesen Kauf" }),
+  ).toContainText(product.isin!);
+  const currency = page.getByLabel("Ausführungswährung (Code)", {
+    exact: true,
+  });
+  await expect(currency).toHaveValue("EUR");
+  const quantity = page.getByLabel("Kaufmenge", { exact: true });
+  const price = page.getByLabel("Kaufpreis", { exact: true });
+  await quantity.fill("7");
+  await price.fill("2,35");
+  const capture = page.getByRole("button", {
+    name: "Kauf erfassen und Position eröffnen",
+  });
+  const result = (suffix: string) =>
+    page.waitForResponse(
+      (r) => r.request().method() === "POST" && r.url().endsWith(suffix),
+    );
+  // An invalid override must be rejected by the real currency catalogue.
+  await currency.fill("ZZZ");
+  const rejected = result("/purchases/from-plan");
+  await capture.click();
+  expect((await rejected).status()).toBe(422);
+  await expect(page.getByRole("alert")).toContainText("Währungskatalog");
+  await expect(currency).toBeFocused();
+  await expect(price).toHaveValue("2,35");
+  await expect(quantity).toHaveValue("7");
+  await currency.fill("EUR");
+  const booked = result("/purchases/from-plan");
+  await capture.click();
+  const response = await booked;
+  expect(response.status()).toBe(201);
+  const buy: InitialPurchaseResponse = await response.json();
+  expect(buy.trade.trade_plan_version_id).toBe(plan.latest_version.id);
+  const trade = `/trade-position/trades/${buy.trade.id}`;
+  const timeline = () => get<TradeTimelineEntryResponse[]>(trade + "/timeline");
+  expect(await timeline()).toHaveLength(1);
+  await page
+    .getByRole("link", { name: "Position und Überwachung öffnen" })
+    .click();
+  await expect(
+    page.getByRole("region", { name: "Trade und Position", exact: true }),
+  ).toContainText(product.display_name);
+  await page
+    .getByRole("link", { name: "Verkauf erfassen", exact: true })
+    .click();
+  const sale = page.getByRole("form", { name: "Verkauf erfassen" });
+  const partial = sale.getByRole("button", { name: "Teilverkauf erfassen" });
+  async function fillSale() {
+    await expect(sale).toContainText("EUR · aus vorherigen Käufen übernommen");
+    await expect(sale.getByLabel(/Handelsplatz/)).toHaveCount(0);
+    await sale.getByLabel("Verkaufsmenge").fill("2");
+    await sale.getByLabel("Verkaufspreis").fill("3.45");
+  }
+  await fillSale();
+  // Only the transport is interrupted. The server commits and returns its real receipt.
+  const sales: Request[] = [];
+  let originalSaleId = "";
+  page.on("request", (r) => {
+    if (r.method() === "POST" && r.url().endsWith(trade + "/sales"))
+      sales.push(r);
+  });
+  await page.route(
+    "**" + trade + "/sales",
+    async (route) => {
+      const receipt = await route.fetch();
+      expect(receipt.status()).toBe(201);
+      originalSaleId = (await receipt.json()).execution.id;
+      await route.abort("failed");
+    },
+    { times: 1 },
+  );
+  await partial.dblclick();
+  await expect(
+    page.getByRole("alert").filter({ hasText: "Die Antwort fehlt" }),
+  ).toBeFocused();
+  await expect(sale.getByLabel("Verkaufspreis")).toHaveValue("3.45");
+  expect(sales).toHaveLength(1);
+  expect(await timeline()).toHaveLength(2);
+  page.once("dialog", (dialog) => dialog.accept());
+  await page.reload();
+  await fillSale();
+  const replay = result(trade + "/sales");
+  await partial.click();
+  expect((await (await replay).json()).execution.id).toBe(originalSaleId);
+  expect(sales).toHaveLength(2);
+  expect(sales[1].postDataJSON()).toEqual(sales[0].postDataJSON());
+  await expect(page.getByText(/Teilverkauf wurde erfasst/)).toBeVisible();
+  expect(await timeline()).toHaveLength(2);
+
+  const row = page.getByRole("article", { name: "Buchung " + originalSaleId });
+  await expect(row).not.toContainText("Ausführungsplatz laut Verkaufsbeleg");
+  await row.getByRole("button", { name: "Ausführungsbeleg zuordnen" }).click();
+  const load = row.getByRole("button", { name: "Währungsquellen laden" });
+  await load.click();
+  const source = row.getByLabel("Quelle und Fundstelle");
+  const mic = row.getByLabel(/Handelsplatz laut Ausführungsbeleg/);
+  const save = row.getByRole("button", {
+    name: "Geprüfte Quellenversion speichern",
+  });
+  const confirm = row.getByRole("checkbox", { name: /Originalquelle/ });
+  const path = `/warrants/${product.id}/currency-evidence`;
+  const other = venues.items.find((v) => v.mic === "MUND")!;
+  await source.fill("TEST ONLY receipt 1");
+  await mic.selectOption(other.id);
+  await confirm.check();
+  const first = result(path);
+  await save.click();
+  const receipt = await (await first).json();
+  expect(receipt).toMatchObject({
+    execution_id: originalSaleId,
+    trading_venue_id: other.id,
+    currency_code: null,
+  });
+  const revise = row.getByRole("button", { name: "Quelle korrigieren" });
+  await revise.click();
+  await source.fill("TEST ONLY corrected receipt");
+  await mic.selectOption(venue.id);
+  await confirm.check();
+  // A concurrent revision must cause a real 409 rather than overwrite its predecessor.
+  const concurrent = await post<{ id: string }>(path, {
+    ...firstRequest(receipt),
+    supersedes_evidence_id: receipt.id,
+    source_reference: "TEST ONLY competing correction",
+  });
+  const conflict = result(path);
+  await save.click();
+  expect((await conflict).status()).toBe(409);
+  await expect(row.getByRole("alert")).toBeFocused();
+  await expect(row.getByRole("alert")).toContainText("inzwischen geändert");
+  await expect(source).toHaveValue("TEST ONLY corrected receipt");
+  await expect(mic).toHaveValue(venue.id);
+  await expect(save).toBeDisabled();
+  await load.click();
+  await expect(row).toContainText("TEST ONLY competing correction");
+  await expect(save).toBeDisabled();
+  await row
+    .getByRole("button", {
+      name: "Meine Eingaben für diese Quellenversion prüfen",
+    })
+    .click();
+  await expect(source).toHaveValue("TEST ONLY corrected receipt");
+  await expect(mic).toHaveValue(venue.id);
+  await expect(confirm).not.toBeChecked();
+  await confirm.check();
+  const corrected = result(path);
+  await save.click();
+  const revision = await (await corrected).json();
+  expect(revision).toMatchObject({
+    supersedes_evidence_id: concurrent.id,
+    execution_id: originalSaleId,
+    trading_venue_id: venue.id,
+  });
+  await expect(row).toContainText("TEST ONLY receipt 1 · ersetzt");
+  await row
+    .getByRole("button", { name: "Quellenbearbeitung schließen" })
+    .click();
+  await expect(row).toContainText("Ausführungsplatz laut Verkaufsbeleg · XETR");
+  const history = await timeline();
+  expect(history).toHaveLength(2);
+  expect(history[1]).toMatchObject({
+    id: originalSaleId,
+    execution_venue_mic: "XETR",
+    quantity: 2,
+  });
+  const evidence = await get<{ history: { id: string }[] }>(path);
+  expect(evidence.history.map((item) => item.id).sort()).toEqual(
+    [receipt.id, concurrent.id, revision.id].sort(),
+  );
+  await page
+    .getByRole("navigation", { name: "Hauptnavigation", exact: true })
+    .getByRole("link", { name: "Depot", exact: true })
+    .click();
+  await page.getByLabel("Position suchen").fill(product.isin!);
+  await page
+    .getByRole("row")
+    .filter({ hasText: product.display_name })
+    .getByRole("link", { name: "Verkauf erfassen" })
+    .click();
+  await expect(sale).toContainText("Maximal 5 Stück offen");
+  await sale.getByLabel("Verkaufspreis").fill("4.10");
+  const closing = result(trade + "/sales");
+  await sale
+    .getByRole("button", { name: "Position vollständig schließen" })
+    .click();
+  expect((await closing).status()).toBe(201);
+  await expect(
+    page.getByText(/Vollständiger Verkauf wurde erfasst/),
+  ).toBeVisible();
+  const closed = await timeline();
+  expect(closed.map((item) => [item.execution_side, item.quantity])).toEqual([
+    ["BUY", 7],
+    ["SELL", 2],
+    ["SELL", 5],
+  ]);
+  expect(closed[2].execution_venue_mic).toBeNull();
+  expect(await get(trade + "/position")).toMatchObject({
+    is_closed: true,
+    open_quantity: 0,
+  });
+  expect(await get(`/trade-plans/${plan.plan.id}`)).toEqual(plan);
+
+  function firstRequest(original: {
+    trade_id: string;
+    execution_id: string;
+    trading_venue_id: string;
+  }) {
+    return {
+      kind: "EXECUTION_DOCUMENT",
+      request_id: randomUUID(),
+      confirmation: "CONFIRM_SOURCE_REVIEW",
+      trade_id: original.trade_id,
+      execution_id: original.execution_id,
+      trading_venue_id: original.trading_venue_id,
+    };
+  }
 });

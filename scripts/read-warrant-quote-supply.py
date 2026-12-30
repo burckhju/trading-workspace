@@ -13,6 +13,7 @@ import json
 import re
 import sys
 import time
+from collections import Counter
 from collections.abc import Callable, Mapping
 from datetime import UTC, date, datetime
 from decimal import Decimal, InvalidOperation
@@ -729,11 +730,114 @@ def purpose_assessment(read: ReadJson, position: JsonObject, purpose: str | None
         }
 
 
-def underlying_jobs(runtime: JsonObject, basis: JsonObject) -> list[JsonObject]:
+def stock_reference_job(key: str, candidates: list[JsonObject], basis: JsonObject) -> JsonObject:
+    """Validate a display-only closing price without changing the primary listing's health."""
+    try:
+        if len(candidates) != 1:
+            raise ReadError("STOCK_REFERENCE_DUPLICATE")
+        job = candidates[0]
+        isin = basis.get("isin")
+        if (
+            identifier(job.get("instrument_id")) != identifier(basis.get("underlying_id"))
+            or identifier(job.get("listing_id")) != identifier(basis.get("listing_id"))
+            or not isinstance(isin, str)
+            or not re.fullmatch(r"[A-Z]{2}[A-Z0-9]{9}[0-9]", isin)
+            or job.get("isin") != isin
+            or not re.fullmatch(r"[A-Z0-9]{4}", str(basis.get("venue_mic")))
+            or not re.fullmatch(r"[A-Z]{3}", str(basis.get("currency")))
+            or job.get("listing_mic") != basis["venue_mic"]
+            or job.get("listing_currency") != basis["currency"]
+            or job.get("held", True) is not True
+        ):
+            raise ReadError("STOCK_REFERENCE_IDENTITY_MISMATCH")
+        execution = object_fields(job.get("execution", {}))
+        if execution.get("running") is True:
+            return {"job": key, "running": True}
+        status = job.get("status")
+        reason = job.get("reason")
+        reference = job.get("stock_reference")
+        if (
+            execution.get("running", False) is not False
+            or status not in ("PENDING", "BLOCKED", "MISSING", "ERROR", "DEFERRED", "AVAILABLE")
+            or not isinstance(reason, str)
+            or not re.fullmatch(r"[A-Z][A-Z_0-9]{0,139}", reason)
+            or (status == "AVAILABLE") != (reason == "EODHD_REFERENCE_CLOSE")
+            or (status == "AVAILABLE") != (reference is not None)
+        ):
+            raise ReadError("STOCK_REFERENCE_STATUS_CONFLICT")
+        result = fields(job, ("job", "status", "reason", "checked_at", "next_run_at"))
+        if status != "AVAILABLE":
+            return result
+        quote = object_fields(reference)
+        symbol = quote.get("symbol")
+        if (
+            quote.get("isin") != isin
+            or quote.get("provider") != "EODHD"
+            or quote.get("price_type") != "EOD"
+            or quote.get("execution_usable") is not False
+            or quote.get("bid") is not None
+            or quote.get("ask") is not None
+            or not isinstance(symbol, str)
+            or not re.fullmatch(r"[A-Z0-9][A-Z0-9._-]{0,63}", symbol)
+            or (isin[:2], quote.get("mic"), quote.get("exchange"), quote.get("currency"))
+            not in (
+                ("US", "XNAS", "US", "USD"),
+                ("US", "XNYS", "US", "USD"),
+                ("DE", "XETR", "XETRA", "EUR"),
+                ("CH", "XSWX", "SW", "CHF"),
+            )
+        ):
+            raise ReadError("STOCK_REFERENCE_SCOPE_INVALID")
+        close = quote.get("close")
+        day = date.fromisoformat(str(quote.get("trading_date")))
+        raw_time = str(quote.get("retrieved_at"))
+        retrieved = datetime.fromisoformat(raw_time)
+        if (
+            not isinstance(close, str)
+            or not re.fullmatch(r"[0-9]{1,14}(?:\.[0-9]{1,10})?", close)
+            or Decimal(close) <= 0
+            or day.isoformat() != quote.get("trading_date")
+            or not re.fullmatch(
+                r"[0-9]{4}-[0-9]{2}-[0-9]{2}T[0-9]{2}:[0-9]{2}:[0-9]{2}"
+                r"(?:\.[0-9]{1,6})?(?:Z|\+00:00)",
+                raw_time,
+            )
+            or retrieved.utcoffset() != UTC.utcoffset(None)
+            or retrieved > datetime.now(UTC)
+            or day >= retrieved.date()
+        ):
+            raise ReadError("STOCK_REFERENCE_PRICE_OR_TIME_INVALID")
+        result["stock_reference"] = fields(
+            quote,
+            (
+                "isin",
+                "provider",
+                "mic",
+                "exchange",
+                "symbol",
+                "currency",
+                "price_type",
+                "close",
+                "trading_date",
+                "retrieved_at",
+                "execution_usable",
+            ),
+        )
+        return result
+    except (ReadError, ValueError, InvalidOperation, OverflowError) as error:
+        reason = str(error) if isinstance(error, ReadError) else "STOCK_REFERENCE_INVALID"
+        return {"job": key, "status": "UNKNOWN", "reason": reason, "read_error": reason}
+
+
+def underlying_jobs(
+    runtime: JsonObject, basis: JsonObject, *, include_reference: bool = False
+) -> list[JsonObject]:
     """Keep process-local job outcomes separate from the saved daily price."""
     instrument = identifier(basis.get("underlying_id"))
     listing = identifier(basis.get("listing_id"))
     keys = {f"{kind}:{instrument}:{listing}" for kind in ("EODHD_MAPPING", "UNDERLYING_EOD")}
+    reference_key = f"HELD_REFERENCE_EOD:{instrument}:{listing}"
+    references = []
     jobs = []
     seen: set[str] = set()
     values = runtime.get("jobs")
@@ -742,6 +846,9 @@ def underlying_jobs(runtime: JsonObject, basis: JsonObject) -> list[JsonObject]:
     for value in values:
         job = object_fields(value)
         key = job.get("job")
+        if include_reference and key == reference_key:
+            references.append(job)
+            continue
         if not isinstance(key, str) or key not in keys:
             continue
         if (
@@ -769,10 +876,19 @@ def underlying_jobs(runtime: JsonObject, basis: JsonObject) -> list[JsonObject]:
                 "provider_exchange_code",
             ),
         )
+        mapping_reason = job.get("id_mapping_reason")
+        if (
+            key.startswith("EODHD_MAPPING:")
+            and isinstance(mapping_reason, str)
+            and re.fullmatch(r"[A-Z][A-Z_0-9]{0,139}", mapping_reason)
+        ):
+            result["id_mapping_reason"] = mapping_reason
         execution = job.get("execution")
         if isinstance(execution, dict) and execution.get("running") is True:
             result["running"] = True
         jobs.append(result)
+    if references:
+        jobs.append(stock_reference_job(reference_key, references, basis))
     return jobs
 
 
@@ -805,7 +921,15 @@ def underlying_eod(read: ReadJson, runtime: JsonObject, position: JsonObject) ->
             result["basis"] = fields(
                 basis, ("underlying_id", "name", "isin", "listing_id", "venue_mic", "currency")
             )
-            result["refresh_jobs"] = underlying_jobs(runtime, basis)
+            result["refresh_jobs"] = underlying_jobs(
+                runtime,
+                basis,
+                include_reference=(
+                    status == "ERROR"
+                    and health["reason"] == "NO_ACTIVE_MAPPING"
+                    and result.get("held_eodhd_enabled") is not False
+                ),
+            )
         if status in ("MISSING", "ERROR"):
             if health.get("daily_price") is not None:
                 raise ReadError("UNDERLYING_STATUS_CONFLICT")
@@ -1128,6 +1252,7 @@ def collect(
     rows = []
     sparcero = None
     reference_count = 0
+    stock_reference_count = 0
     underlying_counts = dict.fromkeys(("OK", "STALE", "MISSING", "ERROR", "UNKNOWN"), 0)
     for position in positions:
         product_key = str(position["warrant_id"])
@@ -1191,6 +1316,11 @@ def collect(
             eod = underlying_eod(read, runtime, position)
             row["underlying_eod"] = eod
             underlying_counts[str(eod["status"])] += 1
+            if any(
+                "stock_reference" in job
+                for job in cast(list[JsonObject], eod.get("refresh_jobs") or [])
+            ):
+                stock_reference_count += 1
             rows.append(row)
         items.append(
             {
@@ -1230,6 +1360,7 @@ def collect(
                 "warrant_discovery": discovery_lane(runtime),
                 "sparcero": sparcero,
                 "sparcero_reference_count": reference_count,
+                "stock_reference_count": stock_reference_count,
                 "underlying_eod_by_position": underlying_counts,
                 "matrix_summary": {
                     "assessment_scope": COVERAGE_SCOPE,
@@ -1316,6 +1447,49 @@ def _settled_or_unheld(job: object) -> bool:
     )
 
 
+def _daily_import_lines(rows: list[JsonObject]) -> list[str]:
+    """Count positions with a saved close, grouped by the separate import job outcome."""
+    groups: dict[str, Counter[str]] = {"OK": Counter(), "STALE": Counter()}
+    for row in rows:
+        eod = object_fields(row["underlying_eod"])
+        health = str(eod.get("status"))
+        if health not in groups or not eod.get("daily_price"):
+            continue
+        # underlying_jobs has already checked identity and uniqueness for this listing.
+        jobs = cast(list[JsonObject], eod.get("refresh_jobs") or [])
+        daily = next((j for j in jobs if str(j["job"]).startswith("UNDERLYING_EOD:")), None)
+        if daily is None:
+            label = "ohne Importauftrag"
+        elif daily.get("running") is True:
+            label = "laufend"
+        else:
+            status = str(daily.get("status"))
+            reason = str(daily.get("reason"))
+            if status == "AVAILABLE" and reason == "COMPLETED_EOD_IMPORTED":
+                label = "erfolgreich"
+            elif status == "PENDING":
+                label = "ausstehend"
+            else:
+                label = {
+                    "BLOCKED": "blockiert",
+                    "DEFERRED": "zurückgestellt",
+                    "MISSING": "ohne Ergebnis",
+                    "ERROR": "fehlgeschlagen",
+                }.get(status, "ungeklärt")
+                if re.fullmatch(r"[A-Z][A-Z_0-9]{0,139}", reason):
+                    label += f" ({reason})"
+        groups[health][label] += 1
+    lines = []
+    for health, outcomes in groups.items():
+        if outcomes:
+            details = " · ".join(f"{n} {label}" for label, n in outcomes.most_common())
+            lines.append(
+                f"EODHD · gespeicherter Tageskurs {health} · Positionen {sum(outcomes.values())}"
+                f" · Tagesimport je Position · {details}"
+            )
+    return lines
+
+
 def brief_report(report: JsonObject) -> str:
     """Local support excerpt with no trade IDs, amounts, rule values or provider URLs."""
     totals = object_fields(report["matrix_summary"])
@@ -1329,6 +1503,7 @@ def brief_report(report: JsonObject) -> str:
         for row in rows
     )
     pending = running = missing = 0
+    blocked: Counter[str] = Counter()
     for row in rows:
         eod = object_fields(row["underlying_eod"])
         if eod.get("reason") != "NO_ACTIVE_MAPPING":
@@ -1340,6 +1515,10 @@ def brief_report(report: JsonObject) -> str:
                     running += 1
                 elif job.get("status") == "PENDING":
                     pending += 1
+                elif job.get("status") == "BLOCKED":
+                    reason = str(job.get("reason"))
+                    if re.fullmatch(r"[A-Z][A-Z_0-9]{0,139}", reason):
+                        blocked[reason] += 1
     lines = [
         f"Kursprüfung {report['position_coverage_assessed_at']} · {totals['open_positions']} offen"
         f" · {totals['bound_source_verified']} gebunden"
@@ -1348,6 +1527,7 @@ def brief_report(report: JsonObject) -> str:
         f" · {totals['rule_bid_suitable']} geeignete Regelgeldkurse"
         f" · {totals['rule_assessment_unknown']} unbekannt",
         f"EODHD {report['underlying_eod_by_position']}",
+        *_daily_import_lines(rows),
         f"WARRANT_DISCOVERY {lane['state']} · gesamter Katalog"
         f" · Erstprüfung offen (inkl. laufend)={lane.get('pending_jobs', '?')}"
         f" · fällig={lane.get('due_jobs', '?')}",
@@ -1357,10 +1537,17 @@ def brief_report(report: JsonObject) -> str:
             f"EODHD · {missing} Positionen ohne aktive Zuordnung"
             f" · davon {pending} vor erster Suche und {running} in Prüfung"
         )
+        for reason, count in blocked.most_common():
+            lines.append(f"EODHD · Zuordnung blockiert · {count} · {reason}")
+        lines.append(
+            f"EODHD · separate Aktienreferenz bei {report['stock_reference_count']} von "
+            f"{missing} Positionen ohne Zuordnung · nur Anzeige, keine Warnungen"
+        )
     if report["sparcero"] is not None:
         status = object_fields(report["sparcero"])
         if status["configured"] is True:
             trades = closes = visible = 0
+            days: Counter[str] = Counter()
             for row in rows:
                 reference = object_fields(row.get("sparcero_reference") or {})
                 if row.get("valuation_evidence") is True:
@@ -1369,12 +1556,16 @@ def brief_report(report: JsonObject) -> str:
                     visible += 1
                     trades += reference["reference_price_type"] == "LAST_TRADE"
                     closes += reference["reference_price_type"] == "PREVIOUS_CLOSE"
+                    observed = datetime.fromisoformat(str(reference["quote_observed_at"]))
+                    days[observed.astimezone(UTC).date().isoformat()] += 1
             lines.append(
                 f"{ATTRIBUTION} · {report['sparcero_reference_count']} separate Referenzen"
                 f" ({trades} letzter Handel, {closes} früherer Schlusskurs)"
                 " · nur Anzeige, kein Regelgeldkurs"
                 f" · Abruf={status.get('last_status', '?')}"
             )
+            for day, count in sorted(days.items(), reverse=True):
+                lines.append(f"Referenzen mit Originalzeit vom {day} UTC · {count}")
             lines.append(f"Preisanzeige einschließlich Referenzen · {visible}/{len(rows)}")
         else:
             lines.append(f"Sparcero · {status.get('read_error', 'nicht eingerichtet')}")
@@ -1450,10 +1641,17 @@ def brief_report(report: JsonObject) -> str:
                     job.get("status"),
                     job.get("reason"),
                     job.get("search_reason"),
+                    job.get("id_mapping_reason"),
                     job.get("candidate_currencies"),
                     job.get("next_run_at"),
                 ]
             )
+            stock = job.get("stock_reference")
+            if isinstance(stock, dict):
+                fields_to_print.append(
+                    f"| EODHD Aktienreferenz {stock['symbol']} {stock['mic']} "
+                    f"{stock['currency']} {stock['close']} vom {stock['trading_date']}"
+                )
         lines.append(" ".join(str(value) for value in fields_to_print if value is not None))
     return "\n".join(lines)
 

@@ -25,11 +25,14 @@ class CatalogMappingResolver:
         workspace_id: UUID,
         listing_id: UUID,
         identity: StockCatalogIdentity,
+        *,
+        held_only: bool = False,
     ) -> None:
         self._session = session
         self._workspace_id = workspace_id
         self._listing_id = listing_id
         self._identity = identity
+        self._held_only = held_only
 
     async def validate_mapping(self, mapping: ProviderInstrumentMapping) -> MappingValidationResult:
         proof = self._identity
@@ -50,7 +53,17 @@ class CatalogMappingResolver:
         valid = valid and (
             (proof.search_endpoint is None and proof.search_retrieved_at is None)
             or (
-                proof.search_endpoint == f"/search/{item.isin}"
+                (
+                    proof.search_endpoint == f"/search/{item.isin}"
+                    or (
+                        self._held_only
+                        and proof.search_endpoint == f"/id-mapping?filter[isin]={item.isin}"
+                        and proof.endpoint == f"/exchange-symbol-list/{item.provider_exchange_code}"
+                        and item.currency == "EUR"
+                        and (proof.mic, item.provider_exchange_code)
+                        in {("XETR", "XETRA"), ("XFRA", "F"), ("XSTU", "STU")}
+                    )
+                )
                 and proof.search_retrieved_at is not None
             )
         )
@@ -83,11 +96,12 @@ class CatalogMappingResolver:
             now,
             message=(
                 (
-                    _evidence_message(proof)
+                    _evidence_message(proof, held_only=self._held_only)
                     if proof.search_endpoint is not None
                     else json.dumps(
                         {
                             "source": "EODHD_OFFICIAL_STOCK_CATALOG",
+                            "held_only": self._held_only,
                             "endpoint": proof.endpoint,
                             "isin": item.isin,
                             "currency": item.currency,
@@ -109,12 +123,13 @@ class CatalogMappingResolver:
         )
 
 
-def _evidence_message(proof: StockCatalogIdentity) -> str:
+def _evidence_message(proof: StockCatalogIdentity, *, held_only: bool = False) -> str:
     """Compact versioned provenance fits the existing 500-character audit field."""
     item = proof.item
     return json.dumps(
         {
             "source": "EODHD_ISIN_CATALOG_V1",
+            "held_only": held_only,
             "isin": item.isin,
             "ccy": item.currency,
             "mic": proof.mic,

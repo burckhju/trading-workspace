@@ -2,9 +2,11 @@
 
 from collections.abc import AsyncGenerator, AsyncIterator
 from contextlib import aclosing, asynccontextmanager
+from pathlib import Path
 from time import perf_counter
 from typing import Any
 
+from alembic.script import ScriptDirectory
 from sqlalchemy import event, text
 from sqlalchemy.engine import URL, make_url
 from sqlalchemy.ext.asyncio import (
@@ -114,6 +116,32 @@ class DatabaseManager:
 
         async with self.engine.connect() as connection:
             await connection.execute(text("SELECT 1"))
+
+    async def verify_startup_schema(self, *, allow_empty: bool) -> bool:
+        """Check the packaged migration head before any worker starts.
+
+        A fresh development stack can come up before its first migration.
+        Return False only for that empty bootstrap, keeping workers stopped.
+        """
+        migrations = Path(__file__).resolve().parents[2] / "migrations"
+        head = ScriptDirectory(str(migrations)).get_current_head()
+        if not head:
+            raise RuntimeError("No Alembic head in backend release")
+        async with self.engine.connect() as connection:
+            if await connection.scalar(text("SELECT to_regclass('alembic_version') IS NOT NULL")):
+                revisions = await connection.scalars(
+                    text("SELECT version_num FROM alembic_version")
+                )
+                if list(revisions) == [head]:
+                    return True
+            elif allow_empty and not await connection.scalar(
+                text(
+                    "SELECT EXISTS (SELECT FROM pg_catalog.pg_tables "
+                    "WHERE schemaname NOT IN ('pg_catalog', 'information_schema'))"
+                )
+            ):
+                return False
+        raise RuntimeError(f"Database schema mismatch. Expected exactly Alembic revision {head}")
 
     async def dispose(self) -> None:
         """Close all pooled database connections."""

@@ -248,11 +248,42 @@ def test_plan_levels_belong_to_underlying_and_management_requires_matching_bindi
     assert changes[0].value == Decimal("1.50")
     assert changes[0].price_basis == "WARRANT" and changes[0].instrument_id == product
 
+    assert changes[0].effective_until == NOW.date()
+    assert (
+        next(level for level in plan_levels if level.kind == "STOP").effective_until == NOW.date()
+    )
+    assert next(level for level in plan_levels if level.kind == "TARGET").effective_until is None
+
+    closing_time = lifetime_report(snapshot(year_boundary_facts())).items[0].closing_time
+    assert closing_time.time_precision == "DATE_ONLY"
+    same_day = replace(
+        warrant_stop, effective_at=closing_time.possible_start_at + timedelta(hours=4)
+    )
+    clipped = price_levels(
+        planning,
+        (same_day,),
+        product_id=product,
+        underlying_id=underlying,
+        closing_time=closing_time,
+    )
+    assert [level.effective_until for level in clipped if level.kind == "STOP"] == [
+        closing_time.executed_on
+    ]
+    precise = replace(
+        closing_time,
+        time_precision="TIMESTAMP",
+        executed_at=same_day.effective_at - timedelta(seconds=1),
+    )
+    unchanged = price_levels(
+        planning, (same_day,), product_id=product, underlying_id=underlying, closing_time=precise
+    )
+    assert [level.effective_until for level in unchanged if level.kind == "STOP"] == [None]
+
     assert all(item.effective_from == NOW.date() for item in plan_levels)
     invalid = replace(planning, purchase_timings={uuid4(): PurchaseTiming.BEFORE_APPROVAL})
-    assert price_levels(
-        invalid, (warrant_stop,), product_id=product, underlying_id=underlying
-    ) == tuple(changes)
+    assert price_levels(invalid, (warrant_stop,), product_id=product, underlying_id=underlying) == (
+        replace(changes[0], effective_until=None),
+    )
 
     ambiguous_plan = replace(original, entry=replace(original.entry, currency="€"))
     ambiguous = replace(planning, original=ambiguous_plan)

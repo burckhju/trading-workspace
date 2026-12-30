@@ -5,7 +5,7 @@ from __future__ import annotations
 import asyncio
 import logging
 from collections.abc import Awaitable, Callable, Iterable
-from contextlib import nullcontext
+from contextlib import AbstractContextManager, nullcontext
 from dataclasses import asdict
 from datetime import UTC, datetime, timedelta
 from enum import StrEnum
@@ -38,7 +38,13 @@ from app.features.market_data.persistence.quote_identity import (
 )
 from app.features.market_data.service.errors import MarketDataError, MarketDataRateLimitError
 from app.features.market_data.service.gettex_discovery import discover_gettex_route
-from app.features.market_data.service.held_stocks import HeldStockDiscovery
+from app.features.market_data.service.held_reference import read_held_reference
+from app.features.market_data.service.held_stocks import (
+    HeldStockDiscovery,
+    held_import_issue,
+    stock_catalog_proof,
+    valid_eod_dates,
+)
 from app.features.market_data.service.issuer_discovery import discover_issuer_route
 from app.features.market_data.service.quote_suitability import (
     assess_indicative_rule_quote,
@@ -88,6 +94,7 @@ from app.providers.issuer_pages import (
     provider_for_issuer,
 )
 from app.providers.issuer_rendered import RenderedPageError
+from app.providers.vontobel_markets.configure import VontobelSetupBlocked
 from app.providers.vontobel_markets.configure import (
     configure_warrant as configure_vontobel,
 )
@@ -125,7 +132,15 @@ def _job_lane(key: str) -> RefreshLane:
         return RefreshLane.ISSUER_QUOTES
     if key.startswith(("FRANKFURT_MAPPING:", "VONTOBEL_MAPPING:", "GETTEX_MAPPING:")):
         return RefreshLane.WARRANT_DISCOVERY
-    if key.startswith(("EODHD_MAPPING:", "UNDERLYING_EOD:", "REFERENCE_EOD:", "CHART_SETUP:")):
+    if key.startswith(
+        (
+            "EODHD_MAPPING:",
+            "UNDERLYING_EOD:",
+            "REFERENCE_EOD:",
+            "CHART_SETUP:",
+            "HELD_REFERENCE_EOD:",
+        )
+    ):
         return RefreshLane.UNDERLYINGS
     return RefreshLane.WARRANTS
 
@@ -207,6 +222,7 @@ class MarketDataRefreshRuntime:
                 **self.settings.model_dump(mode="json"),
                 "gettex_setup_enabled": self.settings.gettex_setup_enabled,
                 "held_eodhd_enabled": self.settings.held_eodhd_enabled,
+                "held_references_enabled": self.settings.held_references_enabled,
                 "vontobel_setup_enabled": self.settings.vontobel_setup_enabled,
             },
             "last_scan_at": self.last_scan_at,
@@ -389,6 +405,7 @@ class MarketDataRefreshRuntime:
                             )
                         )
                 held_stocks = self.settings.held_eodhd_enabled
+                references = held_stocks and self.settings.held_references_enabled
                 for item in underlyings:
                     if item.setup_code is not None:
                         schedule.append(
@@ -431,6 +448,17 @@ class MarketDataRefreshRuntime:
                             partial(self._underlying, item),
                         )
                     )
+                    if references and item.held and item.listing_id is not None:
+                        mapping_job = f"EODHD_MAPPING:{item.id}:{item.listing_id}"
+                        if self.jobs.get(mapping_job, {}).get("status") != "AVAILABLE":
+                            schedule.append(
+                                (
+                                    f"HELD_REFERENCE_EOD:{item.id}:{item.listing_id}",
+                                    item,
+                                    max(3600, self.settings.underlyings_interval_seconds),
+                                    partial(self._stock_reference, item),
+                                )
+                            )
                 schedule.sort(key=lambda job: not job[1].held)
                 self._scheduled_jobs = {job[0]: job for job in schedule}
                 self.jobs = {
@@ -601,17 +629,20 @@ class MarketDataRefreshRuntime:
         if flights is not None:
             await flights.cancel_owner(self)
 
-    def _gettex_ask_delay(
-        self, interval: int, previous: dict[str, Any], completed: datetime
-    ) -> int:
-        """Try one later publication via the normal shared scan and strict discovery."""
+    def _gettex_minimum_delay(self) -> int:
         gettex = self.container.settings.market_data.gettex_delayed
-        earliest = max(
+        return max(
             _GETTEX_WINDOW_SECONDS,
             self.settings.warrants_interval_seconds,
             gettex.feed_delay_seconds,
             gettex.unavailable_retry_seconds,
         )
+
+    def _gettex_ask_delay(
+        self, interval: int, previous: dict[str, Any], completed: datetime
+    ) -> int:
+        """Try one later publication via the normal shared scan and strict discovery."""
+        earliest = self._gettex_minimum_delay()
         # Preserve deliberately slower discovery and never accelerate repeat failures.
         if (
             earliest < interval <= 3600
@@ -622,6 +653,33 @@ class MarketDataRefreshRuntime:
         ):
             return earliest
         return max(interval, _GETTEX_WINDOW_SECONDS)
+
+    def _new_gettex_hit(self, key: str, item: RefreshInstrument, interval: int) -> bool:
+        """Only revisit an ordinary miss if a later shared file already contains a quote."""
+        if not item.held or not item.isin or key != f"GETTEX_MAPPING:{item.id}:{item.isin}":
+            return False
+        job = self.jobs.get(key, {})
+        checked = job.get("checked_at")
+        if (
+            job.get("status") != "BLOCKED"
+            or job.get("reason") != "GETTEX_DISCOVERY_NO_MATCH"
+            or job.get("retry_after_seconds") is not None
+            or job.get("isin") != item.isin
+            or checked is None
+            or not self.settings.gettex_setup_enabled
+            or interval > 3600
+        ):
+            return False
+        adapter = self.container.gettex
+        now = datetime.now(UTC)
+        minimum = self._gettex_minimum_delay()
+        return (
+            adapter is not None
+            and self.timer() >= self._due[key] - interval + minimum
+            and now >= checked + timedelta(seconds=minimum)
+            and gettex_certificate_session_active(now)
+            and adapter.has_pending_hit(self.workspace_id, item.isin, checked_at=checked, as_of=now)
+        )
 
     async def _job(
         self,
@@ -636,7 +694,9 @@ class MarketDataRefreshRuntime:
         lane = _job_lane(key)
         # Discovery can retry a quote after its original lane worker finishes.
         # Rescans must leave new work due while that retry owns the quote lane.
-        if self._current_jobs[lane] is not None or self.timer() < self._due.get(key, 0):
+        if self._current_jobs[lane] is not None:
+            return None
+        if self.timer() < self._due.get(key, 0) and not self._new_gettex_hit(key, item, interval):
             return None
         previous = self.jobs.get(key, {})
         if (
@@ -664,6 +724,19 @@ class MarketDataRefreshRuntime:
             details = dict(await operation())
             status = details.pop("status", "AVAILABLE")
             if (
+                key.startswith("EODHD_MAPPING:")
+                and item.held
+                and status == "BLOCKED"
+                and details.get("reason") == "EODHD_QUOTA_DAY_STALE"
+                and previous.get("reason") != "EODHD_QUOTA_DAY_STALE"
+                and details.get("retry_after_seconds") is None
+                and 300 < interval <= 3600
+            ):
+                # The free account read does not advance the provider's day.
+                # Recheck once after cache expiry, never issue a paid reset probe.
+                retry_delay = 300
+                details["retry_after_seconds"] = retry_delay
+            if (
                 key.startswith("GETTEX_MAPPING:")
                 and details.get("reason") == "GETTEX_DISCOVERY_WINDOWS_DIFFER"
                 and previous.get("retry_after_seconds") is None
@@ -685,6 +758,8 @@ class MarketDataRefreshRuntime:
                 # closed day. Other source lanes and master-data jobs continue.
                 retry_delay = max(retry_delay, 3600)
                 details["retry_after_seconds"] = retry_delay
+            if status == "DEFERRED" and details.get("reason") == "EODHD_HELD_IMPORT_RECENT":
+                retry_delay = details["retry_after_seconds"]
             success_at = (
                 datetime.now(UTC) if status == "AVAILABLE" else previous.get("last_success_at")
             )
@@ -781,6 +856,14 @@ class MarketDataRefreshRuntime:
             return success if key.startswith("GETTEX_MAPPING:") else None
         if success is not None and key.startswith("EODHD_MAPPING:"):
             self._release_first_daily_import(item, details)
+            other = f"HELD_REFERENCE_EOD:{item.id}:{item.listing_id}"
+            self.jobs.pop(other, None)
+            self._due.pop(other, None)
+            self._scheduled_jobs.pop(other, None)
+        if key.startswith("HELD_REFERENCE_EOD:"):
+            primary = self.jobs.get(f"EODHD_MAPPING:{item.id}:{item.listing_id}", {})
+            for field in ("listing_mic", "listing_currency"):
+                details.setdefault(field, primary.get(field))
         held = self.jobs.get(key, {}).get("held", item.held)
         if (
             key.startswith("GETTEX_MAPPING:")
@@ -924,13 +1007,16 @@ class MarketDataRefreshRuntime:
     async def _configure_vontobel(self, item: RefreshInstrument) -> dict[str, Any]:
         assert self.container.vontobel is not None
         await self._pace_other()
-        async with self.container.database.session_context() as session:
-            listing_id = await configure_vontobel(
-                session,
-                self.container.vontobel,
-                workspace_id=self.workspace_id,
-                warrant_id=item.id,
-            )
+        try:
+            async with self.container.database.session_context() as session:
+                listing_id = await configure_vontobel(
+                    session,
+                    self.container.vontobel,
+                    workspace_id=self.workspace_id,
+                    warrant_id=item.id,
+                )
+        except VontobelSetupBlocked as exc:
+            return {"status": "BLOCKED", "reason": safe_reason(str(exc), "VONTOBEL_SETUP_BLOCKED")}
         return {"reason": "ISSUER_IDENTITY_VERIFIED", "warrant_listing_id": listing_id}
 
     async def _warrant(
@@ -1310,6 +1396,21 @@ class MarketDataRefreshRuntime:
             "execution_usable": False,
         }
 
+    async def _stock_reference(self, item: RefreshInstrument) -> dict[str, Any]:
+        primary = self.jobs.get(f"EODHD_MAPPING:{item.id}:{item.listing_id}", {})
+        if (
+            primary.get("status") != "BLOCKED"
+            or primary.get("isin") != item.isin
+            or primary.get("reason")
+            not in {
+                "EODHD_ISIN_NOT_FOUND_ON_VENUE",
+                "HELD_STOCK_VENUE_OR_CURRENCY_UNSUPPORTED",
+            }
+        ):
+            return {"status": "BLOCKED", "reason": "EODHD_REFERENCE_PRIMARY_PRESERVED"}
+        await self._pace_underlying()
+        return await read_held_reference(self.container, self.workspace_id, item, self._held_stocks)
+
     async def _underlying(self, item: RefreshInstrument) -> dict[str, Any]:
         if self.container.eodhd is None:
             return {"status": "BLOCKED", "reason": "EODHD_DISABLED"}
@@ -1323,36 +1424,96 @@ class MarketDataRefreshRuntime:
                     ProviderInstrumentMappingModel.provider == MarketDataProvider.EODHD,
                 )
             )
-            last_day = await session.scalar(
-                select(func.max(DailyPriceModel.trading_date)).where(
-                    DailyPriceModel.workspace_id == self.workspace_id,
-                    DailyPriceModel.listing_id == item.listing_id,
+            if (
+                mapping is None
+                or mapping.status != MappingStatus.ACTIVE
+                or mapping.validated_at is None
+            ):
+                return {
+                    "status": "BLOCKED",
+                    "reason": "VALIDATED_EODHD_MAPPING_REQUIRED",
+                }
+            proof = stock_catalog_proof(mapping.validation_message)
+            if proof is not None and not proof.requires_opt_in(
+                held=item.held, general_enabled=self.settings.auto_configure
+            ):
+                proof = None
+            if proof is not None:
+                if not self.settings.held_eodhd_enabled or not item.held:
+                    return {
+                        "status": "BLOCKED",
+                        "reason": "HELD_STOCK_DISCOVERY_DISABLED",
+                    }
+                issue = await held_import_issue(
+                    session,
+                    self.workspace_id,
+                    mapping,
+                    stock_id=item.id,
+                    isin=item.isin,
+                    proof=proof,
                 )
+                if issue:
+                    return {"status": "BLOCKED", "reason": issue}
+            now = datetime.now(UTC)
+            dates = valid_eod_dates(mapping, now)
+            if proof is not None:
+                # A restart loses the monotonic timer. Only a valid receipt for
+                # this mapping since validation can defer the next request.
+                received = await session.scalar(
+                    dates.with_only_columns(func.max(DailyPriceModel.retrieved_at))
+                )
+                if received is not None and received >= mapping.validated_at:
+                    age = (now - received).total_seconds()
+                    remaining = self.settings.underlyings_interval_seconds - age
+                    if remaining > 0:
+                        return {
+                            "status": "DEFERRED",
+                            "reason": "EODHD_HELD_IMPORT_RECENT",
+                            "retry_after_seconds": remaining,
+                            "execution_usable": False,
+                        }
+            last_day = await session.scalar(
+                dates.order_by(DailyPriceModel.trading_date.desc()).limit(1)
             )
-        if (
-            mapping is None
-            or mapping.status != MappingStatus.ACTIVE
-            or mapping.validated_at is None
-        ):
-            return {"status": "BLOCKED", "reason": "VALIDATED_EODHD_MAPPING_REQUIRED"}
         await self._pace_underlying()
+        scope: AbstractContextManager[None] = nullcontext()
+        if proof is not None:
+            issue = await self._held_stocks.import_issue(self.container)
+            if issue:
+                return {"status": "BLOCKED", "reason": issue}
+            budget = self.container.eodhd.call_budget
+            scope = budget.restrict_calls(self._held_stocks.charge_check(self.container))
+            # Pacing and checking the account both yield to other tasks. Recheck
+            # the position, original proof and mapping version in a fresh snapshot.
+            async with self.container.database.session_context() as session:
+                issue = await held_import_issue(
+                    session,
+                    self.workspace_id,
+                    mapping,
+                    stock_id=item.id,
+                    isin=item.isin,
+                    proof=proof,
+                )
+            if issue or not self.settings.held_eodhd_enabled:
+                return {"status": "BLOCKED", "reason": issue or "HELD_STOCK_DISCOVERY_DISABLED"}
         end = datetime.now(UTC).date() - timedelta(days=1)
         start = (
             max(end - timedelta(days=400), last_day - timedelta(days=7))
             if last_day
             else end - timedelta(days=400)
         )
-        async with self.container.daily_price_import_service() as service:
-            result = await service.import_daily_prices(
-                DailyPriceRequest(
-                    self.workspace_id,
-                    item.listing_id,
-                    mapping.id,
-                    start,
-                    end,
-                    uuid4(),
+        with scope:
+            async with self.container.daily_price_import_service() as service:
+                result = await service.import_daily_prices(
+                    DailyPriceRequest(
+                        self.workspace_id,
+                        item.listing_id,
+                        mapping.id,
+                        start,
+                        end,
+                        uuid4(),
+                    )
                 )
-            )
         return {
             "status": "AVAILABLE" if result.processed else "MISSING",
             "reason": (

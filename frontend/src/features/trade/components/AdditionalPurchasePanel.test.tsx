@@ -104,7 +104,8 @@ it('rejects an invalid currency exception before booking and can discard it to u
   fireEvent.click(screen.getByRole('button', { name: 'Abweichende Währung angeben' }));
   fireEvent.change(screen.getByLabelText('Ausführungswährung (Code)'), { target: { value: 'EU' } });
   fireEvent.click(screen.getByRole('button', { name: 'Nachkauf speichern' }));
-  expect(await screen.findByRole('status')).toHaveTextContent('dreistelligen Währungscode');
+  expect(await screen.findByRole('alert')).toHaveTextContent('dreistelligen Währungscode');
+  expect(screen.getByLabelText('Ausführungswährung (Code)')).toHaveFocus();
   expect(tradeManagementApiClient.purchaseAdditional).not.toHaveBeenCalled();
   fireEvent.click(screen.getByRole('button', { name: 'Abweichende Währung verwerfen' }));
   expect(screen.queryByLabelText('Ausführungswährung (Code)')).not.toBeInTheDocument();

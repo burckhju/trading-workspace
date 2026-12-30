@@ -36,11 +36,158 @@ const sample = {
   ],
 };
 
+const referenceSettings = {
+  ...sample.settings,
+  held_eodhd_enabled: true,
+  held_references_enabled: true,
+};
+const reference = {
+  isin: 'US0378331005',
+  provider: 'EODHD',
+  mic: 'XNAS',
+  exchange: 'US',
+  symbol: 'AAPL',
+  currency: 'USD',
+  price_type: 'EOD',
+  close: '201.0098765432',
+  trading_date: '2026-09-11',
+  retrieved_at: '2026-09-12T08:15:11.123456Z',
+  execution_usable: false,
+};
+const referenceJob = {
+  ...sample.jobs[0],
+  job: 'HELD_REFERENCE_EOD:stock:primary',
+  reason: 'EODHD_REFERENCE_CLOSE',
+  name: 'Beispielaktie',
+  isin: reference.isin,
+  listing_mic: 'XETR',
+  listing_currency: 'EUR',
+  held: true,
+  stock_reference: reference,
+};
+
+function openStatus() {
+  render(<MarketDataRefreshPanel />);
+  fireEvent.click(screen.getByText('Automatischer Kursabruf'));
+  fireEvent.click(screen.getByRole('button', { name: 'Abrufstatus laden' }));
+}
+
 beforeEach(() => {
   vi.resetAllMocks();
 });
 
 describe('MarketDataRefreshPanel', () => {
+  it('keeps reference prices separate from a missing primary listing', async () => {
+    request.mockResolvedValue({
+      ...sample,
+      settings: referenceSettings,
+      jobs: [
+        {
+          ...sample.jobs[1],
+          job: 'EODHD_MAPPING:stock:primary',
+          isin: reference.isin,
+          reason: 'EODHD_ISIN_NOT_FOUND_ON_VENUE',
+          search_reason: 'EODHD_SEARCH_OTHER_VENUES_ONLY',
+          id_mapping_reason: 'EODHD_ID_MAPPING_CATALOG_CONFLICT',
+        },
+        referenceJob,
+      ],
+    });
+    openStatus();
+    expect(await screen.findByText(/201,0098765432 USD/)).toHaveTextContent('2026-09-11');
+    expect(screen.getByText(/EODHD · AAPL.US · XNAS/)).toHaveTextContent('08:15:11 UTC');
+    expect(screen.getByText('Hinterlegte Notierung · XETR · EUR')).toBeInTheDocument();
+    expect(screen.getByText(/Nur Anzeige, keine Regelwarnungen/)).toBeInTheDocument();
+    expect(screen.getByText(/zur Anzeige freigegeben/)).toBeInTheDocument();
+    expect(screen.getByText(/Die Suche fand die ISIN nur an anderen Börsen/)).toBeInTheDocument();
+    expect(screen.getByText(/ID-Verzeichnis und Börsenkatalog stimmen/)).toBeInTheDocument();
+    expect(request).toHaveBeenCalledTimes(1);
+  });
+
+  it.each([
+    [true, false, 'anderer Börsen sind ausgeschaltet'],
+    [false, true, 'Freigabe für Bestandsaktien fehlt'],
+  ] as const)('requires both grants (%s, %s)', async (held, references, message) => {
+    request.mockResolvedValue({
+      ...sample,
+      settings: {
+        ...sample.settings,
+        held_eodhd_enabled: held,
+        held_references_enabled: references,
+      },
+      jobs: [referenceJob],
+    });
+    openStatus();
+    expect(await screen.findByText(message, { exact: false })).toBeInTheDocument();
+    expect(screen.queryByText(/201,0098765432/)).not.toBeInTheDocument();
+  });
+
+  it('rejects invalid reference evidence and unrelated or unsuccessful jobs', async () => {
+    const invalid = [
+      { isin: 'US0000000000' },
+      { close: '0.00' },
+      { close: '-4' },
+      { execution_usable: true },
+      { currency: 'EUR' },
+      { trading_date: '2026-09-12' },
+      { trading_date: '2026-02-31' },
+      { retrieved_at: '2026-09-12T08:15:11' },
+    ];
+    request.mockResolvedValue({
+      ...sample,
+      settings: referenceSettings,
+      jobs: [
+        ...invalid.map((fields, index) => ({
+          ...referenceJob,
+          job: `HELD_REFERENCE_EOD:${index}:primary`,
+          stock_reference: { ...reference, ...fields },
+        })),
+        { ...referenceJob, job: 'UNDERLYING_EOD:stock:primary' },
+        { ...referenceJob, status: 'BLOCKED', reason: 'EODHD_REFERENCE_IDENTITY_REQUIRED' },
+      ],
+    });
+    openStatus();
+    expect(await screen.findByText(/Nachweis an der Referenzbörse/)).toBeInTheDocument();
+    const errors = screen.getAllByText(/Referenzschlusskurs ist unvollständig/);
+    expect(errors).toHaveLength(invalid.length);
+    expect(screen.queryByText(/AAPL.US/)).not.toBeInTheDocument();
+    expect(screen.queryByText(/201,0098765432/)).not.toBeInTheDocument();
+  });
+
+  it('explains quota, local listing and market data gaps separately', async () => {
+    const reasons = [
+      'EODHD_QUOTA_DAY_STALE',
+      'EODHD_QUOTA_EXTRA_INVALID',
+      'EODHD_QUOTA_EXTRA_PRESENT',
+      'EODHD_DAILY_LIMIT_REACHED',
+      'EODHD_QUOTA_CHECK_EXPIRED',
+      'VONTOBEL_ACTIVE_LISTING_REQUIRED',
+      'VONTOBEL_VERIFIED_SPREAD_REQUIRED',
+      'GETTEX_DISCOVERY_NO_MATCH',
+    ];
+    request.mockResolvedValue({
+      ...sample,
+      jobs: reasons.map((reason, index) => ({
+        ...sample.jobs[1],
+        job: `${reason.split('_')[0]}_MAPPING:${index}`,
+        reason,
+        held: true,
+      })),
+    });
+    render(<MarketDataRefreshPanel />);
+    fireEvent.click(screen.getByText('Automatischer Kursabruf'));
+    fireEvent.click(screen.getByRole('button', { name: 'Abrufstatus laden' }));
+    expect(await screen.findByText(/Verbrauch eines früheren Tages/)).toBeInTheDocument();
+    expect(screen.getByText(/Stand zugekaufter Abrufe/)).toBeInTheDocument();
+    expect(screen.getByText(/meldet Zusatzguthaben/)).toBeInTheDocument();
+    expect(screen.getByText(/HTTP 402/)).toBeInTheDocument();
+    expect(screen.getByText(/Kontonachweis ist während/)).toBeInTheDocument();
+    expect(screen.getByText(/Für Vontobel fehlt eine aktive Notierung/)).toBeInTheDocument();
+    expect(screen.getByText(/Vontobel-Briefkurs/)).toBeInTheDocument();
+    expect(screen.getByText(/Beide gettex-Dateien/)).toBeInTheDocument();
+    expect(request).toHaveBeenCalledTimes(1);
+  });
+
   it('counts waiting and running initial searches for held instruments separately', async () => {
     const pending = { ...sample.jobs[0], held: true, status: 'PENDING' };
     request.mockResolvedValue({
@@ -80,6 +227,7 @@ describe('MarketDataRefreshPanel', () => {
     fireEvent.click(screen.getByText('Automatischer Kursabruf'));
     fireEvent.click(screen.getByRole('button', { name: 'Abrufstatus laden' }));
     expect(await screen.findByText(/EODHD prüft bei offenen Positionen/)).toBeInTheDocument();
+    expect(screen.getByText(/Zusatzguthaben erhöht das Abruflimit nicht/)).toBeInTheDocument();
     expect(screen.getByText(/Basisaktie.*EODHD-Zuordnung/)).toBeInTheDocument();
     expect(screen.getByText(/verbleibende EODHD-Kontingent/)).toBeInTheDocument();
     expect(request).toHaveBeenCalledTimes(1);

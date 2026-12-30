@@ -208,7 +208,7 @@ def test_readiness_reparses_saved_original_once_without_changing_budget_or_histo
                 assert old == before[DOCUMENTS][0]
                 assert old["facts"] == legacy_facts
                 assert current["revision_number"] == 2
-                assert current["parser_version"] == PARSER_VERSION == "current-product-document-v6"
+                assert current["parser_version"] == PARSER_VERSION == "current-product-document-v7"
                 assert current["id"] != old["id"]
                 assert current["recorded_at"] > old["recorded_at"]
                 changed = {"id", "revision_number", "recorded_at", "parser_version", "facts"}
@@ -248,6 +248,7 @@ def test_readiness_reparses_saved_original_once_without_changing_budget_or_histo
 @pytest.mark.parametrize(
     "issuer_name",
     [
+        "HSBC Trinkaus & Burkhardt GmbH",
         "DZ BANK AG",
         "J.P. Morgan SE",
         "Vontobel Financial Products GmbH",
@@ -280,7 +281,11 @@ def test_known_issuer_acquires_exact_original_once_preserving_economic_history(
         "Bezugsverhältnis 0,10 Basispreis 100,00 EUR\n"
         "Optionsscheintyp Call (auf steigende Kurse setzend)"
     )
-    if issuer_name == "J.P. Morgan SE":
+    if issuer_name.startswith("HSBC"):
+        from tests.unit.backend.providers.index_call_fixture import HSBC
+
+        original = synthetic_kid_pdf(HSBC)
+    elif issuer_name == "J.P. Morgan SE":
         original = synthetic_kid_pdf(
             f"Basisinformationsblatt\nName des Produkts Call Optionsschein\n"
             f"Produktkennnummern ISIN: {ISIN} | WKN: TEST12\n"
@@ -353,17 +358,20 @@ def test_known_issuer_acquires_exact_original_once_preserving_economic_history(
                 assert recorded["document_sha256"] == hashlib.sha256(original).hexdigest()
                 facts = recorded["facts"]
                 assert facts["product_end_on"] == END.isoformat()
-                if issuer_name.startswith("Vontobel"):
+                if issuer_name.startswith(("Vontobel", "HSBC")):
                     assert facts["payment_on"] is None
                     assert facts["current_terms_date_role"] is None
                     assert "PRODUCT_DOCUMENT_CURRENT_TERMS_MISMATCH" in facts["issues"]
                 else:
                     assert facts["payment_on"] == PAYMENT.isoformat()
                     assert facts["current_terms_date_role"] == "PAYMENT"
-                assert facts["last_trading_on"] is None
+                assert facts["last_trading_on"] == (
+                    "2031-05-15" if issuer_name.startswith("HSBC") else None
+                )
+                assert facts["last_trading_venue_mic"] is None
                 assert facts["unit"] == (
                     "CURRENCY_PER_WARRANT"
-                    if issuer_name.startswith(("J.P. Morgan", "Morgan Stanley"))
+                    if issuer_name.startswith(("J.P. Morgan", "Morgan Stanley", "HSBC"))
                     else None
                 )
                 fetched_terms = await client.get(f"/api/v1/warrants/{product['id']}/terms")

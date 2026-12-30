@@ -303,3 +303,51 @@ it('separates the retained version from an execution before its approval', () =>
   expect(screen.getByText(context.planning.original!.thesis)).toBeVisible();
   expect(screen.queryByText('Ursprüngliche Planversion V1')).not.toBeInTheDocument();
 });
+
+it('ends replaced limits before the next change without moving German execution markers', async () => {
+  const context = postTradeReviewContextFixture();
+  const [stop, target] = context.levels;
+  stop.effective_until = '2025-12-29';
+  target.effective_until = '2026-01-03';
+  context.levels.push(
+    { ...stop, id: 'replaced-on-same-day', label: 'Kurzzeitig', effective_from: '2025-12-29' },
+    {
+      ...stop,
+      id: 'later-stop',
+      label: 'Geänderter Stop',
+      effective_from: '2025-12-29',
+      effective_until: null,
+      value: '98',
+      source: 'MANAGEMENT',
+    },
+    {
+      ...target,
+      id: 'later-target',
+      label: 'Geändertes Ziel',
+      effective_from: '2026-01-03',
+      effective_until: null,
+      value: '108',
+      source: 'MANAGEMENT',
+    },
+  );
+  show(context);
+  const underlying = await screen.findByRole('region', { name: 'Basiswert · USD' });
+  await within(underlying).findByText('Geänderter Stop');
+  expect(within(underlying).getByText('Geändertes Ziel')).toBeVisible();
+  const segments = [...underlying.querySelectorAll('.recharts-reference-line line')].filter(
+    (line) => line.getAttribute('y1') === line.getAttribute('y2'),
+  );
+  expect(segments).toHaveLength(4);
+  const [oldStop, oldTarget, newStop, newTarget] = segments;
+  expect(Number(oldStop.getAttribute('x2'))).toBeLessThan(Number(newStop.getAttribute('x1')));
+  expect(Number(oldTarget.getAttribute('x2'))).toBeLessThan(Number(newTarget.getAttribute('x1')));
+  expect(within(underlying).queryByText('Kurzzeitig')).not.toBeInTheDocument();
+  const { reviewExecutionLabels } = await import('../services/reviewPresentation');
+  expect(Object.values(reviewExecutionLabels(context))).toEqual([
+    'Kauf',
+    'Nachkauf',
+    'Teilverkauf',
+    'Teilverkauf',
+    'Vollausstieg',
+  ]);
+});

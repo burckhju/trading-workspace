@@ -437,6 +437,57 @@ async def test_local_held_eodhd_switch_only_schedules_held_underlyings(monkeypat
     assert len(value.jobs) == 3
 
 
+@pytest.mark.asyncio
+async def test_display_references_require_both_permissions_and_yield_to_primary(
+    monkeypatch, tmp_path
+):
+    held = tmp_path / "held"
+    references = tmp_path / "references"
+    references.write_bytes(b"held-references-v1\n")
+    references.chmod(0o644)
+    value = runtime(held_eodhd_file=str(held), held_references_file=str(references))
+    stock = RefreshInstrument(uuid4(), "Stock", "US00SYNTH011", listing_id=uuid4(), held=True)
+    other = RefreshInstrument(uuid4(), "Other", "US91324P1021", listing_id=uuid4())
+    monkeypatch.setattr(module, "read_catalog", AsyncMock(return_value=([], [stock, other])))
+    value._underlying = AsyncMock(return_value={"status": "BLOCKED"})
+    key = f"HELD_REFERENCE_EOD:{stock.id}:{stock.listing_id}"
+    mapping = f"EODHD_MAPPING:{stock.id}:{stock.listing_id}"
+    value._configure_underlying = AsyncMock(
+        return_value={
+            "status": "BLOCKED",
+            "reason": "EODHD_ISIN_NOT_FOUND_ON_VENUE",
+            "listing_mic": "XSTU",
+            "listing_currency": "EUR",
+        }
+    )
+    display = AsyncMock(
+        return_value={"status": "MISSING", "reason": "EODHD_REFERENCE_CLOSE_MISSING"}
+    )
+    monkeypatch.setattr(module, "read_held_reference", display)
+    await value.run_once()
+    assert key not in value.jobs
+    held.write_bytes(b"held-stocks-v1\n")
+    held.chmod(0o644)
+    await value.run_once()
+    display.assert_awaited_once()
+    assert value.jobs[key]["listing_mic"] == "XSTU"
+    assert value.jobs[key]["lane"] == "UNDERLYINGS"
+    assert value.status()["settings"]["held_references_enabled"]
+    assert "held_references_file" not in value.status()["settings"]
+    await value.run_once()
+    display.assert_awaited_once()
+    references.unlink()
+    await value.run_once()
+    assert key not in value.jobs
+    references.write_bytes(b"held-references-v1\n")
+    references.chmod(0o644)
+    value._due.pop(mapping)
+    value._configure_underlying.return_value = {"reason": "EODHD_MAPPING_ACTIVE"}
+    await value.run_once()
+    assert key not in value.jobs and value.jobs[mapping]["status"] == "AVAILABLE"
+    display.assert_awaited_once()
+
+
 def test_held_eodhd_marker_rejects_unexpected_files(tmp_path):
     marker = tmp_path / "held"
     settings = MarketDataRefreshSettings(held_eodhd_file=str(marker))
@@ -521,6 +572,9 @@ async def test_underlying_import_uses_incremental_range_and_preserves_eod_kind()
         id=uuid4(),
         status=MappingStatus.ACTIVE,
         validated_at=NOW,
+        validation_message="Validated by administrative review",
+        workspace_id=value.workspace_id,
+        listing_id=uuid4(),
         provider_symbol="UNH",
         provider_exchange_code="US",
     )
@@ -538,7 +592,7 @@ async def test_underlying_import_uses_incremental_range_and_preserves_eod_kind()
         database=SimpleNamespace(session_context=lambda: session_context(session)),
         daily_price_import_service=lambda: session_context(service),
     )
-    item = RefreshInstrument(uuid4(), "Stock", "US91324P1021", listing_id=uuid4())
+    item = RefreshInstrument(uuid4(), "Stock", "US91324P1021", listing_id=mapping.listing_id)
     result = await value._underlying(item)
     request = service.import_daily_prices.await_args.args[0]
     assert request.mapping_id == mapping.id and request.listing_id == item.listing_id

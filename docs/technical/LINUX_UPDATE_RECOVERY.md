@@ -150,3 +150,96 @@ danach die einmalige V2-Aktivierung aus der
 [v1.5.50-Release-Notiz](../releases/V1.5.50-INDICATIVE-V2-AND-PRODUCT-DEADLINES.md)
 ausführen. Der nächste beobachtete Hintergrundlauf belegt die tatsächliche
 Depotabdeckung; eine erfolgreiche Softwareinstallation allein ersetzt ihn nicht.
+
+## Isolierte Wiederherstellungsprobe unter Linux
+
+Der ASGI-Dienst `app.main:app` prüft beim Start vor den Abruf-, Monitoring-
+und Zustellaufgaben die einzelne Alembic-Revision gegen die mitgelieferten
+Migrationen. Ein fehlender, älterer oder gemischter Stand stoppt den Start
+mit `Database schema mismatch`. Der Dienst führt selbst keine Migration aus.
+Nur für die erste Einrichtung darf eine vollständig leere Entwicklungsdatenbank
+ohne aktive Automatik vor dem ersten Upgrade starten. Dann bleiben alle
+Hintergrundaufgaben bis zum Neustart aus. `/health/ready` allein bestätigt
+weiterhin lediglich die Datenbankverbindung.
+
+Die Probe gilt ausschließlich für synthetische Daten. Sie benötigt einen
+Git-Checkout, Linux mit Bash, Git und GNU-Werkzeugen, Python 3.12 mit
+`backend/requirements-dev.txt` und die PostgreSQL-17-Server- und
+Clientprogramme im Suchpfad. Als unprivilegierter Benutzer im Repository
+ausführen. Das private temporäre Verzeichnis muss beschreibbar sein,
+Programmausführung zulassen und außerhalb jedes Git-Checkouts liegen.
+
+```bash
+export PATH="/usr/lib/postgresql/17/bin:$PATH"
+export PYTHONPATH="$PWD/backend:$PWD"
+python -m pytest -c backend/pyproject.toml -q -s \
+  tests/deployment/test_postgres_restore.py
+python -m pytest -c backend/pyproject.toml -q \
+  tests/unit/backend/test_linux_launcher.py \
+  tests/unit/backend/test_legacy_issuer_migration_script.py \
+  tests/unit/backend/test_linux_update_recovery.py \
+  tests/integration/backend/database/test_readiness.py \
+  tests/unit/backend/database/test_database.py \
+  tests/integration/backend/test_application.py
+```
+
+Der [PostgreSQL-Test](../../tests/deployment/test_postgres_restore.py)
+verwirft geerbte Datenbank- und Anwendungseinstellungen. Er erzeugt einen
+eigenen Cluster auf einer freien Loopback-Adresse mit zufälliger Rolle und
+SCRAM-Passwort, einer Testquelle und einem leeren Testziel. HTTP-Transporte
+sind gesperrt. Docker, Renderer, Kursanbieter und Zustellung sind simuliert.
+Die Migrationen, die Sicherungsreihenfolge des Shellskripts, `pg_dump`,
+`pg_restore`, der PostgreSQL-Neustart und die fachlichen Schreib- und
+Lesewege laufen tatsächlich. Die Quelle bleibt beim Restore unangetastet.
+
+1. Bei der Migration von `20261228_0068` auf `20261228_0069` kollidiert
+   absichtlich die zweite Tabelle. Die erste Tabelle und der Revisionswechsel
+   müssen gemeinsam zurückrollen. Nach Entfernen ausschließlich des
+   Testfehlers läuft das Upgrade auf den aktuellen Alembic-Head durch.
+2. Zwei Käufe, zwei Planversionen, KID und Handelsbedingungen, zwei
+   Kurszeitpunkte, eine Terminwarnung, ein fehlgeschlagener Zustellversuch
+   und aktive Abrufsperren füllen den Testbestand. Eine unterbrochene
+   Sicherung hinterlässt 1.024 Bytes und keinen Freigabemarker.
+3. Der vollständige Versuch stoppt nach der Sicherung am simulierten
+   Migrationsaufruf. Die Probe protokolliert Git-HEAD des Prüfcheckouts,
+   `VERSION`, Alembic-Head und SHA-256 für Dump, Consent-Archiv und
+   Eingabesiegel. Diese Vergleichswerte bleiben außerhalb des Archivs.
+   Sie sind ein zusätzlicher Testnachweis. Das vorhandene `inputs.sha256`
+   allein deckt den Datenbankdump nicht ab. Ein fremder gültiger Dump,
+   Teildateien und abweichende Kennungen oder Prüfwerte sperren das Testziel.
+4. Die Probe prüft das Eingabesiegel, entpackt den synthetischen Consent
+   in ein leeres Verzeichnis und lädt das komplette Custom-Archiv mit
+   `pg_restore --single-transaction --exit-on-error`. Der Datenbankstand
+   muss zur Software passen. Ein Downgrade über die gespeicherten
+   Sparcero-Belege hinweg muss scheitern.
+5. Nach dem Neustart vergleicht die Probe alle Zeilen aller öffentlichen
+   Tabellen vor und nach erneutem Kaufaufruf und Regellauf. Kostenbasis,
+   Planbezug, Dokumentbytes, Zeitstempel, nächster Termin und Episode bleiben
+   identisch. KID-Wartezeit und belegter Sparcero-Zeitabschnitt verhindern
+   weitere Abrufe. Nur der ausstehende zweite Zustellversuch darf den
+   Testadapter erreichen. Ein weiterer Anwendungsstart sendet nichts.
+
+Am 28.12.2026 bestand die Probe auf PostgreSQL 17.12 mit Schema
+`20261228_0069` und 132 verglichenen Tabellen. Der Dump hatte SHA-256
+`9171c9374b4684268c18ab224ae4186f7f2fb932eab84891232b496edaf1f779`.
+UUIDs und Zeitstempel ändern sich pro Durchlauf. Deshalb wird jeweils
+gegen die eigene Sicherung geprüft. Der lokale kombinierte Prüfstand
+enthielt die geplante Version 1.5.87. Daraus folgt keine Tag-, Container-
+oder PC-Freigabe. Prozesslokale Anbieterbudgets und Caches werden durch
+einen Datenbank-Reset oder Restore nicht rekonstruiert.
+
+### Abbruchgrenzen im verwalteten Update
+
+| Befund | Kontrollierter nächster Schritt |
+|---|---|
+| Vorbereitung abgebrochen, kein Phasenmarker | Nur bei vollständig nachgeprüfter alter Installation den oben beschriebenen Retry-/Replace-Weg verwenden. |
+| Apply oder Sicherung unterbrochen | `pending` erhalten und erneutes Apply unterlassen. Teilarchive als Diagnosebeleg aufbewahren. Nur eine unabhängig bestätigte vollständige Sicherung zur Wiederherstellung verwenden. |
+| Migration begonnen oder Dienstwechsel unterbrochen | Schreibzugriffe und ausgehende Dienste gesperrt halten. Tatsächliches Schema, alte und neue Revision, Datenbankcontainer und die drei Anwendungsimages prüfen. Vor einem Rückfall den gesicherten Stand mit der dazugehörigen alten Software isoliert wiederherstellen und vergleichen. |
+| Wechsel von `current-state` unterbrochen | Vor und nach dem atomaren Umbenennen sperrt `pending` Start, Status und neues Update. Beide Zeiger, alte und neue Siegel sowie `operation.log` sichern. Ohne geklärten Gesamtzustand keine manuelle Zeigerkorrektur. |
+
+Die Zuordnung der alten Quelle folgt `previous-revision`, `previous-state`
+und `source-before.tar`. Die Revision des neuen Deployments bezeichnet
+das Ziel. Die Freigabe erfordert einen getrennten Nachweis der tatsächlichen
+Container, der privaten Konfiguration und des Zustellstands. Vor einer
+Wiederaufnahme sind nach der Sicherung möglicherweise bereits extern
+zugestellte Nachrichten und verbrauchte Kontingente separat abzugleichen.

@@ -2,8 +2,10 @@
 
 from __future__ import annotations
 
+import re
 from dataclasses import dataclass
 from datetime import date, datetime, timedelta
+from decimal import Decimal
 from typing import Protocol
 from urllib.parse import quote
 from uuid import UUID
@@ -34,7 +36,7 @@ from app.providers.eodhd.client import EodhdClient
 from app.providers.eodhd.dto import EodhdDailyPriceDto, EodhdSearchResultDto
 from app.providers.eodhd.etf_catalog import EodhdEtfCatalog
 from app.providers.eodhd.mapping import map_daily_price
-from app.providers.eodhd.stock_catalog import EodhdStockCatalog
+from app.providers.eodhd.stock_catalog import EodhdStockCatalog, StockCatalogIdentity
 from app.providers.shared.budget import DailyCallBudget
 from app.providers.shared.cache import InMemoryTtlCache
 from app.providers.shared.clock import Clock
@@ -126,6 +128,59 @@ class EodhdMarketDataAdapter:
             clock=clock,
             call_cost=self._settings.provider_call_cost,
         )
+        self._display_cache = InMemoryTtlCache[
+            tuple[str, str, str, str], tuple[date, Decimal, datetime]
+        ](clock=clock)
+
+    async def display_close(
+        self, proof: StockCatalogIdentity
+    ) -> tuple[date, Decimal, datetime] | None:
+        """Read a completed, unadjusted EOD reference outside the listing price cache."""
+        item = proof.item
+        capability = MarketDataCapability.HISTORICAL_DAILY_PRICES
+        today = self._clock.utcnow().date()
+        start = today - timedelta(days=14)
+        end = today - timedelta(days=1)
+        key = (item.isin or "", proof.mic, item.provider_exchange_code, item.provider_symbol)
+        cached = await self._display_cache.get(key)
+        if cached.value is not None and cached.value[2].date() == today:
+            return cached.value
+
+        async def operation() -> tuple[EodhdDailyPriceDto, ...]:
+            await self._rate_limiter.acquire()
+            await self._budget.consume(self._settings.provider_call_cost, capability=capability)
+            payload = await self._client.get_json(
+                f"/eod/{item.provider_symbol}.{item.provider_exchange_code}",
+                capability=capability,
+                params={"from": start.isoformat(), "to": end.isoformat(), "period": "d"},
+            )
+            return self._parse(payload, capability=capability)
+
+        outcome = await self._retry.execute(operation)
+        rows = outcome.value
+        if not rows:
+            return None
+        if (
+            len(rows) > 14
+            or len({row.date for row in rows}) != len(rows)
+            or any(
+                not start <= row.date <= end
+                or row.date.weekday() >= 5
+                or not (0 < row.low <= row.close <= row.high and row.low <= row.open <= row.high)
+                or not -10 <= row.close.adjusted() <= 13
+                or len(row.close.as_tuple().digits) > 24
+                or not re.fullmatch(r"[0-9]{1,14}(?:\.[0-9]{1,10})?", format(row.close, "f"))
+                for row in rows
+            )
+        ):
+            raise MarketDataInvalidResponseError("EODHD_REFERENCE_CLOSE_INVALID")
+        latest = max(rows, key=lambda row: row.date)
+        result = (latest.date, latest.close, self._clock.utcnow())
+        # Avoid repeat downloads for the same completed session. Recheck a lagging
+        # response on the next regular job, without ever advancing the price date.
+        ttl = timedelta(hours=12 if latest.date == end else 1)
+        await self._display_cache.set(key, result, ttl=ttl)
+        return result
 
     async def search_instruments(
         self, query: str, *, limit: int = 10
@@ -322,8 +377,8 @@ class EodhdMarketDataAdapter:
             )
 
         async def operation() -> tuple[DailyPrice, ...]:
-            await self._budget.consume(self._settings.provider_call_cost, capability=capability)
             await self._rate_limiter.acquire()
+            await self._budget.consume(self._settings.provider_call_cost, capability=capability)
             payload = await self._client.get_json(
                 f"/eod/{mapping.provider_symbol}.{mapping.provider_exchange_code}",
                 capability=capability,

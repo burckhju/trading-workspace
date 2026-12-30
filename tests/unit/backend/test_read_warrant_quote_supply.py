@@ -415,8 +415,83 @@ def test_matrix_keeps_independent_saved_eod_and_scoped_refresh_job(matrix_respon
     assert eod["status"] == "STALE" and eod["age_days"] == 4
     assert [job["reason"] for job in eod["refresh_jobs"]] == ["EODHD_DISABLED"]
     assert report["underlying_eod_by_position"]["STALE"] == 1
+    brief = reader.brief_report(report)
+    assert "gespeicherter Tageskurs STALE · Positionen 1" in brief
+    assert "Tagesimport je Position · 1 fehlgeschlagen (EODHD_DISABLED)" in brief
     assert calls.count(HEALTH_PATH) == 1
     assert all("/refresh/run" not in path and "/import" not in path for path in calls)
+
+
+def test_saved_close_does_not_imply_successful_import(matrix_responses):
+    matrix_responses[HEALTH_PATH].update(status="OK", reason="COMPLETED_DAILY_PRICE_CURRENT")
+    jobs = matrix_responses[BASE + "/refresh/status"]["jobs"]
+    daily = {
+        "job": f"UNDERLYING_EOD:{UNDERLYING}:{PRIMARY}",
+        "instrument_id": UNDERLYING,
+        "listing_id": PRIMARY,
+        "isin": "US0000000000",
+        "status": "BLOCKED",
+        "reason": "EODHD_QUOTA_EXTRA_PRESENT",
+        "last_success_at": OBSERVED,
+        "checked_at": RECEIVED,
+        "execution": {"running": False},
+    }
+    jobs.append(
+        {
+            **daily,
+            "job": f"EODHD_MAPPING:{UNDERLYING}:{PRIMARY}",
+            "status": "AVAILABLE",
+            "reason": "EXISTING_MAPPING_PRESERVED",
+        }
+    )
+    without_job = reader.collect(fake_read(matrix_responses, []), matrix=True)
+    assert "Tagesimport je Position · 1 ohne Importauftrag" in reader.brief_report(without_job)
+    jobs.append(daily)
+    blocked = reader.collect(fake_read(matrix_responses, []), matrix=True)
+    assert "1 blockiert (EODHD_QUOTA_EXTRA_PRESENT)" in reader.brief_report(blocked)
+    daily.update(status="AVAILABLE", reason="COMPLETED_EOD_IMPORTED")
+    imported = reader.collect(fake_read(matrix_responses, []), matrix=True)
+    # Multiple positions can share one listing. Count positions, never HTTP requests.
+    rows = blocked["matrix"] * 2 + imported["matrix"] * 4
+    assert reader._daily_import_lines(rows) == [
+        "EODHD · gespeicherter Tageskurs OK · Positionen 6 · Tagesimport je Position"
+        " · 4 erfolgreich · 2 blockiert (EODHD_QUOTA_EXTRA_PRESENT)"
+    ]
+    assert blocked["underlying_eod_by_position"]["OK"] == 1
+    assert "Zuordnung blockiert" not in reader.brief_report(blocked)
+
+
+@pytest.mark.parametrize(
+    ("status", "reason", "running", "label"),
+    [
+        ("BLOCKED", "EODHD_QUOTA_EXTRA_PRESENT", True, "laufend"),
+        ("AVAILABLE", "COMPLETED_EOD_IMPORTED", True, "laufend"),
+        ("PENDING", "AWAITING_FIRST_REFRESH", False, "ausstehend"),
+        ("DEFERRED", "EODHD_HELD_IMPORT_RECENT", False, "zurückgestellt"),
+        ("AVAILABLE", "OTHER", False, "ungeklärt"),
+        ("MISSING", "NO_COMPLETED_EOD_RETURNED", False, "ohne Ergebnis"),
+    ],
+)
+def test_import_summary_separates_unsettled_outcomes(
+    matrix_responses, status, reason, running, label
+):
+    jobs = matrix_responses[BASE + "/refresh/status"]["jobs"]
+    jobs.append(
+        {
+            "job": f"UNDERLYING_EOD:{UNDERLYING}:{PRIMARY}",
+            "instrument_id": UNDERLYING,
+            "listing_id": PRIMARY,
+            "isin": "US0000000000",
+            "status": status,
+            "reason": reason,
+            "execution": {"running": running},
+        }
+    )
+    brief = reader.brief_report(reader.collect(fake_read(matrix_responses, []), matrix=True))
+    assert f"Tagesimport je Position · 1 {label}" in brief
+    assert "1 erfolgreich" not in brief
+    if running:
+        assert reason not in brief
 
 
 @pytest.mark.parametrize(
@@ -469,10 +544,190 @@ def test_unmapped_listing_retains_scoped_job_without_claiming_a_daily_price(matr
     brief = reader.brief_report(report)
     assert "US0000000000 XNAS USD NO_ACTIVE_MAPPING Auto=False" in brief
     assert "EODHD_MAPPING NO_MATCH EUR" in brief
+    assert "Tagesimport je Position" not in brief
     assert all(value not in brief for value in (PRIMARY, POSITION, TRADE, WORKSPACE, "private"))
     runtime["jobs"][-1]["listing_currency"] = "EUR"
     report = reader.collect(fake_read(matrix_responses, []), matrix=True)
     assert report["matrix"][0]["underlying_eod"]["status"] == "UNKNOWN"
+
+
+@pytest.fixture
+def stock_reference_responses(matrix_responses):
+    health = matrix_responses[HEALTH_PATH]
+    health.update(status="ERROR", reason="NO_ACTIVE_MAPPING", daily_price=None)
+    health["basis"].update(venue_mic="MUND", currency="EUR")
+    runtime = matrix_responses[BASE + "/refresh/status"]
+    runtime["settings"] = {"auto_configure": False, "held_eodhd_enabled": True}
+    identity = {
+        "instrument_id": UNDERLYING,
+        "listing_id": PRIMARY,
+        "isin": "US0000000000",
+        "listing_currency": "EUR",
+        "listing_mic": "MUND",
+        "held": True,
+    }
+    runtime["jobs"].extend(
+        [
+            {
+                **identity,
+                "job": f"EODHD_MAPPING:{UNDERLYING}:{PRIMARY}",
+                "status": "BLOCKED",
+                "reason": "EODHD_ISIN_NOT_FOUND_ON_VENUE",
+                "search_reason": "EODHD_SEARCH_ISIN_NOT_FOUND",
+                "id_mapping_reason": "EODHD_ID_MAPPING_NOT_FOUND",
+            },
+            {
+                **identity,
+                "job": f"HELD_REFERENCE_EOD:{UNDERLYING}:{PRIMARY}",
+                "status": "AVAILABLE",
+                "reason": "EODHD_REFERENCE_CLOSE",
+                "stock_reference": {
+                    "isin": identity["isin"],
+                    "provider": "EODHD",
+                    "mic": "XNAS",
+                    "exchange": "US",
+                    "symbol": "SYN",
+                    "currency": "USD",
+                    "price_type": "EOD",
+                    "close": "103.45",
+                    "trading_date": "2026-01-02",
+                    "retrieved_at": RECEIVED,
+                    "execution_usable": False,
+                    "endpoint": "secret",
+                },
+            },
+        ]
+    )
+    return matrix_responses
+
+
+@pytest.mark.parametrize(
+    ("prefix", "mic", "exchange", "currency"),
+    [
+        ("US", "XNAS", "US", "USD"),
+        ("US", "XNYS", "US", "USD"),
+        ("DE", "XETR", "XETRA", "EUR"),
+        ("CH", "XSWX", "SW", "CHF"),
+    ],
+)
+def test_stock_reference_is_separate_from_primary_health_product_and_rule(
+    stock_reference_responses, prefix, mic, exchange, currency
+):
+    responses = stock_reference_responses
+    jobs = responses[BASE + "/refresh/status"]["jobs"]
+    isin = prefix + "0000000000"
+    responses[HEALTH_PATH]["basis"]["isin"] = isin
+    jobs[-1]["isin"] = jobs[-2]["isin"] = isin
+    jobs[-1]["stock_reference"].update(isin=isin, mic=mic, exchange=exchange, currency=currency)
+    calls = []
+    report = reader.collect(fake_read(responses, calls), matrix=True)
+    brief = reader.brief_report(report)
+    assert report["stock_reference_count"] == 1
+    assert report["sparcero_reference_count"] == 0
+    row = report["matrix"][0]
+    eod = row["underlying_eod"]
+    assert eod["status"] == "ERROR" and eod["daily_price"] is None
+    assert eod["basis"]["venue_mic"] == "MUND" and eod["basis"]["currency"] == "EUR"
+    assert eod["refresh_jobs"][-1]["stock_reference"]["retrieved_at"] == RECEIVED
+    assert "EODHD_SEARCH_ISIN_NOT_FOUND EODHD_ID_MAPPING_NOT_FOUND" in brief
+    assert "separate Aktienreferenz bei 1 von 1" in brief
+    assert f"EODHD Aktienreferenz SYN {mic} {currency} 103.45 vom 2026-01-02" in brief
+    assert all(value not in brief for value in (PRIMARY, POSITION, TRADE, WORKSPACE, "secret"))
+    assert "secret" not in json.dumps(report)
+    jobs.pop()
+    before_calls = []
+    before = reader.collect(fake_read(responses, before_calls), matrix=True)
+    assert before_calls == calls
+    assert report["matrix_summary"] == before["matrix_summary"]
+    assert report["underlying_eod_by_position"] == before["underlying_eod_by_position"]
+    assert row["rule_bid_suitable"] is False
+
+
+@pytest.mark.parametrize(
+    "change",
+    [
+        {"isin": "US0000000001"},
+        {"mic": "XNYS", "currency": "EUR"},
+        {"mic": "XETR", "exchange": "XETRA", "currency": "EUR"},
+        {"exchange": "XETRA"},
+        {"provider": "OTHER"},
+        {"symbol": "https://secret"},
+        {"price_type": "BID"},
+        {"bid": "120"},
+        {"ask": "125"},
+        {"execution_usable": 0},
+        {"close": 42},
+        {"close": "-1"},
+        {"close": "0"},
+        {"close": "NaN"},
+        {"retrieved_at": "2026-01-05T12:01:00"},
+        {"retrieved_at": "2026-01-05T12:01:00+01:00"},
+        {"retrieved_at": "2026-01-05!12:01:00+00:00"},
+        {"retrieved_at": "9999-12-29T12:01:00Z"},
+        {"trading_date": "2026-01-05"},
+        {"trading_date": "2026-01-06"},
+        {"trading_date": "2026-02-31"},
+    ],
+)
+def test_malformed_stock_reference_leaves_primary_result_visible(stock_reference_responses, change):
+    responses = stock_reference_responses
+    responses[BASE + "/refresh/status"]["jobs"][-1]["stock_reference"].update(change)
+    report = reader.collect(fake_read(responses, []), matrix=True)
+    assert report["stock_reference_count"] == 0
+    assert report["underlying_eod_by_position"]["ERROR"] == 1
+    assert report["matrix"][0]["underlying_eod"]["refresh_jobs"][-1]["read_error"]
+    assert "103.45" not in reader.brief_report(report)
+
+
+@pytest.mark.parametrize(
+    "change",
+    [
+        {"instrument_id": WARRANT},
+        {"listing_id": LISTING},
+        {"listing_currency": "USD"},
+        {"listing_mic": None},
+        {"listing_mic": "XNAS"},
+        {"isin": "DE000AA00000"},
+        {"held": False},
+        {"status": "BLOCKED"},
+        {"reason": "WRONG_REASON"},
+        {"execution": {"running": True}},
+        {"stock_reference": None},
+        {"job": f"HELD_REFERENCE_EOD:{UNDERLYING}:{LISTING}"},
+    ],
+)
+def test_stock_reference_requires_one_finished_scoped_job(stock_reference_responses, change):
+    responses = stock_reference_responses
+    responses[BASE + "/refresh/status"]["jobs"][-1].update(change)
+    report = reader.collect(fake_read(responses, []), matrix=True)
+    assert report["stock_reference_count"] == 0
+    assert report["underlying_eod_by_position"]["ERROR"] == 1
+    assert "103.45" not in reader.brief_report(report)
+
+
+def test_reference_blocker_duplicate_and_recovered_primary(stock_reference_responses):
+    responses = stock_reference_responses
+    runtime = responses[BASE + "/refresh/status"]
+    jobs = runtime["jobs"]
+
+    def brief():
+        return reader.brief_report(reader.collect(fake_read(responses, []), matrix=True))
+
+    jobs.append(copy.deepcopy(jobs[-1]))
+    assert "STOCK_REFERENCE_DUPLICATE" in brief()
+    jobs.pop()
+    runtime["settings"]["held_eodhd_enabled"] = False
+    assert "HELD_REFERENCE_EOD" not in brief()
+    runtime["settings"]["held_eodhd_enabled"] = True
+    responses[HEALTH_PATH].update(reason="NO_DAILY_PRICE", status="MISSING")
+    assert "HELD_REFERENCE_EOD" not in brief()
+    responses[HEALTH_PATH].update(reason="NO_ACTIVE_MAPPING", status="ERROR")
+    jobs[-1].pop("stock_reference")
+    jobs[-1].update(status="BLOCKED", reason="EODHD_INCLUDED_QUOTA_LOW")
+    jobs[-2]["id_mapping_reason"] = "https://secret"
+    assert "HELD_REFERENCE_EOD BLOCKED EODHD_INCLUDED_QUOTA_LOW" in brief()
+    assert "separate Aktienreferenz bei 0 von 1" in brief()
+    assert "secret" not in brief()
 
 
 def test_matrix_distinguishes_no_mapping_from_missing_health_endpoint(matrix_responses):
@@ -512,8 +767,11 @@ def test_held_mapping_shows_absence_running_and_outcome_with_global_auto_off(mat
     )
     assert "EODHD_MAPPING RUNNING" in brief() and "EODHD_DISABLED" not in brief()
     assert "davon 0 vor erster Suche und 1 in Prüfung" in brief()
+    assert "Zuordnung blockiert" not in brief()
     runtime["jobs"][-1]["execution"]["running"] = False
     assert "EODHD_MAPPING BLOCKED EODHD_DISABLED" in brief()
+    runtime["jobs"][-1]["reason"] = "EODHD_QUOTA_EXTRA_INVALID"
+    assert "Zuordnung blockiert · 1 · EODHD_QUOTA_EXTRA_INVALID" in brief()
 
 
 def test_discovery_states_are_position_specific_and_separate_from_lane(matrix_responses):
@@ -614,6 +872,7 @@ def test_sparcero_display_is_separate_from_bid_and_binding(reference_responses, 
     brief = reader.brief_report(report)
     assert "Data by Sparcero" in brief
     assert f"SPARCERO {kind} XSTU EUR 1.21 {OBSERVED} Alter=120s" in brief
+    assert f"Referenzen mit Originalzeit vom {OBSERVED[:10]} UTC · 1" in brief
     assert "Preisanzeige einschließlich Referenzen · 1/1" in brief
     assert "0 mit frischem Geldkurs" in brief
     if kind == "LAST_TRADE":

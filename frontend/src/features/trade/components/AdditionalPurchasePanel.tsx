@@ -1,3 +1,4 @@
+import { describeFormError } from '../../../shared/notices/formError';
 import { useCaptureValidation } from '../services/useCaptureValidation';
 import { ActionFeedback } from '../../../shared/notices/ActionFeedback';
 import { useEffect, useRef, useState } from 'react';
@@ -42,7 +43,7 @@ function AdditionalPurchaseContext({ tradeId, onChanged, isWriteBlocked, reloadT
   const draftRef = useRef(draft);
   const initialDate = useRef(draft.date);
   const { quantity, price, date, time, currency } = draft;
-  const validation = useCaptureValidation();
+  const validation = useCaptureValidation(() => setMessage(null));
   const [busy, setBusy] = useState(false);
   const lock = useRef(false);
   const active = useRef(true);
@@ -122,7 +123,7 @@ function AdditionalPurchaseContext({ tradeId, onChanged, isWriteBlocked, reloadT
     } catch (error) {
       if (active.current) {
         if (!saved) validation.report(error);
-        const detail = error instanceof Error ? error.message : 'Nachkauf bitte prüfen.';
+        const detail = error instanceof Error ? describeFormError(error) : 'Nachkauf bitte prüfen.';
         setMessage(
           saved
             ? `Nachkauf gespeichert, Ansicht noch nicht aktualisiert. Bitte neu laden. ${detail}`
@@ -140,7 +141,7 @@ function AdditionalPurchaseContext({ tradeId, onChanged, isWriteBlocked, reloadT
   return (
     <form
       noValidate
-      onInput={validation.clear}
+      onInput={validation.onInput}
       aria-label="Nachkauf erfassen"
       onSubmit={(event) => {
         event.preventDefault();
@@ -206,7 +207,7 @@ function AdditionalPurchaseContext({ tradeId, onChanged, isWriteBlocked, reloadT
       <button disabled={busy || isBusy() || isWriteBlocked?.()} className="mt-3 rounded border p-2">
         Nachkauf speichern
       </button>
-      {message && <ActionFeedback message={message} />}
+      {message && <ActionFeedback message={message} {...validation.feedback} />}
     </form>
   );
 }
