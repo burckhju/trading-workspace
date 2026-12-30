@@ -183,6 +183,13 @@ python -m pytest -c backend/pyproject.toml -q \
   tests/integration/backend/test_application.py
 ```
 
+Die Backend-CI enthält dafür einen eigenen Job mit PostgreSQL 17 auf einem
+frischen Ubuntu-Runner. Er verwendet weder die Datenbank des normalen Backend-
+Tests noch einen Nutzerbestand. Python und PostgreSQL laufen für die Probe
+unprivilegiert. Ein übersprungener Restore-Test gilt nicht als bestanden.
+Der Job prüft außerdem nach dem wiederaufgenommenen Zielbetrieb, dass auch
+alle Zeilen der Sicherungsquelle weiterhin identisch sind.
+
 Der [PostgreSQL-Test](../../tests/deployment/test_postgres_restore.py)
 verwirft geerbte Datenbank- und Anwendungseinstellungen. Er erzeugt einen
 eigenen Cluster auf einer freien Loopback-Adresse mit zufälliger Rolle und
@@ -226,7 +233,26 @@ UUIDs und Zeitstempel ändern sich pro Durchlauf. Deshalb wird jeweils
 gegen die eigene Sicherung geprüft. Der lokale kombinierte Prüfstand
 enthielt die geplante Version 1.5.87. Daraus folgt keine Tag-, Container-
 oder PC-Freigabe. Prozesslokale Anbieterbudgets und Caches werden durch
-einen Datenbank-Reset oder Restore nicht rekonstruiert.
+einen Datenbank-Reset oder Restore nicht rekonstruiert. Für spätere Migrationen
+mit neuen Zustell- oder Reaktionsdaten genügt es nicht, leere Tabellen zu
+vergleichen: Die Probe muss die neuen Datensätze gezielt anlegen und ihr
+Verhalten nach dem Neustart nachweisen.
+
+### Zusätzliche Testfälle für das Telegram-Tagesstatusschema 0071
+
+Im isolierten kombinierten Prüfstand werden drei synthetische Tage mit demselben
+Workspace- und Zielschlüssel über den echten Daily-Status-Dienst vorbereitet.
+Der Testadapter liefert eine bestätigte Telegram-ID, eine unbestätigte
+Transportantwort und einen Abbruch nach dem persistenten Claim. Die vollständige
+Tabellengleichheit prüft Identität, Zeitstempel, Nachrichtenteile und Ergebnisse
+nach Wiederherstellung und PostgreSQL-Neustart. Der erneut angestoßene Dienst
+darf keinen dieser drei Tage erneut lesen oder zustellen. Es werden ausschließlich
+synthetische Daten und Testadapter verwendet.
+
+Der bestehende Sperrfall für die Sparcero-Migration wird vor dem Befüllen der
+Tagesstatustabelle separat geprüft. Der Downgrade mit drei gespeicherten
+Tagesstatusdatensätzen muss auf 0071 gesperrt bleiben. Diese kombinierte Probe
+ist ein Teststand, keine Anwendungsfreigabe oder PC-Wiederherstellung.
 
 ### Abbruchgrenzen im verwalteten Update
 
