@@ -16,7 +16,9 @@ from tests.integration.backend.test_usd_chf_currency_references import (
 )
 
 from app.features.model.service.application import ModelGovernanceService
-from app.features.model.service.runtime_activation_service import RuntimeActivationService
+from app.features.model.service.runtime_activation_service import (
+    RuntimeActivationService,
+)
 from app.features.scanner.api import WORKSPACE_ID
 from app.features.scanner.inputs import DEMO_SOURCE
 
@@ -187,5 +189,38 @@ def test_snapshot_run_and_confirmed_handoff_are_atomic_and_repeatable(database, 
             assert (await client.get(prefix + "/matches")).json()["candidate_id"] == candidate["id"]
             assert (await client.get(PATH + "/runs/" + detail["id"])).json() == detail
             assert len((await client.get(PATH + "/runs")).json()) == 3
+
+    asyncio.run(exercise())
+
+
+def test_gd50_run_persisted_separately_and_cannot_handoff(database):
+    _migrate(database, "head")
+
+    async def exercise():
+        async with _client(database) as client:
+            assert (await client.get(PATH + "/gd50/collection")).json() == {"state": "IDLE"}
+            raw = (await client.get(PATH + "/template")).json()
+            for series in raw["prices"]:
+                for bar in series["closes"]:
+                    bar["adjusted_close"] = bar["close"]
+            ds = await client.post(PATH + "/imports", json=raw)
+            assert ds.status_code == 201, ds.text
+            body = {"dataset_id": ds.json()["id"], "method": "GD50"}
+            first = await client.post(PATH + "/runs", json=body)
+            second = await client.post(PATH + "/runs", json=body)
+            assert first.status_code == second.status_code == 201
+            assert first.json() == second.json()
+            run = first.json()
+            assert run["method_version"] == "gd50-1.0.0"
+            assert run["governance"]["status"] == "OBSERVATION_ONLY"
+            assert len(run["result"]["gd50"]["sectors"]) == 11
+            assert run["result"]["stocks"] == []
+            assert (await client.get(PATH + "/runs/" + run["id"])).json() == run
+            assert (
+                await client.get(PATH + "/runs/" + run["id"] + "/stocks/DEMO-A/matches")
+            ).status_code == 409
+            legacy = await client.post(PATH + "/runs", json={"dataset_id": ds.json()["id"]})
+            assert legacy.status_code == 201 and legacy.json()["id"] != run["id"]
+            assert "gd50" not in legacy.json()["result"]
 
     asyncio.run(exercise())

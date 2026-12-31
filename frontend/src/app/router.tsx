@@ -66,6 +66,12 @@ export function createApplicationRouter() {
             Component: (await import('../features/scanner/ScannerPage')).ScannerPage,
           }),
         },
+        {
+          path: 'scanner/gd50',
+          lazy: async () => ({
+            Component: (await import('../features/scanner/GD50Page')).GD50Page,
+          }),
+        },
         { path: 'candidates', element: <CandidatePage /> },
         { path: 'trade-plans/overview', element: <TradePlanOverviewPage /> },
         { path: 'trade-plans', element: <TradePlanPage /> },

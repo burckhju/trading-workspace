@@ -2,6 +2,7 @@ import { environment } from '../../services/environment';
 import { MarketApiError, requestJson } from '../market';
 import type {
   DatasetSummary,
+  GD50Job,
   HandoffMatches,
   HandoffResult,
   ListingChoice,
@@ -46,8 +47,26 @@ export const scannerClient = {
   template: () => requestJson<unknown>(`${base}/template`),
   import: (body: unknown) =>
     requestJson<DatasetSummary>(`${base}/imports`, { method: 'POST', body }),
-  start: (datasetId: string) =>
-    requestJson<RunDetail>(`${base}/runs`, { method: 'POST', body: { dataset_id: datasetId } }),
+  start: (datasetId: string, method?: 'GD50') =>
+    requestJson<RunDetail>(`${base}/runs`, {
+      method: 'POST',
+      body: { dataset_id: datasetId, ...(method ? { method } : {}) },
+    }),
+  collection: (signal: AbortSignal) => requestJson<GD50Job>(`${base}/gd50/collection`, { signal }),
+  collect: async (files: File[], sectorOnly = false) => {
+    const body = new FormData();
+    files.forEach((file) => body.append('originals', file));
+    body.append('confirmed', 'true');
+    if (sectorOnly) body.append('sector_only', 'true');
+    const response = await fetch(`${base}/gd50/collection`, { method: 'POST', body });
+    const data = (await response.json()) as GD50Job & { message?: string; detail?: string };
+    if (!response.ok)
+      throw new Error(
+        data.message ??
+          (typeof data.detail === 'string' ? data.detail : 'Abrufstart fehlgeschlagen.'),
+      );
+    return data;
+  },
 };
 
 export function scannerError(error: unknown, fallback: string) {

@@ -58,6 +58,9 @@ class SectorInput(InputModel):
     sector: str
     etf: Symbol
     flows: list[Flow] = Field(max_length=260)
+    membership_as_of: date | None = None
+    membership_source: Source | None = None
+    expected_members: Annotated[int, Field(ge=0, le=800)] | None = None
 
 
 class Bar(InputModel):
@@ -66,6 +69,8 @@ class Bar(InputModel):
     high: Positive
     low: Positive
     close: Positive
+    # Optional independent total-return close for the GD50 sector comparison.
+    adjusted_close: Positive | None = None
     volume: Annotated[int, Field(ge=0, le=10**15)] | None = None
     quality_status: Literal["VALID", "INCOMPLETE", "SUSPICIOUS", "UNKNOWN"] = "UNKNOWN"
     warnings: list[Annotated[str, Field(min_length=1, max_length=200)]] = Field(
@@ -132,6 +137,9 @@ class ScannerInput(Evidence):
     members: list[Member] = Field(max_length=800)
     fundamentals: list[Fundamental] = Field(default_factory=list, max_length=800)
     setups: list[Setup] = Field(default_factory=list, max_length=800)
+    acquisition_gaps: dict[Symbol, Annotated[str, Field(max_length=200)]] | None = Field(
+        default=None, max_length=812
+    )
 
     @model_validator(mode="after")
     def validate_snapshot(self) -> Self:
@@ -170,6 +178,24 @@ class ScannerInput(Evidence):
         for sector in self.sectors:
             if sector_etfs.get(sector.sector) != sector.etf:
                 raise ValueError(f"Unbekannte Sektor-/ETF-Zuordnung {sector.sector}/{sector.etf}.")
+            membership_fields = (
+                sector.membership_as_of,
+                sector.membership_source,
+                sector.expected_members,
+            )
+            if any(value is not None for value in membership_fields):
+                if any(value is None for value in membership_fields) or (
+                    sector.membership_as_of != self.as_of
+                ):
+                    raise ValueError(
+                        "Sektorbestandsbeleg muss vollständig und stichtagsgleich sein."
+                    )
+                assert sector.expected_members is not None
+                if (
+                    sum(member.sector == sector.sector for member in self.members)
+                    > sector.expected_members
+                ):
+                    raise ValueError("Sektorbestand überschreitet die belegte Mitgliederzahl.")
             unique((flow.date for flow in sector.flows), f"Flowtage {sector.etf}")
             for flow in sector.flows:
                 if flow.date not in sessions:

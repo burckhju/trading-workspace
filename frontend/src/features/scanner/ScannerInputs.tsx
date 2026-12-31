@@ -10,9 +10,10 @@ interface Props {
   datasets: DatasetSummary[];
   onImport: (dataset: DatasetSummary) => void;
   onRun: (detail: RunDetail) => void;
+  method?: 'GD50';
 }
 
-export function ScannerInputs({ datasets, onImport, onRun }: Props) {
+export function ScannerInputs({ datasets, onImport, onRun, method }: Props) {
   const [file, setFile] = useState<File | null>(null);
   const [chosen, setChosen] = useState('');
   const [pending, setPending] = useState('');
@@ -62,7 +63,9 @@ export function ScannerInputs({ datasets, onImport, onRun }: Props) {
         if (fileInput.current) fileInput.current.value = '';
         setMessage('Datenstand gespeichert und für den nächsten Lauf ausgewählt.');
       } else if (task === 'start' && selected) {
-        const detail = await scannerClient.start(selected);
+        const detail = await (method
+          ? scannerClient.start(selected, method)
+          : scannerClient.start(selected));
         if (visit.current !== current) return;
         onRun(detail);
         setMessage('Das Ergebnis des ausgewählten Datenstands ist geöffnet.');
@@ -118,14 +121,16 @@ export function ScannerInputs({ datasets, onImport, onRun }: Props) {
             <button className={action} disabled={!!pending || !file}>
               {pending === 'import' ? 'Import läuft …' : 'Datei importieren'}
             </button>
-            <button
-              type="button"
-              className="text-sm text-sky-300 underline"
-              disabled={!!pending}
-              onClick={() => void perform('template')}
-            >
-              JSON-Vorlage mit Beispieldaten herunterladen
-            </button>
+            {!method && (
+              <button
+                type="button"
+                className="text-sm text-sky-300 underline"
+                disabled={!!pending}
+                onClick={() => void perform('template')}
+              >
+                JSON-Vorlage mit Beispieldaten herunterladen
+              </button>
+            )}
           </div>
         </form>
         <form onSubmit={(event) => submit(event, 'start')} className="min-w-0 space-y-2">

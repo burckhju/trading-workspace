@@ -27,7 +27,7 @@ export function ScannerPage() {
       .then(([imports, history]) => {
         if (abort.signal.aborted) return;
         setDatasets(imports);
-        setRuns(history);
+        setRuns(history.filter((item) => !item.method_version.startsWith('gd50-')));
       })
       .catch((reason: unknown) => {
         if (!abort.signal.aborted)
@@ -84,6 +84,12 @@ export function ScannerPage() {
         <p className="mt-2 text-slate-300">
           Sektor-ETF-Zuflüsse vergleichen und Aktien der führenden Sektoren prüfen.
         </p>
+        <Link
+          className="mt-3 inline-block rounded-lg border border-sky-600 px-4 py-2 text-sky-200 hover:bg-sky-950"
+          to="/scanner/gd50"
+        >
+          Zum GD50-Aktienscanner
+        </Link>
       </header>
       {(indexError || detailError?.id === runId) && (
         <div
@@ -147,7 +153,12 @@ export function ScannerPage() {
           Für die erste Auswertung einen Datenstand importieren und den Scannerlauf starten.
         </p>
       )}
-      {current && (
+      {current?.result.gd50 && (
+        <Link className="text-sky-300 underline" to="/scanner/gd50">
+          Dieser Lauf gehört zum GD50-Scanner.
+        </Link>
+      )}
+      {current && !current.result.gd50 && (
         <ScannerResults
           key={current.id}
           detail={current}

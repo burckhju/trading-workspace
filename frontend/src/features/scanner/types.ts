@@ -84,6 +84,7 @@ export interface RunDetail extends RunSummary {
     sectors: Sector[];
     stocks: ScannerStock[];
     reasons: string[];
+    gd50?: GD50Result;
   };
 }
 
@@ -104,4 +105,67 @@ export interface HandoffResult {
   candidate_id: string;
   underlying_id: string;
   listing_id: string;
+}
+
+export interface GD50Sector {
+  sector: string;
+  etf: string;
+  return_5: DecimalValue;
+  return_20: DecimalValue;
+  return_60: DecimalValue;
+  distance_gd50: DecimalValue;
+  relative_20: DecimalValue;
+  selected: boolean;
+  evaluability: 'VALID' | 'MISSING';
+  expected: number | null;
+  members: number;
+  checked: number;
+  signals: number;
+  membership_complete: boolean;
+  membership_source: string | null;
+  source: string | null;
+  reason: string | null;
+}
+export interface GD50Point {
+  date: string;
+  close: DecimalValue;
+  gd50: DecimalValue;
+}
+export interface GD50Stock {
+  symbol: string;
+  name: string;
+  sector: string;
+  status: 'RECOVERY' | 'CROSS_ONLY' | 'NO_SIGNAL' | 'NOT_EVALUABLE';
+  reason: string;
+  source: string | null;
+  close: DecimalValue;
+  gd50: DecimalValue;
+  distance: DecimalValue;
+  signal_date: string | null;
+  signal_close: DecimalValue;
+  signal_gd50: DecimalValue;
+  low_date: string | null;
+  low: DecimalValue;
+  recovery: DecimalValue;
+  drawdown: DecimalValue;
+  below_sessions: number | null;
+  gd50_change_5: DecimalValue;
+  volume_ratio: DecimalValue;
+  chart: GD50Point[];
+}
+export interface GD50Result {
+  sectors: GD50Sector[];
+  stocks: GD50Stock[];
+  benchmark_return_20: DecimalValue;
+  complete: boolean;
+}
+export interface GD50Job {
+  state: 'IDLE' | 'RUNNING' | 'COMPLETE' | 'FAILED';
+  phase?: string;
+  as_of?: string;
+  processed?: number;
+  expected?: number;
+  call_units?: number;
+  selected_sectors?: string[];
+  run_id?: string;
 }
