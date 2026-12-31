@@ -202,7 +202,7 @@ export function MarketChartsPage() {
         >
           Detail und Vergleich
         </button>
-        <Link className="rounded border border-sky-700 px-4 py-2 text-sky-200" to="/scanner">
+        <Link className="rounded border border-sky-700 px-4 py-2 text-sky-200" to="/scanner/gd50">
           Sektorflüsse und Aktien prüfen
         </Link>
       </nav>

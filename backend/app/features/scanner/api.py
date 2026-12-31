@@ -2,14 +2,25 @@
 
 from __future__ import annotations
 
+import asyncio
 import hashlib
 import json
 from datetime import date, datetime
 from decimal import Decimal
-from typing import Annotated, Any, cast
+from typing import Annotated, Any, Literal, cast
 from uuid import UUID, uuid4
 
-from fastapi import APIRouter, Depends, HTTPException, Query, Request
+from fastapi import (
+    APIRouter,
+    BackgroundTasks,
+    Depends,
+    File,
+    Form,
+    HTTPException,
+    Query,
+    Request,
+    UploadFile,
+)
 from fastapi.exceptions import RequestValidationError
 from pydantic import BaseModel, ConfigDict, ValidationError
 from sqlalchemy import select
@@ -18,15 +29,22 @@ from sqlalchemy.ext.asyncio import AsyncSession
 from sqlalchemy.orm import defer, undefer
 from starlette.concurrency import run_in_threadpool
 
+from app.core.di.container import ApplicationContainer
+from app.core.di.dependencies import get_container
 from app.database.dependencies import get_database_session
 from app.features.candidate.domain.runtime_definition import (
     CandidateRuntimeRules,
     adapt_candidate_runtime_definition,
 )
 from app.features.candidate.service.runtime_readiness import CANDIDATE_MODEL_KEY
+from app.features.market_data.service.errors import MarketDataError
 from app.features.model.service.runtime_activation_service import RuntimeActivationService
+from app.features.scanner.gd50 import METHOD_VERSION as GD50_METHOD_VERSION
+from app.features.scanner.gd50 import screen_gd50
+from app.features.scanner.gd50_collect import Collect, latest_ready_session, sessions_for
+from app.features.scanner.gd50_holdings import MAX_FILE_BYTES, Holdings, parse_holdings
 from app.features.scanner.handoff import router as handoff_router
-from app.features.scanner.inputs import ScannerInput
+from app.features.scanner.inputs import PriceSeries, ScannerInput
 from app.features.scanner.persistence import ScannerDataset, ScannerRun
 from app.features.scanner.service import METHOD_VERSION, screen
 from app.features.scanner.template import synthetic_template
@@ -55,6 +73,7 @@ class DatasetSummary(BaseModel):
 class RunRequest(BaseModel):
     model_config = ConfigDict(extra="forbid")
     dataset_id: UUID
+    method: Literal["FLOW", "GD50"] = "FLOW"
 
 
 class RunSummary(DatasetSummary):
@@ -81,6 +100,10 @@ def _decode_input(raw: bytearray) -> tuple[ScannerInput, dict[str, Any], str]:
         raise RequestValidationError(issues[:20]) from exc
     except (ValueError, RecursionError) as exc:
         raise HTTPException(422, "Der Scannerimport ist kein gültiges JSON-Dokument.") from exc
+    if inputs.source.startswith(
+        ("GD50 · EODHD Sektoren ·", "GD50 · State Street Originale + EODHD ·")
+    ):
+        raise HTTPException(422, "Quellkennung ist für intern erzeugte EODHD-Abrufe reserviert.")
     if inputs.known_at > utc_now():
         raise HTTPException(422, "Der angegebene Kenntnisstand liegt in der Zukunft.")
     payload = inputs.model_dump(mode="json", exclude_none=True)
@@ -104,6 +127,12 @@ async def _read_input(request: Request) -> tuple[ScannerInput, dict[str, Any], s
 @router.post("/imports", response_model=DatasetSummary, status_code=201)
 async def import_dataset(request: Request, session: Session) -> DatasetSummary:
     inputs, payload, digest = await _read_input(request)
+    return await _store_inputs(inputs, payload, digest, session)
+
+
+async def _store_inputs(
+    inputs: ScannerInput, payload: dict[str, Any], digest: str, session: AsyncSession
+) -> DatasetSummary:
     stmt = (
         insert(ScannerDataset)
         .values(
@@ -223,24 +252,36 @@ async def create_run(body: RunRequest, session: Session) -> RunDetail:
     )
     if dataset is None:
         raise HTTPException(404, "Unbekannter Scannerimport.")
-    rules, runtime_key, governance = await _governance(session, dataset.known_at)
+    method_version = GD50_METHOD_VERSION if body.method == "GD50" else METHOD_VERSION
+    if body.method == "GD50":
+        rules, runtime_key, governance = None, "OBSERVATION_ONLY", {"status": "OBSERVATION_ONLY"}
+    else:
+        rules, runtime_key, governance = await _governance(session, dataset.known_at)
     run = await session.scalar(
         select(ScannerRun).where(
             ScannerRun.dataset_id == dataset.id,
-            ScannerRun.method_version == METHOD_VERSION,
+            ScannerRun.method_version == method_version,
             ScannerRun.runtime_key == runtime_key,
         )
     )
     if run is None:
         inputs = await run_in_threadpool(ScannerInput.model_validate, dataset.payload)
+        try:
+            result = (
+                await run_in_threadpool(screen_gd50, inputs)
+                if body.method == "GD50"
+                else await run_in_threadpool(screen, inputs, rules)
+            )
+        except ValueError as exc:
+            raise HTTPException(422, str(exc)) from exc
         run = ScannerRun(
             id=uuid4(),
             dataset_id=dataset.id,
             created_at=utc_now(),
-            method_version=METHOD_VERSION,
+            method_version=method_version,
             runtime_key=runtime_key,
             governance=governance,
-            result=await run_in_threadpool(screen, inputs, rules),
+            result=result,
         )
         session.add(run)
     detail = _detail(dataset, run)
@@ -280,6 +321,142 @@ async def read_run(run_id: UUID, session: Session) -> RunDetail:
     if row is None:
         raise HTTPException(404, "Unbekannter Scannerlauf.")
     return _detail(row[0], row[1])
+
+
+async def _collect_job(
+    status: dict[str, Any],
+    container: ApplicationContainer,
+    originals: list[Holdings],
+    source: str,
+    as_of: date,
+    cached: list[PriceSeries],
+) -> None:
+    try:
+        inputs = await Collect(container, status).collect(originals, source, as_of, cached)
+        payload = inputs.model_dump(mode="json", exclude_none=True)
+        digest = hashlib.sha256(
+            json.dumps(payload, ensure_ascii=False, sort_keys=True, separators=(",", ":")).encode()
+        ).hexdigest()
+        async with container.database.session_context() as session:
+            dataset = await _store_inputs(inputs, payload, digest, session)
+            detail = await create_run(RunRequest(dataset_id=dataset.id, method="GD50"), session)
+        status.update(state="COMPLETE", phase="Auswertung gespeichert", run_id=str(detail.id))
+    except asyncio.CancelledError:
+        status.update(state="FAILED", phase="Abruf unterbrochen; kein automatischer Wiederanlauf.")
+        raise
+    except MarketDataError as exc:
+        status.update(state="FAILED", phase=f"EODHD-Abruf beendet ({exc.code}).")
+    except ValueError as exc:
+        status.update(
+            state="FAILED",
+            phase=(
+                str(exc)[:200]
+                if str(exc).startswith(("EODHD-", "Scanner-", "Stichtag", "Zu wenige"))
+                else "Bestand oder Kursdaten nicht auswertbar."
+            ),
+        )
+    except Exception:
+        # Never expose credentials, paths, provider bodies or HTTP URLs.
+        status.update(state="FAILED", phase="Scannerlauf konnte nicht gespeichert werden.")
+
+
+@router.get("/gd50/collection")
+async def collection_status(request: Request) -> dict[str, Any]:
+    value = getattr(request.app.state, "gd50_job", None)
+    return cast(dict[str, Any], value).copy() if value is not None else {"state": "IDLE"}
+
+
+@router.post("/gd50/collection", status_code=202)
+async def collect_gd50(
+    request: Request,
+    background: BackgroundTasks,
+    session: Session,
+    container: Annotated[ApplicationContainer, Depends(get_container)],
+    confirmed: Annotated[bool, Form()],
+    originals: Annotated[list[UploadFile] | None, File()] = None,
+    sector_only: Annotated[bool, Form()] = False,
+) -> dict[str, Any]:
+    if not confirmed:
+        raise HTTPException(422, "Privaten Abruf aus dem vorhandenen EODHD-Tarif bestätigen.")
+    if sector_only and originals:
+        raise HTTPException(422, "Für den reinen Sektorvergleich keine Bestandsdateien mitsenden.")
+    if not sector_only and not 1 <= len(originals or []) <= 11:
+        raise HTTPException(422, "Ein bis elf stichtagsgleiche Originaldateien auswählen.")
+    holdings = []
+    for original in originals or []:
+        try:
+            raw = await original.read(MAX_FILE_BYTES + 1)
+            holdings.append(await run_in_threadpool(parse_holdings, raw))
+        except ValueError as exc:
+            raise HTTPException(422, str(exc)) from exc
+        finally:
+            await original.close()
+    try:
+        as_of = latest_ready_session(utc_now()) if sector_only else holdings[0].as_of
+    except ValueError as exc:
+        raise HTTPException(422, str(exc)) from exc
+    if len({h.etf for h in holdings}) != len(holdings) or any(h.as_of != as_of for h in holdings):
+        raise HTTPException(422, "Pro ETF genau eine Originaldatei mit demselben Stichtag.")
+    all_symbols = [m.symbol for h in holdings for m in h.members]
+    if len(set(all_symbols)) != len(all_symbols) or len(all_symbols) > 800:
+        raise HTTPException(422, "Bestandslisten überschneiden sich oder sind zu groß.")
+    try:
+        sessions_for(as_of, utc_now())
+    except ValueError as exc:
+        raise HTTPException(422, str(exc)) from exc
+    key = hashlib.sha256("|".join(sorted(h.sha for h in holdings)).encode()).hexdigest()
+    preview_source = f"GD50 · EODHD Sektoren · {as_of}"
+    source = (
+        preview_source
+        if sector_only
+        else f"GD50 · State Street Originale + EODHD · {as_of} · {key}"
+    )
+    previous = await session.scalar(
+        select(ScannerRun.id)
+        .join(ScannerDataset, ScannerRun.dataset_id == ScannerDataset.id)
+        .where(
+            ScannerDataset.workspace_id == WORKSPACE_ID,
+            ScannerDataset.source == source,
+            ScannerRun.method_version == GD50_METHOD_VERSION,
+        )
+        .limit(1)
+    )
+    if previous:
+        return {
+            "state": "COMPLETE",
+            "phase": "Vorhandener Lauf; kein erneuter Abruf.",
+            "run_id": str(previous),
+        }
+    cached: list[PriceSeries] = []
+    if not sector_only:
+        preview = await session.scalar(
+            select(ScannerDataset.payload)
+            .where(
+                ScannerDataset.workspace_id == WORKSPACE_ID,
+                ScannerDataset.source == preview_source,
+            )
+            .order_by(ScannerDataset.created_at.desc())
+            .limit(1)
+        )
+        if preview is not None:
+            cached = ScannerInput.model_validate(preview).prices
+    active = getattr(request.app.state, "gd50_job", None)
+    if active is not None and active["state"] == "RUNNING":
+        raise HTTPException(409, "Ein Scannerabruf läuft bereits.")
+    if container.eodhd is None:
+        raise HTTPException(409, "EODHD ist nicht eingerichtet.")
+    status = {
+        "state": "RUNNING",
+        "phase": "Bestandsbelege geprüft",
+        "as_of": as_of.isoformat(),
+        "processed": 0,
+        "expected": 0,
+        "call_units": 0,
+        "selected_sectors": [],
+    }
+    request.app.state.gd50_job = status
+    background.add_task(_collect_job, status, container, holdings, source, as_of, cached)
+    return status.copy()
 
 
 router.include_router(handoff_router)
