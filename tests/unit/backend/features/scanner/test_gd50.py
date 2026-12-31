@@ -1,19 +1,25 @@
+import asyncio
+import json
 from datetime import UTC, date, datetime
 from decimal import Decimal
 from io import BytesIO
 from zipfile import ZipFile
 
 import pytest
+from fastapi import HTTPException
 
+from app.features.market.service.sector_proposals import SECTOR_PROPOSALS
+from app.features.scanner.api import _decode_input
 from app.features.scanner.gd50 import METHOD_VERSION, screen_gd50
 from app.features.scanner.gd50_collect import (
+    Collect,
     catalog_identity,
     latest_ready_session,
     normalize_history,
     sessions_for,
 )
-from app.features.scanner.gd50_holdings import parse_holdings
-from app.features.scanner.inputs import ScannerInput
+from app.features.scanner.gd50_holdings import Holding, Holdings, parse_holdings
+from app.features.scanner.inputs import Bar, PriceSeries, ScannerInput
 from app.features.scanner.template import synthetic_template
 
 
@@ -190,13 +196,6 @@ def test_local_holdings_xlsx_only_real_equity_rows_and_unknown_counts():
 
 
 def test_collect_only_selected_sectors_with_dated_originals(monkeypatch):
-    import asyncio
-
-    from app.features.market.service.sector_proposals import SECTOR_PROPOSALS
-    from app.features.scanner.gd50_collect import Collect
-    from app.features.scanner.gd50_holdings import Holding, Holdings
-    from app.features.scanner.inputs import Bar, PriceSeries
-
     now = datetime(2026, 12, 31, 12, tzinfo=UTC)
     monkeypatch.setattr("app.features.scanner.gd50_collect.utc_now", lambda: now)
     status = {}
@@ -297,10 +296,6 @@ def test_collect_only_selected_sectors_with_dated_originals(monkeypatch):
 
 
 def test_reserved_collection_provenance_cannot_be_forged_in_import():
-    import json
-    from fastapi import HTTPException
-    from app.features.scanner.api import _decode_input
-
     data = snapshot()
     data["source"] = "GD50 · EODHD Sektoren · 2026-11-30"
     with pytest.raises(HTTPException) as exc:
