@@ -39,9 +39,7 @@ def status_database() -> Iterator[str]:
             "ACCEPTED",
         ),
         (
-            DeliveryResult(
-                DeliveryStatus.FAILED, True, error_code="TELEGRAM_TRANSPORT_ERROR"
-            ),
+            DeliveryResult(DeliveryStatus.FAILED, True, error_code="TELEGRAM_TRANSPORT_ERROR"),
             "UNCONFIRMED",
         ),
         (asyncio.CancelledError(), "CLAIMED"),
@@ -89,24 +87,16 @@ def test_day_claim_is_durable_across_reentry_cancel_and_competing_worker(
             await run()
             adapter.deliver.assert_awaited_once()
             async with database.session_context() as session:
-                (status,) = (
-                    await session.scalars(select(DailyTelegramStatusModel))
-                ).all()
+                (status,) = (await session.scalars(select(DailyTelegramStatusModel))).all()
                 assert status.local_date == NOW.date() and status.status == expected
                 assert status.body == adapter.deliver.await_args.kwargs["body"]
-                assert status.provider_message_id == (
-                    "1" if expected == "ACCEPTED" else None
-                )
+                assert status.provider_message_id == ("1" if expected == "ACCEPTED" else None)
                 assert (status.completed_at is None) == (expected == "CLAIMED")
-            response = await client.get(
-                "/api/v1/operational-workspace/telegram-status-delivery"
-            )
+            response = await client.get("/api/v1/operational-workspace/telegram-status-delivery")
             assert response.status_code == 200
             body = response.json()
             assert body["last"]["status"] == expected
-            assert (
-                "body" not in body["last"] and "provider_message_id" not in body["last"]
-            )
+            assert "body" not in body["last"] and "provider_message_id" not in body["last"]
 
     asyncio.run(exercise())
 
@@ -128,19 +118,13 @@ def test_large_portfolio_chunks_preserve_every_position_and_partial_transport(
         async with _client(status_database) as (client, database):
             snapshot = OperationalPositionsResponse(
                 generated_at=NOW,
-                positions=[
-                    row(product_name="SYNTHETIC " + "🚀" * 25) for _ in range(150)
-                ],
+                positions=[row(product_name="SYNTHETIC " + "🚀" * 25) for _ in range(150)],
             )
             reader = AsyncMock(return_value=TelegramStatusInput(snapshot, {}))
             adapter = AsyncMock()
             adapter.deliver.side_effect = [
-                DeliveryResult(
-                    DeliveryStatus.DELIVERED, False, provider_message_id="12"
-                ),
-                DeliveryResult(
-                    DeliveryStatus.FAILED, True, error_code="TELEGRAM_TRANSPORT_ERROR"
-                ),
+                DeliveryResult(DeliveryStatus.DELIVERED, False, provider_message_id="12"),
+                DeliveryResult(DeliveryStatus.FAILED, True, error_code="TELEGRAM_TRANSPORT_ERROR"),
             ]
 
             async def run():
@@ -157,18 +141,14 @@ def test_large_portfolio_chunks_preserve_every_position_and_partial_transport(
             await run()
             assert adapter.deliver.await_count == 2
             async with database.session_context() as session:
-                (status,) = (
-                    await session.scalars(select(DailyTelegramStatusModel))
-                ).all()
+                (status,) = (await session.scalars(select(DailyTelegramStatusModel))).all()
                 assert status.status == "PARTIAL"
                 assert len(status.chunks) > 2
                 assert [chunk["status"] for chunk in status.chunks[:2]] == [
                     "ACCEPTED",
                     "UNCONFIRMED",
                 ]
-                assert all(
-                    chunk["status"] == "CANCELLED" for chunk in status.chunks[2:]
-                )
+                assert all(chunk["status"] == "CANCELLED" for chunk in status.chunks[2:])
                 assert status.chunks[0]["provider_message_id"] == "12"
                 reconstructed = "\n".join(
                     chunk["body"].split("\n", 1)[1] for chunk in status.chunks
@@ -178,23 +158,15 @@ def test_large_portfolio_chunks_preserve_every_position_and_partial_transport(
                     and status.body.count("Tagesänderung nicht belegbar") == 150
                 )
                 assert all(
-                    len(chunk["body"].encode("utf-16-le")) // 2 <= 4096
-                    for chunk in status.chunks
+                    len(chunk["body"].encode("utf-16-le")) // 2 <= 4096 for chunk in status.chunks
                 )
-            response = await client.get(
-                "/api/v1/operational-workspace/telegram-status-delivery"
-            )
-            assert (
-                response.status_code == 200
-                and response.json()["last"]["chunks_accepted"] == 1
-            )
+            response = await client.get("/api/v1/operational-workspace/telegram-status-delivery")
+            assert response.status_code == 200 and response.json()["last"]["chunks_accepted"] == 1
 
     asyncio.run(exercise())
 
 
-def test_scanner_market_archive_and_independent_daily_lane(
-    status_database, monkeypatch
-):
+def test_scanner_market_archive_and_independent_daily_lane(status_database, monkeypatch):
     from datetime import date, timedelta
     from uuid import uuid4
 

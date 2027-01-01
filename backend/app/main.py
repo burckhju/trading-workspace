@@ -78,9 +78,7 @@ def create_application(
     configure_logging(resolved_settings.log_level)
     container = ApplicationContainer.build(resolved_settings)
     refresh_runtime = MarketDataRefreshRuntime(container)
-    quote_acquisition = PositionQuoteAcquisitionService(
-        container, scheduler=refresh_runtime.status
-    )
+    quote_acquisition = PositionQuoteAcquisitionService(container, scheduler=refresh_runtime.status)
 
     @asynccontextmanager
     async def lifespan(_: FastAPI) -> AsyncIterator[None]:
@@ -103,17 +101,13 @@ def create_application(
                     )
                 )
                 if not ready:
-                    logger.warning(
-                        "empty_development_database_awaiting_first_migration"
-                    )
+                    logger.warning("empty_development_database_awaiting_first_migration")
                     yield
                     return
             # The runner reads the explicitly opted-in local file once per minute.
             # With no key, it performs no database or provider work.
             sparcero_task = asyncio.create_task(
-                run_sparcero_forever(
-                    container.database, resolved_settings.market_data.sparcero
-                ),
+                run_sparcero_forever(container.database, resolved_settings.market_data.sparcero),
                 name="sparcero-reference-refresh",
             )
             if resolved_settings.market_data.refresh.enabled:
@@ -126,12 +120,8 @@ def create_application(
                     database=container.database,
                     market_data=container.eodhd.adapter if container.eodhd else None,
                     products=quote_acquisition.products(QuotePurpose.INDICATIVE_RULE),
-                    review_products=quote_acquisition.products(
-                        quote_acquisition.default_purpose
-                    ),
-                    original_bid_products=quote_acquisition.products(
-                        QuotePurpose.ORIGINAL_BID
-                    ),
+                    review_products=quote_acquisition.products(quote_acquisition.default_purpose),
+                    original_bid_products=quote_acquisition.products(QuotePurpose.ORIGINAL_BID),
                 )
                 runner = PositionMonitoringRunner(
                     runtime=runtime,
@@ -144,11 +134,7 @@ def create_application(
                 )
                 logger.info("position_monitoring_started")
             telegram = resolved_settings.notification.telegram
-            if (
-                telegram.enabled
-                and telegram.bot_token is not None
-                and telegram.chat_id is not None
-            ):
+            if telegram.enabled and telegram.bot_token is not None and telegram.chat_id is not None:
                 status_adapter = TelegramDeliveryAdapter(
                     config=TelegramDeliveryConfig(
                         telegram.bot_token,
@@ -160,9 +146,7 @@ def create_application(
 
                 async def read_status_snapshot() -> TelegramStatusInput:
                     async with container.database.session_context() as session:
-                        return await read_telegram_status_input(
-                            session, container, runner
-                        )
+                        return await read_telegram_status_input(session, container, runner)
 
                 daily_status_task = asyncio.create_task(
                     run_daily_status_forever(

@@ -11,13 +11,8 @@ import pytest
 from app.core.config.settings import TelegramSettings
 
 
-def test_cli_only_toggles_private_marker_via_existing_mount(
-    tmp_path, monkeypatch, capsys
-):
-    script = (
-        Path(__file__).resolve().parents[3]
-        / "scripts/configure-telegram-status-linux.py"
-    )
+def test_cli_only_toggles_private_marker_via_existing_mount(tmp_path, monkeypatch, capsys):
+    script = Path(__file__).resolve().parents[3] / "scripts/configure-telegram-status-linux.py"
     spec = importlib.util.spec_from_file_location("telegram_status_helper", script)
     assert spec and spec.loader
     module = importlib.util.module_from_spec(spec)

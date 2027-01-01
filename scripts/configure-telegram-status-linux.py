@@ -35,16 +35,10 @@ def configured():
 
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
-    parser.add_argument(
-        "--scanner", action="store_true", help="Separater GD50-Aktienbericht"
-    )
+    parser.add_argument("--scanner", action="store_true", help="Separater GD50-Aktienbericht")
     group = parser.add_mutually_exclusive_group()
-    group.add_argument(
-        "--enable", action="store_true", help="Tagesstatus ausdrücklich aktivieren"
-    )
-    group.add_argument(
-        "--disable", action="store_true", help="Datei-Freigabe zurückziehen"
-    )
+    group.add_argument("--enable", action="store_true", help="Tagesstatus ausdrücklich aktivieren")
+    group.add_argument("--disable", action="store_true", help="Datei-Freigabe zurückziehen")
     args = parser.parse_args()
     global NAME, MODE, LABEL
     NAME, MODE, LABEL = (
@@ -59,14 +53,10 @@ def main():
     matches = [
         m
         for m in mounts
-        if m.get("Type") == "bind"
-        and m.get("Destination") == TARGET
-        and m.get("RW") is False
+        if m.get("Type") == "bind" and m.get("Destination") == TARGET and m.get("RW") is False
     ]
     if len(matches) != 1:
-        raise RuntimeError(
-            "Kein eindeutiger schreibgeschützter lokaler Marktdatenordner."
-        )
+        raise RuntimeError("Kein eindeutiger schreibgeschützter lokaler Marktdatenordner.")
     directory = pathlib.Path(matches[0]["Source"]).resolve(strict=True)
     expected = docker(
         "exec",
@@ -79,13 +69,9 @@ def main():
         "else 'TELEGRAM_DISABLED')",
     ).splitlines()
     if len(expected) != 2 or expected[0] != f"{TARGET}/{NAME}":
-        raise RuntimeError(
-            "Installierter Tagesstatus unterstützt die erwartete Datei nicht."
-        )
+        raise RuntimeError("Installierter Tagesstatus unterstützt die erwartete Datei nicht.")
     if args.enable and expected[1] != "TELEGRAM_CONFIGURED":
-        raise RuntimeError(
-            "Bestehender Telegram-Zugang ist nicht aktiviert/konfiguriert."
-        )
+        raise RuntimeError("Bestehender Telegram-Zugang ist nicht aktiviert/konfiguriert.")
     uid = int(docker("exec", CONTAINER, "id", "-u"))
     gid = int(docker("exec", CONTAINER, "id", "-g"))
     dest = directory / NAME
@@ -99,10 +85,7 @@ def main():
             or info.st_size > 16
         ):
             raise RuntimeError("Unerwartete Freigabedatei; keine Änderung.")
-        if (
-            subprocess.check_output([*elevated, "cat", "--", str(dest)]).strip()
-            != b"enabled"
-        ):
+        if subprocess.check_output([*elevated, "cat", "--", str(dest)]).strip() != b"enabled":
             raise RuntimeError("Unerwarteter Inhalt der Freigabedatei; keine Änderung.")
         if args.disable:
             subprocess.run([*elevated, "rm", "--", str(dest)], check=True)
@@ -155,19 +138,13 @@ def main():
                     check=True,
                 )
                 # Atomically install without replacing an existing path.
-                subprocess.run(
-                    [*elevated, "ln", "-T", "--", str(staged), str(dest)], check=True
-                )
+                subprocess.run([*elevated, "ln", "-T", "--", str(staged), str(dest)], check=True)
             finally:
                 if staged.exists():
-                    subprocess.run(
-                        [*elevated, "rm", "-f", "--", str(staged)], check=True
-                    )
+                    subprocess.run([*elevated, "rm", "-f", "--", str(staged)], check=True)
     status = configured()
     if status != ("AKTIV" if args.enable else "INAKTIV"):
-        raise RuntimeError(
-            "Freigabezustand weicht ab (Dateirechte oder Umgebungsvariable prüfen)."
-        )
+        raise RuntimeError("Freigabezustand weicht ab (Dateirechte oder Umgebungsvariable prüfen).")
     print(LABEL, status, "(kein Testversand).")
 
 
