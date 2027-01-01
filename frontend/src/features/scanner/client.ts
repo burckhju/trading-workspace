@@ -52,6 +52,17 @@ export const scannerClient = {
       method: 'POST',
       body: { dataset_id: datasetId, ...(method ? { method } : {}) },
     }),
+  telegramPreview: () =>
+    requestJson<{
+      enabled: boolean;
+      preview: string;
+      last: {
+        local_date: string;
+        status: string;
+        chunks_accepted: number;
+        chunks_total: number;
+      } | null;
+    }>(`${base}/gd50/telegram-preview`),
   collection: (signal: AbortSignal) => requestJson<GD50Job>(`${base}/gd50/collection`, { signal }),
   collect: async (files: File[], sectorOnly = false) => {
     const body = new FormData();

@@ -7,6 +7,15 @@ import { action, control, date, kind, panel, timestamp } from './presentation';
 import { ScannerInputs } from './ScannerInputs';
 import type { DatasetSummary, GD50Job, RunDetail, RunSummary } from './types';
 
+const deliveryLabel: Record<string, string> = {
+  ACCEPTED: 'angenommen',
+  CLAIMED: 'Versuch begonnen',
+  REJECTED: 'abgelehnt',
+  UNCONFIRMED: 'nicht bestätigt',
+  CANCELLED: 'abgebrochen',
+  PARTIAL: 'teilweise angenommen',
+};
+
 const etfs = ['XLC', 'XLY', 'XLP', 'XLE', 'XLF', 'XLV', 'XLI', 'XLB', 'XLRE', 'XLK', 'XLU'];
 
 export function GD50Page() {
@@ -21,6 +30,23 @@ export function GD50Page() {
   const [runId, setRunId] = useState('');
   const [detail, setDetail] = useState<RunDetail | null>(null);
   const [revision, setRevision] = useState(0);
+  const [telegram, setTelegram] = useState<Awaited<
+    ReturnType<typeof scannerClient.telegramPreview>
+  > | null>(null);
+  const [telegramError, setTelegramError] = useState('');
+  const [telegramLoading, setTelegramLoading] = useState(false);
+
+  async function loadTelegram() {
+    setTelegramLoading(true);
+    setTelegramError('');
+    try {
+      setTelegram(await scannerClient.telegramPreview());
+    } catch {
+      setTelegramError('Telegram-Vorschau konnte nicht geladen werden.');
+    } finally {
+      setTelegramLoading(false);
+    }
+  }
   const started = useRef(false);
   const seenJob = useRef('');
   const locked = useRef(false);
@@ -329,6 +355,45 @@ export function GD50Page() {
         </p>
       )}
       {current && setup}
+      <section className={panel} aria-label="Telegram-Tagesinfo Aktien">
+        <h2 className="font-semibold">Telegram-Tagesinfo Aktien</h2>
+        <p className="mt-2 text-sm text-slate-300">
+          Separater Bericht ab 07:00 Uhr nach US-Handelstagen. Er nutzt vorhandene Scannerläufe und
+          verursacht keine zusätzlichen Kursabrufe. Fehlende aktuelle Auswertungen werden
+          ausdrücklich gemeldet.
+        </p>
+        <button
+          className={action + ' mt-3'}
+          disabled={telegramLoading}
+          onClick={() => void loadTelegram()}
+        >
+          {telegramLoading ? 'Vorschau wird geladen …' : 'Telegram-Vorschau und Versandstatus'}
+        </button>
+        {telegramError && (
+          <p role="alert" className="mt-2 text-red-300">
+            {telegramError}
+          </p>
+        )}
+        {telegram && (
+          <div className="mt-3 space-y-2 text-sm">
+            <p>
+              {telegram.enabled ? 'Aktienbericht aktiviert' : 'Aktienbericht nicht aktiviert'} ·
+              kein Versand durch diese Vorschau
+            </p>
+            {telegram.last && (
+              <p>
+                Letzter Versandversuch: {date(telegram.last.local_date)} ·{' '}
+                {deliveryLabel[telegram.last.status] ?? 'unbekannt'} (
+                {telegram.last.chunks_accepted}/{telegram.last.chunks_total} von Telegram
+                angenommen)
+              </p>
+            )}
+            <pre className="whitespace-pre-wrap break-words rounded bg-slate-950 p-3 font-sans">
+              {telegram.preview}
+            </pre>
+          </div>
+        )}
+      </section>
     </main>
   );
 }

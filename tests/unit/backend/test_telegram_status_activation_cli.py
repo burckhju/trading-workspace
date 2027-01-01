@@ -38,16 +38,17 @@ def test_cli_only_toggles_private_marker_via_existing_mount(tmp_path, monkeypatc
         if args[-2:] == ("id", "-g"):
             return str(os.getegid())
         assert args[:4] == ("exec", module.CONTAINER, "python", "-c")
-        if "print(t.daily_status_opt_in_file)" in args[4]:
+        if f"print(t.{module.MODE}_opt_in_file)" in args[4]:
             return f"{module.TARGET}/{module.NAME}\nTELEGRAM_CONFIGURED"
-        assert "daily_status_opted_in" in args[4]
+        assert f"{module.MODE}_opted_in" in args[4]
         settings = TelegramSettings(
             enabled=True,
             bot_token="synthetic",
             chat_id="synthetic",
             daily_status_opt_in_file=str(marker),
+            scanner_status_opt_in_file=str(tmp_path / ".telegram-scanner-status"),
         )
-        return "AKTIV" if settings.daily_status_opted_in else "INAKTIV"
+        return "AKTIV" if getattr(settings, f"{module.MODE}_opted_in") else "INAKTIV"
 
     monkeypatch.setattr(module, "docker", fake_docker)
 
@@ -73,4 +74,9 @@ def test_cli_only_toggles_private_marker_via_existing_mount(tmp_path, monkeypatc
     with pytest.raises(RuntimeError, match="Unerwartete Freigabedatei"):
         cli("--enable")
     assert marker.is_symlink() and unrelated.read_text() == "enabled\n"
+    scanner_marker = tmp_path / ".telegram-scanner-status"
+    assert "AKTIV" in cli("--scanner", "--enable")
+    assert scanner_marker.exists() and marker.is_symlink()
+    assert "INAKTIV" in cli("--scanner", "--disable")
+    assert not scanner_marker.exists() and marker.is_symlink()
     assert calls  # only mocked Docker inspect/config checks were invoked

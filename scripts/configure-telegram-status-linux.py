@@ -13,6 +13,8 @@ from uuid import uuid4
 CONTAINER = "trading-workspace-backend-1"
 TARGET = "/var/lib/trading-workspace/xstu"
 NAME = ".telegram-daily-status"
+MODE = "daily_status"
+LABEL = "Telegram-Tagesstatus"
 
 
 def docker(*args):
@@ -27,18 +29,25 @@ def configured():
         "-c",
         "from app.core.config.settings import get_settings; "
         "t=get_settings().notification.telegram; "
-        "print('AKTIV' if t.daily_status_opted_in else 'INAKTIV')",
+        f"print('AKTIV' if t.{MODE}_opted_in else 'INAKTIV')",
     )
 
 
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument("--scanner", action="store_true", help="Separater GD50-Aktienbericht")
     group = parser.add_mutually_exclusive_group()
     group.add_argument("--enable", action="store_true", help="Tagesstatus ausdrücklich aktivieren")
     group.add_argument("--disable", action="store_true", help="Datei-Freigabe zurückziehen")
     args = parser.parse_args()
+    global NAME, MODE, LABEL
+    NAME, MODE, LABEL = (
+        (".telegram-scanner-status", "scanner_status", "Telegram-Aktienbericht")
+        if args.scanner
+        else (".telegram-daily-status", "daily_status", "Telegram-Tagesstatus")
+    )
     if not (args.enable or args.disable):
-        print("Telegram-Tagesstatus:", configured())
+        print(LABEL, configured())
         return
     mounts = json.loads(docker("inspect", "--format", "{{json .Mounts}}", CONTAINER))
     matches = [
@@ -55,7 +64,7 @@ def main():
         "python",
         "-c",
         "from app.core.config.settings import get_settings; "
-        "t=get_settings().notification.telegram; print(t.daily_status_opt_in_file); "
+        f"t=get_settings().notification.telegram; print(t.{MODE}_opt_in_file); "
         "print('TELEGRAM_CONFIGURED' if t.enabled and t.bot_token and t.chat_id "
         "else 'TELEGRAM_DISABLED')",
     ).splitlines()
@@ -91,7 +100,15 @@ def main():
             for path in (dest, staged):
                 if (
                     subprocess.run(
-                        ["git", "-C", str(directory), "check-ignore", "--quiet", "--", str(path)],
+                        [
+                            "git",
+                            "-C",
+                            str(directory),
+                            "check-ignore",
+                            "--quiet",
+                            "--",
+                            str(path),
+                        ],
                         capture_output=True,
                     ).returncode
                     != 0
@@ -128,7 +145,7 @@ def main():
     status = configured()
     if status != ("AKTIV" if args.enable else "INAKTIV"):
         raise RuntimeError("Freigabezustand weicht ab (Dateirechte oder Umgebungsvariable prüfen).")
-    print("Telegram-Tagesstatus:", status, "(kein Testversand).")
+    print(LABEL, status, "(kein Testversand).")
 
 
 if __name__ == "__main__":

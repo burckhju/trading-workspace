@@ -236,9 +236,11 @@ def _units(text: str) -> int:
     return len(text.encode("utf-16-le")) // 2
 
 
-def telegram_chunks(text: str, *, limit: int = 4096) -> tuple[str, ...]:
+def telegram_chunks(
+    text: str, *, limit: int = 4096, heading: str = "📋 Tagesstatus"
+) -> tuple[str, ...]:
     """Keep every row; bound messages in UTF-16 units, no silent truncation."""
-    if limit < 128:
+    if limit < 128 or _units(heading) > 40:
         raise ValueError("Invalid Telegram message limit")
     if _units(text) <= limit:
         return (text,)
@@ -266,5 +268,5 @@ def telegram_chunks(text: str, *, limit: int = 4096) -> tuple[str, ...]:
         chunks.append(current)
     total = len(chunks)
     return tuple(
-        f"📋 Tagesstatus · Teil {index}/{total}\n{body}" for index, body in enumerate(chunks, 1)
+        f"{heading} · Teil {index}/{total}\n{body}" for index, body in enumerate(chunks, 1)
     )

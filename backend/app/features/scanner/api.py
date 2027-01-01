@@ -39,6 +39,11 @@ from app.features.candidate.domain.runtime_definition import (
 from app.features.candidate.service.runtime_readiness import CANDIDATE_MODEL_KEY
 from app.features.market_data.service.errors import MarketDataError
 from app.features.model.service.runtime_activation_service import RuntimeActivationService
+from app.features.notification.service.daily_status import latest_daily_status
+from app.features.notification.service.scanner_status import (
+    SCANNER_DESTINATION,
+    read_scanner_status,
+)
 from app.features.scanner.gd50 import METHOD_VERSION as GD50_METHOD_VERSION
 from app.features.scanner.gd50 import screen_gd50
 from app.features.scanner.gd50_collect import Collect, latest_ready_session, sessions_for
@@ -358,6 +363,23 @@ async def _collect_job(
     except Exception:
         # Never expose credentials, paths, provider bodies or HTTP URLs.
         status.update(state="FAILED", phase="Scannerlauf konnte nicht gespeichert werden.")
+
+
+@router.get("/gd50/telegram-preview")
+async def scanner_telegram_preview(
+    container: Annotated[ApplicationContainer, Depends(get_container)],
+) -> dict[str, Any]:
+    at = utc_now()
+    enabled = container.settings.notification.telegram.scanner_status_opted_in
+    delivery = await latest_daily_status(
+        container.database, WORKSPACE_ID, destination=SCANNER_DESTINATION
+    )
+    try:
+        market_day = latest_ready_session(at)
+    except ValueError:
+        return {"enabled": enabled, "last": delivery, "preview": "US-Handelskalender unbekannt."}
+    body = await read_scanner_status(container.database, WORKSPACE_ID, market_day, at)
+    return {"enabled": enabled, "last": delivery, "preview": body}
 
 
 @router.get("/gd50/collection")

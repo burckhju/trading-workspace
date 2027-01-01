@@ -36,9 +36,15 @@ from app.features.notification.providers.telegram import (
     TelegramDeliveryConfig,
 )
 from app.features.notification.service.daily_status import run_daily_status_forever
+from app.features.notification.service.scanner_status import run_scanner_status_forever
 from app.features.notification.service.status_formatter import TelegramStatusInput
-from app.features.operational_workspace.api import router as operational_workspace_router
-from app.features.operational_workspace.api.router import WORKSPACE_ID, read_telegram_status_input
+from app.features.operational_workspace.api import (
+    router as operational_workspace_router,
+)
+from app.features.operational_workspace.api.router import (
+    WORKSPACE_ID,
+    read_telegram_status_input,
+)
 from app.features.performance.api.router import router as performance_router
 from app.features.position_monitoring.api import router as position_monitoring_router
 from app.features.position_monitoring.bootstrap import build_position_monitoring_runtime
@@ -81,6 +87,7 @@ def create_application(
         refresh_task: asyncio.Task[None] | None = None
         sparcero_task: asyncio.Task[None] | None = None
         daily_status_task: asyncio.Task[None] | None = None
+        scanner_status_task: asyncio.Task[None] | None = None
         try:
             if verify_startup_schema:
                 # The Compose smoke test starts a completely empty development
@@ -151,12 +158,25 @@ def create_application(
                     ),
                     name="daily-telegram-status",
                 )
+                scanner_status_task = asyncio.create_task(
+                    run_scanner_status_forever(
+                        database=container.database,
+                        workspace_id=WORKSPACE_ID,
+                        settings=telegram,
+                        adapter=status_adapter,
+                    ),
+                    name="daily-scanner-telegram-status",
+                )
             logger.info(
                 "application_started",
                 extra={"environment": resolved_settings.environment.value},
             )
             yield
         finally:
+            if scanner_status_task is not None:
+                scanner_status_task.cancel()
+                with suppress(asyncio.CancelledError):
+                    await scanner_status_task
             if daily_status_task is not None:
                 daily_status_task.cancel()
                 with suppress(asyncio.CancelledError):

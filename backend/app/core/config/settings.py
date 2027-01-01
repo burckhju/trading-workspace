@@ -349,17 +349,27 @@ class TelegramSettings(BaseModel):
     daily_status_enabled: bool = False
     daily_status_opt_in_file: str = "/var/lib/trading-workspace/xstu/.telegram-daily-status"
 
+    scanner_status_enabled: bool = False
+    scanner_status_opt_in_file: str = "/var/lib/trading-workspace/xstu/.telegram-scanner-status"
+
     @property
     def daily_status_opted_in(self) -> bool:
+        return self._digest_opted_in(self.daily_status_enabled, self.daily_status_opt_in_file)
+
+    @property
+    def scanner_status_opted_in(self) -> bool:
+        return self._digest_opted_in(self.scanner_status_enabled, self.scanner_status_opt_in_file)
+
+    def _digest_opted_in(self, enabled: bool, path: str) -> bool:
         import os
         import stat
 
         if not self.enabled or self.bot_token is None or self.chat_id is None:
             return False
-        if self.daily_status_enabled:
+        if enabled:
             return True
         try:
-            fd = os.open(self.daily_status_opt_in_file, os.O_RDONLY | os.O_NOFOLLOW | os.O_NONBLOCK)
+            fd = os.open(path, os.O_RDONLY | os.O_NOFOLLOW | os.O_NONBLOCK)
             with os.fdopen(fd, "rb") as handle:
                 info = os.fstat(handle.fileno())
                 return (
