@@ -69,7 +69,7 @@ class DailyStatusDelivery:
 
 
 async def latest_daily_status(
-    database: DatabaseManager, workspace_id: UUID
+    database: DatabaseManager, workspace_id: UUID, *, destination: str = DESTINATION
 ) -> DailyStatusDelivery | None:
     """No body, chat ID, token or Telegram/market calls in the status response."""
     async with database.session_context() as session:
@@ -77,7 +77,7 @@ async def latest_daily_status(
             select(DailyTelegramStatusModel)
             .where(
                 DailyTelegramStatusModel.workspace_id == workspace_id,
-                DailyTelegramStatusModel.destination_key == DESTINATION,
+                DailyTelegramStatusModel.destination_key == destination,
             )
             .order_by(DailyTelegramStatusModel.local_date.desc())
             .limit(1)
@@ -153,20 +153,52 @@ async def run_due_daily_status(
     ):
         return
     body = format_daily_status(
-        snapshot, cutoff=slot.cutoff, gettex_close=slot.gettex_close, changes=data.changes
+        snapshot,
+        cutoff=slot.cutoff,
+        gettex_close=slot.gettex_close,
+        changes=data.changes,
     )
-    chunks = telegram_chunks(body)
+    await dispatch_daily_digest(
+        database=database,
+        key=key,
+        cutoff=slot.cutoff,
+        snapshot_at=snapshot.generated_at,
+        claim_time=claim_time,
+        body=body,
+        adapter=adapter,
+        still_allowed=lambda: settings.daily_status_opted_in and current_status_slot(now()) == slot,
+        now=now,
+    )
+
+
+async def dispatch_daily_digest(
+    *,
+    database: DatabaseManager,
+    key: tuple[UUID, date, str],
+    cutoff: datetime,
+    snapshot_at: datetime,
+    claim_time: datetime,
+    body: str,
+    adapter: NotificationDeliveryAdapter,
+    still_allowed: Callable[[], bool],
+    now: Callable[[], datetime],
+    heading: str = "📋 Tagesstatus",
+) -> None:
+    """Shared at-most-once transport; independent immutable key per digest lane."""
+    if not still_allowed():
+        return
+    chunks = telegram_chunks(body, heading=heading)
     # Commit the immutable day key and message before any transport. A restart
     # after this point cannot enqueue or send the same status a second time.
     async with database.session_context() as session:
         claim = await session.scalar(
             insert(DailyTelegramStatusModel)
             .values(
-                workspace_id=workspace_id,
-                local_date=slot.day,
-                destination_key=DESTINATION,
-                cutoff_at=slot.cutoff,
-                snapshot_at=snapshot.generated_at,
+                workspace_id=key[0],
+                local_date=key[1],
+                destination_key=key[2],
+                cutoff_at=cutoff,
+                snapshot_at=snapshot_at,
                 claimed_at=claim_time,
                 status="CLAIMED",
                 body=body,
@@ -179,7 +211,7 @@ async def run_due_daily_status(
     if claim is None:
         return
     for index, chunk_body in enumerate(chunks):
-        if not settings.daily_status_opted_in or current_status_slot(now()) != slot:
+        if not still_allowed():
             await _cancel_remaining(database, key, now(), "TELEGRAM_STATUS_DISABLED_OR_SLOT_CLOSED")
             return
         # Persist an individual prepared attempt before dispatch. The day claim
@@ -192,7 +224,7 @@ async def run_due_daily_status(
             parts[index].update(status="CLAIMED", claimed_at=now().isoformat())
             row.chunks = parts
             await session.commit()
-        if not settings.daily_status_opted_in or current_status_slot(now()) != slot:
+        if not still_allowed():
             result: tuple[str, str | None, str | None] = (
                 "CANCELLED",
                 None,

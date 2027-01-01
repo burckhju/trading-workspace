@@ -47,7 +47,9 @@ class VontobelMarketsSettings(BaseModel):
         normalized = value.rstrip("/")
         parsed = urlparse(normalized)
         if parsed.scheme != "https" or parsed.hostname != "markets.vontobel.com":
-            raise ValueError("Vontobel Markets base_url must use the official HTTPS host")
+            raise ValueError(
+                "Vontobel Markets base_url must use the official HTTPS host"
+            )
         return normalized
 
     @field_validator("culture")
@@ -143,7 +145,9 @@ class StuttgartDelayedSettings(BaseModel):
             "www.boerse-stuttgart.de",
             "boerse-stuttgart.de",
         }:
-            raise ValueError("Stuttgart delayed index_url must use the official HTTPS host")
+            raise ValueError(
+                "Stuttgart delayed index_url must use the official HTTPS host"
+            )
         return normalized
 
     @field_validator("direct_url")
@@ -158,7 +162,9 @@ class StuttgartDelayedSettings(BaseModel):
             return None
         parsed = urlparse(normalized)
         if parsed.scheme != "https" or not parsed.netloc:
-            raise ValueError("Stuttgart delayed direct_url must be an absolute HTTPS URL")
+            raise ValueError(
+                "Stuttgart delayed direct_url must be an absolute HTTPS URL"
+            )
         return normalized
 
     @field_validator("local_directory")
@@ -312,13 +318,19 @@ class MarketDataSettings(BaseModel):
 
     sparcero: SparceroSettings = Field(default_factory=SparceroSettings)
     eodhd: EodhdSettings = Field(default_factory=EodhdSettings)
-    vontobel_markets: VontobelMarketsSettings = Field(default_factory=VontobelMarketsSettings)
+    vontobel_markets: VontobelMarketsSettings = Field(
+        default_factory=VontobelMarketsSettings
+    )
     jpmorgan: JPMorganSettings = Field(default_factory=JPMorganSettings)
     morganstanley: MorganStanleySettings = Field(default_factory=MorganStanleySettings)
-    stuttgart_delayed: StuttgartDelayedSettings = Field(default_factory=StuttgartDelayedSettings)
+    stuttgart_delayed: StuttgartDelayedSettings = Field(
+        default_factory=StuttgartDelayedSettings
+    )
     gettex_delayed: GettexDelayedSettings = Field(default_factory=GettexDelayedSettings)
     frankfurt: FrankfurtQuoteSettings = Field(default_factory=FrankfurtQuoteSettings)
-    refresh: MarketDataRefreshSettings = Field(default_factory=MarketDataRefreshSettings)
+    refresh: MarketDataRefreshSettings = Field(
+        default_factory=MarketDataRefreshSettings
+    )
 
 
 class PositionMonitoringSettings(BaseModel):
@@ -327,7 +339,9 @@ class PositionMonitoringSettings(BaseModel):
     enabled: bool = False
     # Central, explicit partial-scope activation; never the full confirmed baseline.
     hebeltrader_scope: Literal["DISABLED", "B04_B57_V1"] = "DISABLED"
-    review_scope: Literal["DISABLED", "INDICATIVE_ENTRY_V1", "INDICATIVE_ENTRY_V2"] = "DISABLED"
+    review_scope: Literal["DISABLED", "INDICATIVE_ENTRY_V1", "INDICATIVE_ENTRY_V2"] = (
+        "DISABLED"
+    )
     review_notifications_enabled: bool = False
     interval_seconds: Annotated[float, Field(ge=30, le=86_400)] = 900.0
     parallel_positions: Annotated[int, Field(ge=1, le=4)] = 4
@@ -347,19 +361,37 @@ class TelegramSettings(BaseModel):
 
     # Separate explicit opt-in; enabling regular alerts does not turn on the digest.
     daily_status_enabled: bool = False
-    daily_status_opt_in_file: str = "/var/lib/trading-workspace/xstu/.telegram-daily-status"
+    daily_status_opt_in_file: str = (
+        "/var/lib/trading-workspace/xstu/.telegram-daily-status"
+    )
+
+    scanner_status_enabled: bool = False
+    scanner_status_opt_in_file: str = (
+        "/var/lib/trading-workspace/xstu/.telegram-scanner-status"
+    )
 
     @property
     def daily_status_opted_in(self) -> bool:
+        return self._digest_opted_in(
+            self.daily_status_enabled, self.daily_status_opt_in_file
+        )
+
+    @property
+    def scanner_status_opted_in(self) -> bool:
+        return self._digest_opted_in(
+            self.scanner_status_enabled, self.scanner_status_opt_in_file
+        )
+
+    def _digest_opted_in(self, enabled: bool, path: str) -> bool:
         import os
         import stat
 
         if not self.enabled or self.bot_token is None or self.chat_id is None:
             return False
-        if self.daily_status_enabled:
+        if enabled:
             return True
         try:
-            fd = os.open(self.daily_status_opt_in_file, os.O_RDONLY | os.O_NOFOLLOW | os.O_NONBLOCK)
+            fd = os.open(path, os.O_RDONLY | os.O_NOFOLLOW | os.O_NONBLOCK)
             with os.fdopen(fd, "rb") as handle:
                 info = os.fstat(handle.fileno())
                 return (
@@ -422,7 +454,9 @@ class Settings(BaseSettings):
     application_name: str = "Trading Workspace API"
     environment: Environment = Environment.PRODUCTION
     debug: bool = False
-    log_level: Annotated[str, Field(pattern=r"^(DEBUG|INFO|WARNING|ERROR|CRITICAL)$")] = "INFO"
+    log_level: Annotated[
+        str, Field(pattern=r"^(DEBUG|INFO|WARNING|ERROR|CRITICAL)$")
+    ] = "INFO"
     documentation_enabled: bool = False
     database_url: str = "postgresql+asyncpg://localhost/trading_workspace"
     database_echo: bool = False

@@ -7,6 +7,7 @@ test("GD50 dashboard stays read-only and shows charts, actual gaps and responsiv
     const url=new URL(route.request().url());
     if(route.request().method()!=="GET")writes++;
     if(url.pathname.endsWith("/scanner/gd50/collection"))return route.fulfill({json:{state:"IDLE"}});
+    if(url.pathname.endsWith("/scanner/gd50/telegram-preview"))return route.fulfill({json:{enabled:false,preview:"US-Handelstag: 31.12.2026\nKein belegter Scannerlauf für diesen Handelstag.",last:null}});
     if(url.pathname.endsWith("/scanner/runs/run1"))return route.fulfill({json:detail});
     if(url.pathname.endsWith("/scanner/runs"))return route.fulfill({json:[detail]});
     return route.fulfill({json:[]});
@@ -27,6 +28,9 @@ test("GD50 dashboard stays read-only and shows charts, actual gaps and responsiv
   const widths=await page.evaluate(()=>({scroll:document.documentElement.scrollWidth,client:document.documentElement.clientWidth}));
   expect(widths.scroll).toBeLessThanOrEqual(widths.client+1);
   await page.screenshot({path:testInfo.outputPath("gd50-mobile.png"),fullPage:true});
+  await page.getByRole("button",{name:"Telegram-Vorschau und Versandstatus"}).click();
+  await expect(page.getByText("Aktienbericht nicht aktiviert",{exact:false})).toBeVisible();
+  await expect(page.getByText("Kein belegter Scannerlauf",{exact:false})).toBeVisible();
   expect(writes).toBe(0);
 });
 
