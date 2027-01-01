@@ -19,11 +19,11 @@ test("GD50 dashboard stays read-only and shows charts, actual gaps and responsiv
   await expect(page.getByRole("img",{name:/Tages-Schlusskurs und GD50 für DEMO/})).toBeVisible();
   await expect(page.getByRole("button",{name:"Sektoren und Aktien auswerten"})).toBeDisabled();
   const comparison=page.getByRole("region",{name:"Sektor-Kursvergleich"});
-  await expect(comparison.getByRole("img",{name:/20 US-Handelstage/})).toBeVisible();
+  await expect(comparison.getByRole("img",{name:"Sektorverläufe in Prozent über 20 US-Handelstage",exact:true})).toBeVisible();
   await expect(comparison.getByText("Kommunikationsdienste +6,4 %")).toBeVisible();
-  await comparison.getByRole("button",{name:"120 Handelstage"}).click();
-  await expect(comparison.getByRole("img",{name:/120 US-Handelstage/})).toBeVisible();
-  await comparison.getByRole("button",{name:"20 Handelstage"}).click();
+  await comparison.getByRole("button",{name:"120 Handelstage",exact:true}).click();
+  await expect(comparison.getByRole("img",{name:"Sektorverläufe in Prozent über 120 US-Handelstage",exact:true})).toBeVisible();
+  await comparison.getByRole("button",{name:"20 Handelstage",exact:true}).click();
   await comparison.getByRole("button",{name:/Gesundheit XLV/}).click();
   await expect(comparison.getByRole("button",{name:/Gesundheit XLV/})).toHaveAttribute("aria-pressed","false");
   await comparison.getByRole("button",{name:"Alle Kurven"}).click();
@@ -35,7 +35,7 @@ test("GD50 dashboard stays read-only and shows charts, actual gaps and responsiv
   await page.screenshot({path:testInfo.outputPath("gd50-desktop.png"),fullPage:true});
   await page.setViewportSize({width:390,height:844});
   await expect(page.getByRole("img",{name:/Tages-Schlusskurs und GD50 für DEMO/})).toBeVisible();
-  await expect(comparison.getByRole("img",{name:/20 US-Handelstage/})).toBeVisible();
+  await expect(comparison.getByRole("img",{name:"Sektorverläufe in Prozent über 20 US-Handelstage",exact:true})).toBeVisible();
   const widths=await page.evaluate(()=>({scroll:document.documentElement.scrollWidth,client:document.documentElement.clientWidth}));
   expect(widths.scroll).toBeLessThanOrEqual(widths.client+1);
   await page.screenshot({path:testInfo.outputPath("gd50-mobile.png"),fullPage:true});
