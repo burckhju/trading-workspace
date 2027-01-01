@@ -74,6 +74,7 @@ export interface ScannerStock {
 }
 
 export interface RunDetail extends RunSummary {
+  sector_comparison?: SectorComparison | null;
   result: {
     model_version: string;
     as_of: string;
@@ -168,4 +169,23 @@ export interface GD50Job {
   call_units?: number;
   selected_sectors?: string[];
   run_id?: string;
+}
+
+export interface SectorComparisonSeries {
+  sector: string | null;
+  symbol: string;
+  source: string | null;
+  valid_sessions: number;
+  return_pct: DecimalValue;
+  relative_pp: DecimalValue;
+  points: DecimalValue[];
+}
+export interface SectorComparisonPeriod {
+  sessions: number;
+  dates: string[];
+  series: SectorComparisonSeries[];
+}
+export interface SectorComparison {
+  version: string;
+  periods: SectorComparisonPeriod[];
 }

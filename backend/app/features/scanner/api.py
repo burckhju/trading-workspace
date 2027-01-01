@@ -51,6 +51,7 @@ from app.features.scanner.gd50_holdings import MAX_FILE_BYTES, Holdings, parse_h
 from app.features.scanner.handoff import router as handoff_router
 from app.features.scanner.inputs import PriceSeries, ScannerInput
 from app.features.scanner.persistence import ScannerDataset, ScannerRun
+from app.features.scanner.sector_comparison import sector_comparison
 from app.features.scanner.service import METHOD_VERSION, screen
 from app.features.scanner.template import synthetic_template
 from app.shared.utils.datetime import utc_now
@@ -89,6 +90,7 @@ class RunSummary(DatasetSummary):
 class RunDetail(RunSummary):
     governance: dict[str, Any]
     result: dict[str, Any]
+    sector_comparison: dict[str, Any] | None = None
 
 
 @router.get("/template", response_model_exclude_none=True)
@@ -241,10 +243,19 @@ def _summary(dataset: ScannerDataset, run: ScannerRun) -> RunSummary:
     return RunSummary(**data)
 
 
-def _detail(dataset: ScannerDataset, run: ScannerRun) -> RunDetail:
+def _detail(
+    dataset: ScannerDataset, run: ScannerRun, comparison: dict[str, Any] | None = None
+) -> RunDetail:
     return RunDetail(
-        **_summary(dataset, run).model_dump(), result=run.result, governance=run.governance
+        **_summary(dataset, run).model_dump(),
+        result=run.result,
+        governance=run.governance,
+        sector_comparison=comparison,
     )
+
+
+def _project_sectors(payload: dict[str, Any]) -> dict[str, Any]:
+    return sector_comparison(ScannerInput.model_validate(payload))
 
 
 @router.post("/runs", response_model=RunDetail, status_code=201)
@@ -289,7 +300,12 @@ async def create_run(body: RunRequest, session: Session) -> RunDetail:
             result=result,
         )
         session.add(run)
-    detail = _detail(dataset, run)
+    comparison = (
+        await run_in_threadpool(_project_sectors, dataset.payload)
+        if method_version == GD50_METHOD_VERSION
+        else None
+    )
+    detail = _detail(dataset, run, comparison)
     await session.commit()
     return detail
 
@@ -325,7 +341,17 @@ async def read_run(run_id: UUID, session: Session) -> RunDetail:
     row = rows.one_or_none()
     if row is None:
         raise HTTPException(404, "Unbekannter Scannerlauf.")
-    return _detail(row[0], row[1])
+    dataset, run = row
+    comparison = None
+    if run.method_version == GD50_METHOD_VERSION:
+        payload = await session.scalar(
+            select(ScannerDataset.payload).where(
+                ScannerDataset.id == dataset.id, ScannerDataset.workspace_id == WORKSPACE_ID
+            )
+        )
+        if payload is not None:
+            comparison = await run_in_threadpool(_project_sectors, payload)
+    return _detail(dataset, run, comparison)
 
 
 async def _collect_job(
