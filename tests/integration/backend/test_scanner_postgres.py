@@ -214,6 +214,11 @@ def test_gd50_run_persisted_separately_and_cannot_handoff(database):
             assert run["method_version"] == "gd50-1.0.0"
             assert run["governance"]["status"] == "OBSERVATION_ONLY"
             assert len(run["result"]["gd50"]["sectors"]) == 11
+            periods = run["sector_comparison"]["periods"]
+            assert [period["sessions"] for period in periods] == [5, 20, 60, 120]
+            assert len(periods[1]["series"]) == 12
+            assert periods[1]["dates"][-1] == run["as_of"]
+            assert "sector_comparison" not in run["result"]
             assert run["result"]["stocks"] == []
             assert (await client.get(PATH + "/runs/" + run["id"])).json() == run
             assert (
@@ -222,5 +227,6 @@ def test_gd50_run_persisted_separately_and_cannot_handoff(database):
             legacy = await client.post(PATH + "/runs", json={"dataset_id": ds.json()["id"]})
             assert legacy.status_code == 201 and legacy.json()["id"] != run["id"]
             assert "gd50" not in legacy.json()["result"]
+            assert legacy.json()["sector_comparison"] is None
 
     asyncio.run(exercise())

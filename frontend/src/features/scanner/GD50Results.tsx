@@ -1,5 +1,6 @@
 import { useState } from 'react';
 import { GD50Chart } from './GD50Chart';
+import { SectorComparison } from './SectorComparison';
 import { date, kind, number, panel, sectorName, timestamp } from './presentation';
 import type { DecimalValue, RunDetail } from './types';
 
@@ -72,9 +73,12 @@ export function GD50Results({ detail }: { detail: RunDetail }) {
           keine Kaufempfehlung oder Orderfreigabe.
         </p>
       </section>
+      {detail.sector_comparison && (
+        <SectorComparison key={detail.id} periods={detail.sector_comparison.periods} />
+      )}
       <section className={panel} aria-label="Sektorentwicklung">
         <div className="flex flex-wrap items-center justify-between gap-2">
-          <h2 className="text-xl font-semibold">Sektoren im Vergleich</h2>
+          <h2 className="text-xl font-semibold">Aktienauswahl nach Sektoren (20 T)</h2>
           <button className="text-sm text-sky-300 underline" onClick={() => setSector('')}>
             Alle Kandidaten anzeigen
           </button>
