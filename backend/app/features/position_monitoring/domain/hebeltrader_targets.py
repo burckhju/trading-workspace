@@ -438,7 +438,7 @@ def review_hebeltrader_target_inputs(
     )
 
 
-def _usable_rows(
+def qualified_target_rows(
     position: TargetPositionBasis,
     source: TargetSourceBasis | None,
     history: TargetHistoryBasis,
@@ -523,6 +523,13 @@ def _target_result(
     review = (
         _review_problems(previous, position, source, history, entry_fingerprint) if previous else ()
     )
+    if previous and previous.proof and not review:
+        original = previous.proof
+        level = original.source.target_1 if target == "Z1" else original.source.target_2
+        if any(
+            row.trading_date < original.evidence.trading_date and row.high >= level for row in rows
+        ):
+            review = ("EARLIER_QUALIFIED_HIT_REQUIRES_REVIEW",)
     if review:
         return TargetResult(
             target,
@@ -664,7 +671,7 @@ def evaluate_hebeltrader_targets(
             "qualification": asdict(qualification) if qualification else None,
         }
     )
-    rows, reasons = _usable_rows(position, source, history, qualification, assessed_at)
+    rows, reasons = qualified_target_rows(position, source, history, qualification, assessed_at)
     previous_results: tuple[tuple[Literal["Z1", "Z2"], TargetResult | None], ...] = (
         ("Z1", previous.z1 if previous else None),
         ("Z2", previous.z2 if previous else None),

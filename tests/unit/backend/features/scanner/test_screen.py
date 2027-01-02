@@ -124,6 +124,10 @@ def _run(data, rules=None):
 def test_flows_and_technical_baseline_are_separate_and_reproducible(dataset):
     data = _run(dataset, _rules("FAVORABLE"))
     assert data["market_context"] == "FAVORABLE"
+    assert data["study"]["evaluated_count"] == 4
+    assert data["study"]["without_flow"] == ["ENERGY", "FIRST", "SECOND"]
+    assert data["study"]["with_flow"] == ["FIRST", "SECOND"]
+    assert data["study"]["excluded"] == ["ENERGY", "WEAK"]
     assert data["candidate_model_version"] == "7"
     assert [s["etf"] for s in data["sectors"] if s["selected"]] == ["XLK", "XLI", "XLC"]
     # XLC and XLV tie; the documented ETF-symbol tie break supplies the third seat.

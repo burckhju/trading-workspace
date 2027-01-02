@@ -132,6 +132,7 @@ describe('Sektor- und Aktienscanner', () => {
     open('/scanner?run=run1');
     expect(await screen.findByText('SPY · ETF-Stellvertreter für den S&P 500')).toBeInTheDocument();
     expect(screen.getByText('Teiluniversum · 1 von 503 Aktien erfasst')).toBeInTheDocument();
+    expect(screen.getByText('Archivlauf ohne gespeicherte Vergleichsgruppen.')).toBeInTheDocument();
     fireEvent.click(screen.getByRole('button', { name: 'Versorger' }));
     expect(screen.getByText('Zuflussdaten fehlen.')).toBeInTheDocument();
     expect(
@@ -146,6 +147,31 @@ describe('Sektor- und Aktienscanner', () => {
     expect(within(card).queryByRole('button', { name: /Handelsidee/ })).not.toBeInTheDocument();
     expect(scannerClient.start).not.toHaveBeenCalled();
     expect(scannerClient.import).not.toHaveBeenCalled();
+  });
+
+  it('unterscheidet technische Gruppen, offene Auswahl und fehlende Rechte', async () => {
+    vi.mocked(scannerClient.run).mockResolvedValue({
+      ...detail,
+      result: {
+        ...detail.result,
+        study: {
+          denominator: 503,
+          evaluated_count: 1,
+          not_evaluable: [],
+          excluded: [],
+          without_flow: ['DEMO'],
+          with_flow: null,
+          gaps: ['PARTIAL_UNIVERSE', 'HISTORY_RIGHTS_UNCONFIRMED', 'MISSING_PUBLICATION_XLE'],
+        },
+      },
+    });
+    open('/scanner?run=run1');
+    expect(await screen.findByText(/1 von 503 Aktien technisch auswertbar/)).toBeInTheDocument();
+    expect(screen.getByText(/ohne Zuflussfilter 1 · mit Zuflussfilter offen/)).toBeInTheDocument();
+    expect(screen.getByText(/Nutzungsrechte sind ungeklärt/)).toHaveTextContent(
+      'Für ETF-Flüsse fehlen Meldezeiten.',
+    );
+    expect(scannerClient.start).not.toHaveBeenCalled();
   });
 
   it('benötigt einen ausdrücklichen Import und separaten Laufstart', async () => {

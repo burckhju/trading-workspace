@@ -2,6 +2,9 @@
 
 from __future__ import annotations
 
+import datetime as dt
+import hashlib
+import json
 from collections.abc import Iterable
 from datetime import date, datetime
 from decimal import Decimal
@@ -48,10 +51,57 @@ class Evidence(InputModel):
     known_at: AwareDatetime
 
 
+class StudyEvidence(Evidence):
+    """Private archive references, independent of any later observation or outcome."""
+
+    as_of: date
+    roster_sha256: Annotated[str, Field(pattern=r"^[a-f0-9]{64}$")]
+    history_rights: Literal["PERMITTED", "UNKNOWN", "DENIED"]
+    rights_reference: Source
+    adjustments_reference: Source
+
+
 class Flow(Evidence):
     date: date
     net_flow_usd: Number
     prior_aum_usd: Positive | None = None
+    file_date: dt.date | None = None
+    reported_at: AwareDatetime | None = None
+    prior_aum_date: dt.date | None = None
+    prior_aum_file_date: dt.date | None = None
+    prior_aum_reported_at: AwareDatetime | None = None
+
+    def check_reporting(self, prior: dt.date | None) -> None:
+        if self.file_date and not self.date <= self.file_date <= self.known_at.date():
+            raise ValueError("Das Dateidatum liegt außerhalb der Flow-Belegzeit.")
+        if self.reported_at and (
+            self.reported_at > self.known_at
+            or self.reported_at.date() < (self.file_date or self.date)
+            or (
+                self.date in published_sessions()
+                and self.reported_at < published_sessions()[self.date]
+            )
+        ):
+            raise ValueError("Die Flussmeldung liegt außerhalb der Belegzeit.")
+        if (self.prior_aum_date or self.prior_aum_file_date or self.prior_aum_reported_at) and (
+            self.prior_aum_usd is None
+            or prior is None
+            or self.prior_aum_date != prior
+            or self.prior_aum_file_date is None
+            or not prior <= self.prior_aum_file_date <= self.known_at.date()
+            or (
+                self.prior_aum_reported_at is not None
+                and (
+                    self.prior_aum_reported_at > self.known_at
+                    or self.prior_aum_reported_at.date() < self.prior_aum_file_date
+                    or (
+                        prior in published_sessions()
+                        and self.prior_aum_reported_at < published_sessions()[prior]
+                    )
+                )
+            )
+        ):
+            raise ValueError("Fondsvermögen muss zum vorherigen Handelstag belegt sein.")
 
 
 class SectorInput(InputModel):
@@ -99,6 +149,12 @@ class Member(Evidence):
     mic: str | None = Field(default=None, pattern=r"^[A-Z0-9]{4}$")
 
 
+def roster_digest(members: list[Member]) -> str:
+    """Compare to the separately archived index roster, including historical GICS codes."""
+    rows = sorted([m.symbol, m.isin, m.mic, m.sector] for m in members)
+    return hashlib.sha256(json.dumps(rows, separators=(",", ":")).encode()).hexdigest()
+
+
 class Peer(InputModel):
     symbol: Symbol
     forward_pe: Number
@@ -125,6 +181,7 @@ class Setup(Evidence):
 
 class ScannerInput(Evidence):
     schema_version: Literal["1"]
+    study: StudyEvidence | None = None
     data_kind: Literal["MARKET", "SYNTHETIC"]
     universe_scope: Literal["COMPLETE", "PARTIAL"]
     expected_member_count: int = Field(gt=0, le=800)
@@ -175,6 +232,20 @@ class ScannerInput(Evidence):
         sector_etfs = {s.code: s.ticker for s in SECTOR_PROPOSALS}
         sessions = set(self.sessions)
         member_symbols = {row.symbol for row in self.members}
+        if self.study:
+            self.check_evidence(self.study, self.study.as_of)
+            if self.study.history_rights == "DENIED":
+                raise ValueError("Die Datenrechte schließen die historische Nutzung aus.")
+            if self.study.as_of != self.as_of:
+                raise ValueError("Der Indexbeleg gehört zu einem anderen Stichtag.")
+            if self.universe_scope == "COMPLETE":
+                if self.study.roster_sha256 != roster_digest(self.members):
+                    raise ValueError("Mitglieder oder GICS weichen vom Indexbeleg ab.")
+                unique(
+                    ((m.isin, m.mic) for m in self.members if m.isin and m.mic),
+                    "historischen Listings",
+                )
+        previous = dict(zip(self.sessions[1:], self.sessions[:-1], strict=True))
         for sector in self.sectors:
             if sector_etfs.get(sector.sector) != sector.etf:
                 raise ValueError(f"Unbekannte Sektor-/ETF-Zuordnung {sector.sector}/{sector.etf}.")
@@ -201,6 +272,7 @@ class ScannerInput(Evidence):
                 if flow.date not in sessions:
                     raise ValueError("Flow ausserhalb der angegebenen Handelstage.")
                 self.check_evidence(flow, flow.date)
+                flow.check_reporting(previous.get(flow.date))
         for member in self.members:
             if member.sector not in sector_etfs or member.symbol in {
                 *sector_etfs.values(),

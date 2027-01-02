@@ -154,7 +154,7 @@ test("historical currency is reused through an explicit initial BUY, additional 
   await page.getByLabel("Kaufmenge").fill("10");
   await page.getByLabel("Kaufpreis").fill("2,35");
   await page
-    .getByRole("link", { name: "Vergleich und Auswahl", exact: true })
+    .getByRole("link", { name: "Prüfung und Auswahl", exact: true })
     .click();
   await expect(page.getByLabel("Kaufmenge")).toBeHidden();
   await expect(page.getByRole("alertdialog")).toHaveCount(0);

@@ -145,7 +145,7 @@ it('retains actual currency and purchase facts when the same bound product gains
   fireEvent.change(screen.getByLabelText('Beleg / Erläuterung (optional)'), {
     target: { value: 'Tatsächliche synthetische Abrechnung in USD' },
   });
-  await user.click(screen.getByRole('link', { name: 'Vergleich und Auswahl' }));
+  await user.click(screen.getByRole('link', { name: 'Prüfung und Auswahl' }));
   await user.click(screen.getByRole('button', { name: 'Dieses Produkt auswählen' }));
   await user.click(screen.getByRole('button', { name: 'Auswahl dokumentieren' }));
   await waitFor(() => expect(screen.queryByRole('dialog')).not.toBeInTheDocument());

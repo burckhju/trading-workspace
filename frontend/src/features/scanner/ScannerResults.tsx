@@ -28,6 +28,7 @@ interface Props {
 }
 export function ScannerResults({ detail, sectorCode, symbol, onSelect }: Props) {
   const result = detail.result;
+  const study = result.study;
   const sector = sectorCode
     ? result.sectors.find((item) => item.sector === sectorCode)
     : (result.sectors.find((item) => item.selected) ?? result.sectors[0]);
@@ -72,6 +73,33 @@ export function ScannerResults({ detail, sectorCode, symbol, onSelect }: Props) 
             <p className="text-sm text-slate-400">Kenntnisstand {timestamp(result.known_at)}</p>
           </div>
         </div>
+        {study ? (
+          <div className="space-y-1 text-sm">
+            <p>
+              {study.evaluated_count} von {study.denominator} Aktien technisch auswertbar ·{' '}
+              {study.not_evaluable.length} erfasste Aktien ohne Bewertung · {study.excluded.length}{' '}
+              aus der Auswahl ausgeschlossen
+            </p>
+            <p>
+              Technisch qualifiziert ohne Zuflussfilter {study.without_flow.length} · mit
+              Zuflussfilter {study.with_flow?.length ?? 'offen'}
+            </p>
+            {study.gaps.length > 0 && (
+              <p className="text-amber-200">
+                Historischer Vergleich gesperrt.{' '}
+                {study.gaps.includes('HISTORY_RIGHTS_UNCONFIRMED') &&
+                  'Die Nutzungsrechte sind ungeklärt. '}
+                {study.gaps.some((gap) => gap.startsWith('MISSING_PUBLICATION_')) &&
+                  'Für ETF-Flüsse fehlen Meldezeiten. '}
+                {study.gaps.some((gap) => gap.startsWith('MISSING_PRIOR_AUM_')) &&
+                  'Das Fondsvermögen vor dem Zeitraum ist unzureichend belegt. '}
+                Der Laufexport enthält alle Prüfgründe.
+              </p>
+            )}
+          </div>
+        ) : (
+          <p className="text-sm text-slate-400">Archivlauf ohne gespeicherte Vergleichsgruppen.</p>
+        )}
         {result.reasons.length > 0 && (
           <ul className="list-disc space-y-1 pl-5 text-sm text-amber-200">
             {result.reasons.map((reason) => (
@@ -85,6 +113,10 @@ export function ScannerResults({ detail, sectorCode, symbol, onSelect }: Props) 
             <div>
               <dt className="inline font-semibold">Quelle </dt>
               <dd className="inline break-words">{detail.source}</dd>
+            </div>
+            <div>
+              <dt className="inline font-semibold">Datenstand (SHA-256) </dt>
+              <dd className="inline break-all">{detail.sha256}</dd>
             </div>
             <div>
               <dt className="inline font-semibold">Scanner </dt>

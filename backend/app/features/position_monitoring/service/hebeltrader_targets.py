@@ -4,7 +4,7 @@ import hashlib
 import json
 from collections.abc import AsyncIterator
 from contextlib import asynccontextmanager
-from dataclasses import asdict, dataclass
+from dataclasses import asdict, dataclass, replace
 from datetime import UTC, datetime, timedelta
 from typing import Any, cast
 from uuid import UUID, uuid4
@@ -19,6 +19,7 @@ from app.features.market_data.service.hebeltrader_history import (
     HebeltraderHistoryReader,
     HebeltraderPriceHistory,
 )
+from app.features.position_monitoring.domain.hebeltrader_protection import evaluate_protection
 from app.features.position_monitoring.domain.hebeltrader_targets import (
     BASELINE_ID,
     BASELINE_VERSION,
@@ -32,6 +33,10 @@ from app.features.position_monitoring.persistence.hebeltrader_targets import (
     SqlAlchemyHebeltraderTargetRepository,
     TargetAssessmentRecord,
     TargetRequestReceipt,
+)
+from app.features.position_monitoring.service.hebeltrader_protection import (
+    ProtectionInputs,
+    read_protection_inputs,
 )
 from app.features.position_monitoring.service.hebeltrader_qualification_contracts import (
     TargetQualificationPreview,
@@ -83,6 +88,7 @@ class _Inputs:
     source: TargetSourceBasis | None
     history: HebeltraderPriceHistory
     basis_id: str
+    protection: ProtectionInputs
 
 
 def _matches(qualification: TargetComparisonQualification | None, inputs: _Inputs) -> bool:
@@ -141,17 +147,22 @@ async def _inputs(
         end_date=now.date(),
         known_at=now,
     )
+    protection = await read_protection_inputs(
+        session, owner.execution_basis.trade, position, history, now
+    )
     basis_id = _fingerprint(
         {
+            "protection": protection.fingerprint_material(now),
             "definition_version": DEFINITION_VERSION,
             "owner_basis_id": owner.coverage.basis_id,
             "option_direction": owner.option_direction,
+            "scale_review": asdict(owner.scale),
             "option_direction_reason": owner.option_direction_reason,
             "option_terms_version_ids": owner.option_terms_version_ids,
             "history_fingerprint": history.fingerprint,
         }
     )
-    return _Inputs(owner, position, target_source(owner), history, basis_id)
+    return _Inputs(owner, position, target_source(owner), history, basis_id, protection)
 
 
 def _report(
@@ -449,6 +460,21 @@ class HebeltraderTargetService:
                         previous=latest,
                         recorded_at=snapshot_at,
                     )
+                    protection = evaluate_protection(
+                        assessment=assessment,
+                        position=inputs.position,
+                        source=inputs.source,
+                        history=target_history(inputs.history),
+                        qualification=qualification,
+                        lows={row.source_row_id: row.low for row in inputs.history.rows},
+                        stops=inputs.protection.stops,
+                        count=inputs.protection.sessions(assessment),
+                        calendar_revision=inputs.protection.calendar_revision,
+                        previous=persisted_view(latest).protection if latest else None,
+                        binding_issue=inputs.protection.binding_issue,
+                        scale_verified=inputs.owner.scale.review_status == "UNCHANGED_VERIFIED",
+                    )
+                    view = replace(view, protection=protection)
                     latest = TargetAssessmentRecord(
                         id=assessment.assessment_id,
                         workspace_id=workspace_id,
@@ -469,12 +495,18 @@ class HebeltraderTargetService:
                         recorded_at=snapshot_at,
                         recorded_by=actor,
                         inputs={
+                            "protection": json.loads(
+                                json.dumps(
+                                    inputs.protection.fingerprint_material(snapshot_at), default=str
+                                )
+                            ),
                             "position": POSITION_ADAPTER.dump_python(inputs.position, mode="json"),
                             "source": (
                                 SOURCE_ADAPTER.dump_python(inputs.source, mode="json")
                                 if inputs.source
                                 else None
                             ),
+                            "scale_review": asdict(inputs.owner.scale),
                             "source_provenance": (
                                 json.loads(
                                     json.dumps(asdict(inputs.owner.coverage.source), default=str)

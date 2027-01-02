@@ -225,6 +225,31 @@ beforeEach(() => {
 describe('ProductSelectionPage', () => {
   afterEach(() => vi.restoreAllMocks());
 
+  it('counts two listings of a single warrant only once, including a missing quote', async () => {
+    const first = runDetail.evaluations[0];
+    vi.spyOn(productSelectionApiClient, 'get').mockResolvedValue({
+      ...runDetail,
+      evaluations: [
+        first,
+        {
+          ...runDetail.evaluations[1],
+          warrant_id: first.warrant_id,
+          warrant_terms_version_id: first.warrant_terms_version_id,
+        },
+      ],
+    });
+    render(
+      <MemoryRouter initialEntries={[`/product-selection?run_id=${runDetail.run.id}`]}>
+        <ProductSelectionPage />
+      </MemoryRouter>,
+    );
+    expect(await screen.findByText(/1 Optionsschein · 2 Notierungen im Lauf/)).toHaveTextContent(
+      'kein Marktvergleich',
+    );
+    expect(screen.getByText(/keine Produktalternativen/)).toBeVisible();
+    expect(screen.getAllByText('Nicht bewertbar')[0]).toBeVisible();
+  });
+
   it('shows historical evaluations and permits choosing only the bound warrant', async () => {
     vi.spyOn(globalThis, 'fetch').mockResolvedValue(
       new Response(JSON.stringify(runDetail), { status: 201 }),
@@ -249,7 +274,10 @@ describe('ProductSelectionPage', () => {
     await user.click(screen.getByRole('button', { name: 'Produkte neu bewerten' }));
 
     const buttons = await readyProductChoices();
-    expect(screen.getByText('Produktvergleich')).toBeInTheDocument();
+    expect(screen.getByText('Produktprüfung')).toBeInTheDocument();
+    expect(screen.getByText(/2 Optionsscheine · 2 Notierungen im Lauf/)).toHaveTextContent(
+      'keine Rangliste',
+    );
     expect(screen.getAllByText('Nicht bewertbar')[0]).toBeInTheDocument();
     expect(buttons).toHaveLength(2);
     expect(buttons[0]).toBeEnabled();
@@ -284,7 +312,7 @@ describe('ProductSelectionPage', () => {
     expect(screen.queryByLabelText('TradePlanVersion-ID')).not.toBeInTheDocument();
     await user.click(screen.getByRole('button', { name: 'Produkte neu bewerten' }));
     const buttons = await readyProductChoices(1);
-    expect(screen.getByText('Produktvergleich')).toBeInTheDocument();
+    expect(screen.getByText('Produktprüfung')).toBeInTheDocument();
     await user.click(buttons[1]);
 
     expect(screen.getByText('Bewertung unvollständig')).toBeInTheDocument();
@@ -332,7 +360,7 @@ describe('ProductSelectionPage', () => {
     expect(screen.queryByLabelText('TradePlanVersion-ID')).not.toBeInTheDocument();
     await user.click(screen.getByRole('button', { name: 'Produkte neu bewerten' }));
     const buttons = await readyProductChoices();
-    expect(screen.getByText('Produktvergleich')).toBeInTheDocument();
+    expect(screen.getByText('Produktprüfung')).toBeInTheDocument();
     await user.click(buttons[0]);
 
     expect(screen.getByRole('dialog')).toBeInTheDocument();
@@ -379,7 +407,7 @@ describe('ProductSelectionPage', () => {
     expect(screen.queryByLabelText('TradePlanVersion-ID')).not.toBeInTheDocument();
     await user.click(screen.getByRole('button', { name: 'Produkte neu bewerten' }));
     const buttons = await readyProductChoices();
-    expect(screen.getByText('Produktvergleich')).toBeInTheDocument();
+    expect(screen.getByText('Produktprüfung')).toBeInTheDocument();
     await user.click(buttons[0]);
     await user.click(screen.getByRole('button', { name: 'Auswahl dokumentieren' }));
     await user.click(await screen.findByRole('link', { name: 'Tatsächlichen Kauf erfassen' }));

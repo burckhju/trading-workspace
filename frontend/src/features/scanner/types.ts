@@ -77,6 +77,15 @@ export interface RunDetail extends RunSummary {
   sector_comparison?: SectorComparison | null;
   result: {
     model_version: string;
+    study?: {
+      denominator: number;
+      evaluated_count: number;
+      not_evaluable: string[];
+      excluded: string[];
+      without_flow: string[];
+      with_flow: string[] | null;
+      gaps: string[];
+    };
     as_of: string;
     known_at: string;
     benchmark_symbol: string;

@@ -115,6 +115,81 @@ def plan_payload(plan, product, *, currency="EUR", price="2.35"):
     return body
 
 
+def test_product_change_facts_keep_their_own_plan_cost_and_observation(database):
+    """PB-017 example using only existing commands, no implicit switch or order."""
+    _migrate(database, "head")
+
+    async def exercise():
+        async with _client(database) as (client, manager):
+            template = await _product_payload(client)
+            old, new = [
+                await post(
+                    client, "/api/v1/warrants", template | {"isin": isin, "display_name": isin}
+                )
+                for isin in ("DE000SYN0013", "DE000SYN0021")
+            ]
+            a, b = await make_plan(client, old), await make_plan(client, new)
+            buy = BASE + "/purchases/from-plan"
+            initial = await post(client, buy, plan_payload(a, old, price="2.00"))
+            source = initial["trade"]["id"]
+            # The historical review reads only this trade's approved version.
+            review = await client.get(
+                f"/api/v1/position-monitoring/trades/{source}/hebeltrader-targets/qualification-preview",
+                params={"position_id": initial["position"]["id"]},
+            )
+            assert review.status_code == 200, review.text
+            assert review.json()["report"]["latest_assessment"] is None
+            original = f"{BASE}/trades/{source}"
+            observation = f"/api/v1/post-trade/trades/{source}/observation"
+            facts = {
+                "quantity": 4,
+                "price_per_unit": "2.50",
+                "executed_on": "2026-08-18",
+                "execution_timezone": "Europe/Berlin",
+            }
+            sale = await post(client, original + "/sales", facts | {"request_id": str(uuid4())})
+            assert sale["position"]["open_quantity"] == 6
+            assert Decimal(sale["position"]["cost_basis"]) == 12
+            assert len((await _state(manager.engine))["trades"]) == 1
+            acquired = await post(
+                client,
+                buy,
+                plan_payload(b, new, price="3.00", currency="USD")
+                | {"quantity": 7, "executed_on": "2026-08-19"},
+            )
+            target = acquired["trade"]["id"]
+            assert target != source
+            assert acquired["execution"]["currency_resolution"]["currency_code"] == "USD"
+            assert (await client.post(observation)).status_code == 422
+            assert (await client.get(original + "/position")).json()["open_quantity"] == 6
+
+            # The replacement closes A on the actual sale day, independent of B.
+            corrected = await post(
+                client,
+                original + f"/executions/{sale['execution']['id']}/corrections",
+                facts | {"side": "SELL", "quantity": 10},
+            )
+            assert corrected["position"]["closed_on"] == facts["executed_on"]
+            assert Decimal(corrected["position"]["realized_gross_pnl"]) == 5
+            assert (await client.get(observation)).status_code == 404
+            assert (await post(client, observation))["trade_id"] == source
+            assert (await client.post(observation)).status_code == 409
+            assert (
+                await client.post(f"/api/v1/post-trade/trades/{target}/observation")
+            ).status_code == 422
+            for trade_id, plan in ((source, a), (target, b)):
+                trade = (await client.get(f"{BASE}/trades/{trade_id}")).json()
+                assert trade["trade_plan_version_id"] == plan["latest_version"]["id"]
+                assert trade["product_id"] == plan["plan"]["warrant_id"]
+            position = (await client.get(f"{BASE}/trades/{target}/position")).json()
+            assert position["open_quantity"] == 7
+            assert Decimal(position["cost_basis"]) == 21
+            rows = (await _state(manager.engine))["execution_records"]
+            assert len(rows) == 4  # opening BUY, original SELL, separate BUY, replacement SELL
+
+    asyncio.run(exercise())
+
+
 def test_two_bound_warrants_capture_actual_price_currency_provenance_and_replay(database):
     _migrate(database, "head")
 

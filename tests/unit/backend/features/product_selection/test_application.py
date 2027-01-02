@@ -1,3 +1,4 @@
+from dataclasses import replace
 from datetime import UTC, date, datetime, timedelta
 from decimal import Decimal
 from unittest.mock import AsyncMock
@@ -393,3 +394,49 @@ async def test_reference_ineligible_skips_warrant_quote_provider() -> None:
         if item.criterion_id == "warrant-market-data-contract-available"
     )
     assert quote.outcome is CriterionOutcome.NOT_APPLICABLE
+
+
+@pytest.mark.asyncio
+async def test_two_listings_are_two_checks_of_the_same_bound_product() -> None:
+    warrant, terms, listing = _reference_data()
+    other = replace(listing, id=uuid4(), trading_venue_id=uuid4(), quotation_currency_code="USD")
+    market = AsyncMock()
+    market.get_warrant_listing_quote.side_effect = lambda request: _quote_result(
+        request.warrant_listing_id
+    )
+    direction = DirectionEligibilityRule(frozenset({OptionDirection.CALL}), "LONG_CALL_V1")
+    service, _, products = _service(refs=(warrant, terms, listing), market_data=market)
+    products.listings_for_warrants.return_value = (listing, other)
+    result = await service.start_run(
+        workspace_id=WORKSPACE,
+        trade_plan_id=PLAN_ID,
+        trade_plan_version_id=VERSION_ID,
+        actor=ACTOR,
+        models=ProductSelectionModels(MODEL, MODEL, MODEL, direction),
+        evaluated_at=NOW,
+    )
+    products.plan_warrants.assert_awaited_once_with(WORKSPACE, UNDERLYING, WARRANT)
+    assert {row.warrant_id for row in result.evaluations} == {WARRANT}
+    checks = {row.warrant_listing_id: row for row in result.evaluations}
+    assert len(result.evaluations) == 2
+    assert checks[listing.id].eligibility_status is EligibilityStatus.ELIGIBLE
+    assert checks[other.id].eligibility_status is EligibilityStatus.NOT_EVALUABLE
+    assert any("currency" in reason for reason in checks[other.id].reasons)
+    assert not any(metric.metric_id.startswith("spread") for metric in checks[other.id].metrics)
+
+
+@pytest.mark.asyncio
+async def test_unbound_approved_plan_does_not_fall_back_to_an_underlying_search() -> None:
+    plan = replace(_plan(), warrant_id=None)
+    service, _, products = _service(plan=plan)
+    with pytest.raises(ValueError, match="no unambiguous warrant assignment"):
+        await service.start_run(
+            workspace_id=WORKSPACE,
+            trade_plan_id=PLAN_ID,
+            trade_plan_version_id=VERSION_ID,
+            actor=ACTOR,
+            models=MODELS,
+            evaluated_at=NOW,
+        )
+    products.plan_warrants.assert_not_awaited()
+    products.listings_for_warrants.assert_not_awaited()

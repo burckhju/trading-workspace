@@ -1,5 +1,77 @@
 # Product Backlog
 
+## P2 · Sieben Teilumfänge vom 28.12.2026
+
+**Ist/Soll vor der Umsetzung** auf [Main 99a35b85](https://github.com/burckhju/trading-workspace/commit/99a35b853eb66d1b36b9d83b896e7e8e78080dd6).
+Die Einordnung unterscheidet technische Lücken, fehlende Daten und offene Entscheidungen.
+Frühere Freigaben gelten nur für die damals benannten Lieferungen.
+
+| Umfang und Soll | Ist am Ausgangsstand | Grenze vor der Bearbeitung |
+|---|---|---|
+| 1 · F207-2/3/4/5, Z1/Z2, Stop, B06 dauerhaft | Unveränderliche Zielbewertungen, Preisachsen, Kaufbelege, Sitzungen und Meldungsepisoden vorhanden. Historischer Schutzboden, Berührung und Bekanntgabe fehlen im Zielpfad. | Technisch unvollständig. Originalkurs, Maßstab, Kalender und persönliche Einstiegsevidenz je Position unqualifiziert, solange unbelegt. |
+| 2 · FT-007 B07 eigenständig | 2-%-Vertrag und LONG-Formel aus #187 vorhanden. Der gleichnamige GOOD-Test ist unabhängig. | Technische Lücke. Geeigneter zeitgebundener Basiswertbezug erforderlich. B08 ausgeschlossen. |
+| 3 · FT-005/006/019/020, PB-012/013 | US-Pilot, historische Mitgliedschaft, 20-Tage-Auswertung und feste Chartliste vorhanden. #197 bleibt Forschungsentwurf. | Datenrechte, Kapitalmaßnahmen und zeitgerechte Flüsse unqualifiziert. Generische Liste und Marktbreitenvertrag offen. |
+| 4 · PB-014/015, verständliche Bindung und Vergleich | FT-007 bindet seit 09.12. einen Optionsschein. Mehrere Notierungen sind keine Produktauswahl. | Bestehender Pfad vorhanden. Marktabdeckung unbelegt, Mehrproduktplan fachlich offen. |
+| 5 · PB-017, Produktwechsel | FT-010 erhält getrennte Ausführungen und feste Produktidentität. FT-011 kennt den abgeschlossenen Ausgangstrade. | Wechselbezug, Korrektur und Storno fachlich offen. Nur Entwurf und Testfälle. |
+| 6 · PB-019, Vergleich von Verkauf und Abschluss | Bruttoberichte pro SELL und Abschluss, Abschlussstatistik und 20-EOD-Beobachtung vorhanden. | Technischer Abgleich zu prüfen. Alternativverkauf, Kosten und FX gesondert zu entscheiden bzw. zu belegen. |
+| 7 · PB-020, belastbare Divergenz | FT-013 und europäisches Vanilla-Labor vorhanden. IV_READINESS_V2 bleibt bei Lücken nicht beurteilbar. | Keine Divergenzfamilie freigegeben. Synchronisierte Originalpaare und Modellvalidierung fehlen. |
+
+
+### Bearbeitung, Belege und Grenzen
+
+Die [Eingangsmatrix](https://github.com/burckhju/trading-workspace/commit/503d20dc0a2a73874aa6ab37e6aa914f306651c4) hält den Ausgangspunkt getrennt von folgenden Ergebnissen.
+Der [Integrationsvertrag](../features/HEBELTRADER_MONITORING_INTEGRATION_CONTRACT.md) enthält alle 58 Regeltexte.
+Die folgenden Zahlen sind lokale, teils überlappende Prüfmengen auf synthetischen Daten.
+Sie werden nicht addiert. Die reguläre CI ist am jeweiligen PR-Head zu prüfen.
+
+| Umfang | Bearbeitung und fachliche Grenze | Lokaler Nachweis und Quellstand |
+|---|---|---|
+| 1 · Schutz | [Ziel und Schutz](P2_RULES.md) führt Tagesberührungen, Ereignisgruppen und höhere Vorschläge am bestehenden Prüfauftrag fort. Die alternative ATR-Neuberechnung hätte das frühere Niveau verloren. Kalendertag null und B06 nach 20 Sitzungen gelten nur auf gebundener Basiswertachse. Strittige Korrektur, Splitumrechnung, Intraday-B48, laufende Zustellung und Gesamtbetrieb bleiben offen. | [7428b464](https://github.com/burckhju/trading-workspace/commit/7428b46450a78d3fba020923da8251adcfae92ad) · 307 Unit-Fälle zu Belegen, Sitzungen und Schutz. 21 PostgreSQL-Fälle auf dem Zwischenstand zu Historie, Bindung und Episoden. 389 gemeinsame Vitest-Fälle für 1/2. Kein Echtdepotnachweis. |
+| 2 · Neueinstieg | [B07](P2_RULES.md#b07-in-der-planansicht) nutzt die bestätigte Basiswerttaxierung aus der Planansicht. Ein Plan- oder Produktpreis wäre fachlich ungeeignet. Offene Kursbelege bleiben ohne Wertung. | [c2f0dc86](https://github.com/burckhju/trading-workspace/commit/c2f0dc860db991b612274163a7ca74e7ebc73244) · 6 Vitest-Fälle und 4 Chromium-Fälle mit simulierten Lesedaten, einschließlich 1,99/2,00/2,01 %, ungültiger Achse und Zeitablauf. |
+| 3 · Analyse | [Scannervertrag](P2_SCANNER.md) friert Studienbelege und Vergleichsgruppen ein. Heutige Mitglieder und stiller SPY-Ersatz sind ausgeschlossen. Persönliche Liste und vollständige Tagesbreite sind getrennt getestet, fachlich offen und nicht aktiviert. Keine Freigabe privater Datenrechte oder vollständiger Historien. | [18fe6deb](https://github.com/burckhju/trading-workspace/commit/18fe6deb6e26b0641a4286cd3bf70b668e6215a5) · 94 Unit-, 29 PostgreSQL-, 5 Vitest- und 5 Chromium-Fälle einschließlich fester Liste. Zwei lokale Zoomfälle im Zeitlimit abgebrochen. |
+| 4 · Bindung | [Planentscheid](P2_PLAN.md) trennt einen gebundenen Schein von seinen Notierungen. Empfehlung ist ein optionaler neutraler Vorentwurf vor dem gebundenen Plan. Er erhält historische Versionen und benötigt einen eigenen Auswahlbeleg. Entscheidung vor Strukturänderung. | [5cf93c40](https://github.com/burckhju/trading-workspace/commit/5cf93c40f5bae9cd80316101e89c046e3bb3676f) · für 4/5 gemeinsam 94 Unit-, 7 Integrations-, 121 Vitest- und 8 Chromium-Fälle. |
+| 5 · Wechsel | [ADR](../decisions/ADR-PB017-PRODUCT-CHANGE.md) empfiehlt getrennte Trades und eine widerrufbare Belegbeziehung. Gemeinsame Trade-ID würde Kosten und Beobachtung vermischen. Keine Verknüpfung aktiviert. | [5cf93c40](https://github.com/burckhju/trading-workspace/commit/5cf93c40f5bae9cd80316101e89c046e3bb3676f) · sechs synthetische Vertragsfälle und PostgreSQL-Fall mit separatem Kauf, Verkaufskorrektur und expliziter Nachbeobachtung in obiger Auswahl. |
+| 6 · Statistik | [Berichtsvertrag](P2_REPORTS.md) versöhnt effektive Verkäufe mit dem Abschluss am gleichen Datenstand. Ein isolierter späterer Geldkurs mit Mengennachweis ist einem nachträglich gewählten Hoch vorzuziehen. Szenario, Kosten und FX bleiben vor Aktivierung freizugeben. | [5cf93c40](https://github.com/burckhju/trading-workspace/commit/5cf93c40f5bae9cd80316101e89c046e3bb3676f) · 6 neue Abgleichfälle. Für 6/7 gemeinsam 326 Unit-, 37 Integrations-, 414 Vitest- und 9 erfolgreiche Browserfälle. Ein lokaler Zoomfall im Zeitlimit abgebrochen. |
+| 7 · Modelle | [Divergenzvertrag](P2_DIVERGENCE.md) prüft Mechanik und Nachweislücken. Richtungsunterschiede allein rechtfertigen keinen Hinweis. Zunächst getrennte Offlinevalidierung je Familie. Ohne Beleg und Freigabe bleibt das Ergebnis nicht beurteilbar. | [5cf93c40](https://github.com/burckhju/trading-workspace/commit/5cf93c40f5bae9cd80316101e89c046e3bb3676f) · 20 neue synthetische Validierungsfälle innerhalb obiger Auswahl. Keine Freigabe einer Divergenzfamilie. |
+
+**Abhängigkeiten.** #420 ist in Main. Der Tag `v1.5.86` wurde auf
+`99a35b853eb66d1b36b9d83b896e7e8e78080dd6` zurückgelesen.
+Die Main-Läufe [Backend](https://github.com/burckhju/trading-workspace/actions/runs/52318642967),
+[Frontend](https://github.com/burckhju/trading-workspace/actions/runs/52318643167) und
+[E2E](https://github.com/burckhju/trading-workspace/actions/runs/52318642988) waren erfolgreich.
+Das belegt nur den Ausgangsstand. In der dokumentierten PC-Rückmeldung
+vom 30.11. ist v1.5.58 installiert. Der aktuelle Linux-PC wurde nicht gelesen.
+
+Beim Abgleich waren #419 (Kalender 2027, v1.5.87), #421 (Planung und Depot),
+#422 (Originalbedingungen), #423 (gemeinsame Alarmtransaktion), #424 (B04),
+#425 (Planzeit), #426 (Produkttermine), #427 (Originalzeit und Wiederanlauf)
+und #428 (Reaktionen) eigene offene Änderungen. #197 bleibt separat.
+Der Wechseltest steht außerhalb des Anhangs von #425. Die gemeinsamen
+Dateien mit #419, #421, #425 und #428 vor einer Integration erneut prüfen.
+Keine konkurrierende Lieferung oder neue Version.
+
+**Nachprüfung im [Entwurf #429](https://github.com/burckhju/trading-workspace/pull/429).**
+Bei [Schutz und Korrekturen](https://github.com/burckhju/trading-workspace/commit/74e55b9c5d96345a6f1022d2d17256cb180c38e9)
+bleibt ein strittiger Treffer über Datenlücken sichtbar. Ein künftiger
+Korrekturbeleg verdrängt den gültigen Stop nicht vorzeitig. Ein später
+belegter früherer Zieltag verlangt eine neue Prüfung des Sitzungsbeginns.
+Erneut bestanden 315 Unit- und 389 Frontendfälle. Die 10 PostgreSQL-Fälle
+für Zielhistorie und gebundenen Produktwechsel umfassen auch den Lesezugriff
+auf die gebundene Planversion. [#430](https://github.com/burckhju/trading-workspace/pull/430)
+betrifft den regulären Monitoringpfad auf Basis von #425. Das gemeinsame
+Freigabefenster vor Integration abgleichen.
+Der [Studienvergleich](https://github.com/burckhju/trading-workspace/commit/775693a8eecace276df8db1583413de5baf19a5c)
+prüft zusätzlich die Zuordnung von ISIN und Handelsplatz, den Datenstand
+je Folgeschluss, Vergleichsgruppe und Modellversion. Erneut bestanden
+61 Unit-Fälle zu Scanner, Dateien und persönlicher Liste. Die
+[PR-Prüfungen](https://github.com/burckhju/trading-workspace/pull/429/checks)
+weisen den Stand der vollständigen CI je Revision aus.
+
+**Lieferstatus aller sieben Zeilen.** Dieser Stand ist ein Entwicklungsentwurf.
+Für die P2-Änderungen liegen weder Freigabe und Main-Integration noch ein
+veröffentlichter Tag, eine PC-Installation oder eine reale Datenabnahme vor.
+Die Quellen- und Testgrenzen der früheren Einträge bleiben bestehen.
+
 ## Alt-PR-Bereinigung · 27.12.2026
 
 Der damalige Auftrag erlaubte die eigenständige Prüfung, gezielte Sicherung,

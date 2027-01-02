@@ -294,6 +294,10 @@ REASON_TEXT: dict[str, str] = {
     "PROVEN_LISTING_BASIS_CHANGED": (
         "Die Listingbindung des ursprünglichen Zielnachweises wurde geändert."
     ),
+    "EARLIER_QUALIFIED_HIT_REQUIRES_REVIEW": (
+        "Ein früherer Treffer wurde nachgeliefert. Der bisherige Beleg bleibt erhalten. "
+        "Vor weiterer Sitzungszählung ist der Starttag zu klären."
+    ),
     "ORIGINAL_PRICE_EVIDENCE_CHANGED": (
         "Der ursprüngliche Kursbeleg wurde korrigiert. Sein früherer Stand bleibt erhalten "
         "und erfordert Klärung."
@@ -481,10 +485,7 @@ def assessment_view(
             "Zielbefund."
         ),
     }[protection.status]
-    protection_detail += (
-        " Bekanntgabe, höherer Schutzboden und Stopüberwachung gehören zum folgenden "
-        "F207-2-Schnitt."
-    )
+    protection_detail += " Die Einstandsgrundlage allein ist kein bekanntgegebener Schutzvorschlag."
     return TargetAssessmentView(
         id=assessment.assessment_id,
         recorded_at=recorded_at,

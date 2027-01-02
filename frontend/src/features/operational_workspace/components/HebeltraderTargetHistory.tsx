@@ -1,5 +1,9 @@
 import { useCallback, useEffect, useLayoutEffect, useRef, useState } from 'react';
-import type { HebeltraderTarget, HebeltraderTargetsReport } from '../hebeltraderTargets';
+import type {
+  HebeltraderTarget,
+  HebeltraderTargetsReport,
+  ProtectionReview,
+} from '../hebeltraderTargets';
 import { readHebeltraderTargets } from '../services/hebeltraderTargets';
 import {
   emptyQualificationSession,
@@ -35,6 +39,77 @@ const basisLabels = {
 
 function time(value: string) {
   return <time dateTime={value}>{value}</time>;
+}
+
+function ProtectionDetails({ value, current }: { value: ProtectionReview; current: boolean }) {
+  const { proposal, documented_stop: stop } = value;
+  return (
+    <section
+      aria-label="Schutz und Stopereignisse"
+      className="space-y-2 rounded border border-sky-800 p-3"
+    >
+      <h4 className="font-semibold">Schutz und Stopereignisse</h4>
+      {!current ? (
+        <p>Historischer Stand ohne aktuelle Handlungsempfehlung.</p>
+      ) : value.priority === 'REVIEW' ? (
+        <p>Grundlagen erneut prüfen. Frühere Belege bleiben erhalten.</p>
+      ) : value.priority === 'REMAINDER' ? (
+        <p className="font-semibold">
+          Restausstieg zuerst prüfen. Das hat Vorrang vor der Z1-Orientierung.
+        </p>
+      ) : null}
+      {proposal && (
+        <p>
+          Schutzvorschlag im Prüfstand ab {time(proposal.effective_at)} · {proposal.price}{' '}
+          {proposal.binding?.currency}. Keine Stopänderung oder Order.
+        </p>
+      )}
+      <p>
+        {stop ? (
+          <>
+            {stop.kind === 'PLAN' ? 'Planstop' : 'Bestätigter Stop'} ab {time(stop.effective_at)} ·{' '}
+            {stop.price} {stop.binding?.currency} (
+            {stop.binding?.basis === 'UNDERLYING'
+              ? 'Basiswert'
+              : stop.binding?.basis === 'WARRANT'
+                ? 'Optionsschein'
+                : 'Achse ungeklärt'}
+            )
+          </>
+        ) : (
+          'Kein dokumentierter Stop im Prüfstand.'
+        )}
+      </p>
+      <p>
+        B06 · Abgeschlossene Basiswertsitzungen nach Z1 (Treffertag zählt ab null) ·{' '}
+        {value.sessions ?? 'nicht beurteilbar'}
+      </p>
+      {value.touches.map((t) => (
+        <details key={t.episode_id}>
+          <summary className="cursor-pointer">
+            {t.trading_date} · {t.mark.kind === 'PROPOSAL' ? 'Vorschlag' : 'Dokumentierter Stop'}{' '}
+            {value.disputed_episodes?.includes(t.episode_id)
+              ? ' · Beleg strittig · ursprüngliches'
+              : 'berührt ·'}{' '}
+            Tief {t.low} ≤ {t.mark.price} {t.mark.binding?.currency}
+          </summary>
+          <p>
+            {t.group.join(' · ')} · Tagesbeleg ohne Zeitfolge. Festgestellt {time(t.detected_at)}.
+            Beleg {t.source_row_id} · Episode {t.episode_id}
+          </p>
+        </details>
+      ))}
+      {value.issues.map((issue) => (
+        <p key={issue} className="text-amber-200">
+          {issue}
+        </p>
+      ))}
+      <p>
+        Nur gespeicherte Prüfungen. Bestätigte Änderungen und gebuchte Ausführungen stehen separat
+        im Tradeverlauf.
+      </p>
+    </section>
+  );
 }
 
 function Target({ value }: { value: HebeltraderTarget }) {
@@ -343,7 +418,7 @@ function History({
             </div>
             <div>
               <dt className="text-slate-400">Regelfunktion</dt>
-              <dd>F207-2: Zielhistorie, Z1-Orientierung und Einstandsschutz-Prüfgrundlage.</dd>
+              <dd>F207-2 · Zielhistorie, Z1-Orientierung und Schutzprüfung.</dd>
             </div>
             <div>
               <dt className="text-slate-400">Betriebszustand</dt>
@@ -391,6 +466,12 @@ function History({
           />
           {assessment && (
             <>
+              {assessment.protection && (
+                <ProtectionDetails
+                  value={assessment.protection}
+                  current={report.currentness === 'CURRENT' && report.position_state === 'OPEN'}
+                />
+              )}
               <ul aria-label="Gespeicherte Zielbefunde" className="space-y-3">
                 {assessment.targets.map((value) => (
                   <Target key={value.target} value={value} />

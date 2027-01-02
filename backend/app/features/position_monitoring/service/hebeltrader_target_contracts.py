@@ -6,6 +6,7 @@ from decimal import Decimal
 from typing import Literal
 from uuid import UUID
 
+from app.features.position_monitoring.domain.hebeltrader_protection import ProtectionReview
 from app.features.position_monitoring.domain.hebeltrader_targets import (
     TargetComparisonQualification,
     TargetStatus,
@@ -70,6 +71,7 @@ class TargetAssessmentView:
     targets: tuple[TargetView, ...]
     orientation: OrientationView
     protection_basis: ProtectionBasisView
+    protection: ProtectionReview | None = None
 
 
 @dataclass(frozen=True, slots=True)
